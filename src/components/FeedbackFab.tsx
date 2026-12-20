@@ -39,17 +39,18 @@ export function FeedbackFab() {
 
   return (
     <>
-      {/* Persistent floating feedback button anchored inside the 420px phone shell */}
-      <div className="pointer-events-none fixed bottom-[76px] left-1/2 z-30 flex w-full max-w-[420px] -translate-x-1/2 justify-end px-3">
-        <button
-          type="button"
-          onClick={() => setOpen(true)}
-          className="pointer-events-auto inline-flex items-center gap-1.5 rounded-full border border-secondary/30 bg-secondary px-3.5 py-2 text-[11px] font-semibold text-white shadow-float transition active:scale-95"
-        >
-          <Star className="h-3.5 w-3.5 fill-secondary-container text-secondary-container" />
-          Give Feedback (50-User Test)
-        </button>
-      </div>
+      {/* Clean inline button for Profile page only */}
+      <button
+        type="button"
+        onClick={() => setOpen(true)}
+        className="touch-target flex w-full items-center justify-between rounded-2xl bg-secondary px-4 text-sm font-semibold text-white shadow-card transition active:scale-[0.98]"
+      >
+        <span className="flex items-center gap-2">
+          <Star className="h-4 w-4 fill-secondary-container text-secondary-container" />
+          Give Feedback
+        </span>
+        <span>→</span>
+      </button>
 
       {open && (
         <div

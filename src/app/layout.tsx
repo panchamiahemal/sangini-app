@@ -2,7 +2,6 @@ import type { Metadata, Viewport } from "next";
 import { Alata, Instrument_Sans, Source_Code_Pro } from "next/font/google";
 import { SanginiProvider } from "@/lib/store";
 import { PinLockOverlay } from "@/components/PinLockOverlay";
-import { FeedbackFab } from "@/components/FeedbackFab";
 import "./globals.css";
 
 const alata = Alata({
@@ -56,7 +55,6 @@ export default function RootLayout({
           <div className="relative mx-auto min-h-screen w-full max-w-[420px] overflow-x-clip bg-background shadow-xl">
             <PinLockOverlay />
             {children}
-            <FeedbackFab />
           </div>
         </SanginiProvider>
       </body>

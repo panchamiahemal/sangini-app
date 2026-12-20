@@ -580,7 +580,7 @@ export default function ChatHubPage() {
         </main>
 
         {/* Floating rounded-square WhatsApp Mic button */}
-        <div className="pointer-events-none fixed bottom-[126px] left-1/2 z-20 flex w-full max-w-[420px] -translate-x-1/2 justify-end px-4">
+        <div className="pointer-events-none fixed bottom-[78px] left-1/2 z-20 flex w-full max-w-[420px] -translate-x-1/2 justify-end px-4">
           <button
             type="button"
             onClick={() => setView("thread")}

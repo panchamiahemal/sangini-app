@@ -21,6 +21,7 @@ import { useSangini } from "@/lib/store";
 import { LANGUAGE_OPTIONS } from "@/lib/seed";
 import { LanguagePickerSheet } from "@/components/LanguagePickerSheet";
 import { BottomNav } from "@/components/BottomNav";
+import { FeedbackFab } from "@/components/FeedbackFab";
 import type { FamilyRelation } from "@/types/sangini";
 
 export default function ProfilePage() {
@@ -478,6 +479,8 @@ export default function ProfilePage() {
 
         {/* Quick Links & Reset */}
         <section className="space-y-2.5">
+          <FeedbackFab />
+
           <Link
             href="/organizer"
             className="touch-target flex w-full items-center justify-between rounded-2xl bg-saffron-soft px-4 text-sm font-semibold text-secondary shadow-card"
