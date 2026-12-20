@@ -1,0 +1,493 @@
+"use client";
+
+import React, { useState, useMemo } from "react";
+import Link from "next/link";
+import {
+  ArrowLeft,
+  BarChart2,
+  BookOpen,
+  CalendarDays,
+  ChevronDown,
+  ChevronUp,
+  Lock,
+  Send,
+  ShoppingBag,
+  UtensilsCrossed,
+  Youtube,
+} from "lucide-react";
+import { useSangini } from "@/lib/store";
+import {
+  ENGLISH_DAYS,
+  FASTING_LUNCH_MENUS,
+  GUJARATI_DAYS,
+  MEAL_MENUS,
+  MEAL_TIME_TABS,
+  MONTHS_SHORT,
+  getTithiLine,
+  type DietaryMenuMode,
+  type MealTimeKey,
+} from "@/lib/rasoiData";
+import { openWhatsApp } from "@/lib/whatsapp";
+import { BottomNav } from "@/components/BottomNav";
+
+export default function SmartRasoiPage() {
+  const { state, lockApp } = useSangini();
+
+  const [dayOffset, setDayOffset] = useState<number>(0);
+  const [activeMealTime, setActiveMealTime] = useState<MealTimeKey>("lunch");
+  const [dietaryMode, setDietaryMode] = useState<DietaryMenuMode>("regular");
+  const [selectedDishIdx, setSelectedDishIdx] = useState<number>(0);
+  const [openPanel, setOpenPanel] = useState<"poll" | "order" | null>(null);
+  const [showMore, setShowMore] = useState<boolean>(false);
+  const [selectedRecipient, setSelectedRecipient] = useState<string>("Family Group");
+  const [pollSuggestion, setPollSuggestion] = useState<string>("");
+  const [toast, setToast] = useState<string | null>(null);
+
+  const showToast = (msg: string) => {
+    setToast(msg);
+    setTimeout(() => setToast(null), 2600);
+  };
+
+  const formattedDateLine = useMemo(() => {
+    const base = new Date();
+    base.setDate(base.getDate() + dayOffset);
+    const d = base.getDay();
+    return `${GUJARATI_DAYS[d]}, ${base.getDate()} ${MONTHS_SHORT[base.getMonth()]} ${base.getFullYear()} • ${ENGLISH_DAYS[d]}`;
+  }, [dayOffset]);
+
+  const picks = useMemo(() => {
+    if (activeMealTime === "lunch" && dietaryMode === "fasting") {
+      return FASTING_LUNCH_MENUS;
+    }
+    return MEAL_MENUS[activeMealTime];
+  }, [activeMealTime, dietaryMode]);
+
+  const selectedDish = picks[selectedDishIdx] || picks[0];
+
+  const handleShiftDay = (delta: number) => {
+    const next = Math.max(-1, Math.min(1, dayOffset + delta));
+    setDayOffset(next);
+    setSelectedDishIdx(0);
+    setDietaryMode(next === 0 ? dietaryMode : "regular");
+  };
+
+  const handleMealTab = (key: MealTimeKey) => {
+    setActiveMealTime(key);
+    setSelectedDishIdx(0);
+    setShowMore(false);
+  };
+
+  const handleDietaryMode = (mode: DietaryMenuMode) => {
+    setDietaryMode(mode);
+    setSelectedDishIdx(0);
+  };
+
+  const handleSendPoll = () => {
+    const opts = picks.map((p, idx) => `${idx + 1}️⃣ ${p.name}`).join("\n");
+    const extra = pollSuggestion.trim() ? `\n➕ Suggestion: ${pollSuggestion.trim()}` : "";
+    const msg = [
+      `🍽️ *Aaj Ki Rasoi Poll (${selectedRecipient})*`,
+      `${formattedDateLine}`,
+      `${getTithiLine(dayOffset, dietaryMode)}`,
+      ``,
+      `What should we prepare today?`,
+      opts + extra,
+      ``,
+      `Reply 1, 2 or 3! — Sent via Sangini`,
+    ].join("\n");
+    openWhatsApp(msg);
+    setOpenPanel(null);
+    setPollSuggestion("");
+    showToast(`WhatsApp poll opened for ${selectedRecipient}`);
+  };
+
+  const recipients = [
+    `Family Group (${state.profile.familySize})`,
+    ...state.familyMembers
+      .filter((m) => m.relation !== "self")
+      .slice(0, 3)
+      .map((m) => m.name.split(" ")[0]),
+  ];
+
+  const dietaryLabel = state.profile.dietary.join(" / ") || "Veg";
+
+  return (
+    <div className="flex min-h-screen flex-col bg-background">
+      {/* Contextual Header */}
+      <header className="sticky top-0 z-30 flex items-center justify-between gap-2 bg-primary px-3 py-2.5 text-on-primary shadow-sm">
+        <div className="flex items-center gap-2.5">
+          <Link
+            href="/chat"
+            aria-label="Back to Sangini Chat"
+            className="inline-flex h-9 w-9 items-center justify-center rounded-full bg-primary-container text-white"
+          >
+            <ArrowLeft className="h-5 w-5" />
+          </Link>
+          <div>
+            <h1 className="font-heading text-lg leading-tight">Aaj Ki Rasoi</h1>
+            <p className="text-[11px] text-on-primary-container">
+              Family of {state.profile.familySize} • {dietaryLabel} • {state.profile.city}
+            </p>
+          </div>
+        </div>
+        <button
+          type="button"
+          onClick={lockApp}
+          aria-label="PIN privacy lock"
+          className="inline-flex h-9 w-9 items-center justify-center rounded-full bg-primary-container text-white"
+        >
+          <Lock className="h-4 w-4" />
+        </button>
+      </header>
+
+      <main className="flex flex-1 flex-col gap-3 px-3 pb-28 pt-3">
+        {/* 1. Live Date, Day & Hindu Tithi Calendar Strip */}
+        <section className="flex flex-col gap-2 rounded-2xl border border-outline-variant bg-saffron-soft p-3 shadow-sm">
+          <div className="flex items-center justify-between gap-2">
+            <button
+              type="button"
+              onClick={() => handleShiftDay(-1)}
+              className="min-h-[34px] rounded-full border border-outline-variant bg-white/90 px-2.5 text-[11px] font-semibold text-on-surface transition active:scale-95"
+            >
+              &lt; ગઈકાલે (Yesterday)
+            </button>
+            <button
+              type="button"
+              onClick={() => handleShiftDay(1)}
+              className="min-h-[34px] rounded-full border border-outline-variant bg-white/90 px-2.5 text-[11px] font-semibold text-on-surface transition active:scale-95"
+            >
+              આવતીકાલે (Tomorrow) &gt;
+            </button>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <CalendarDays className="h-4 w-4 shrink-0 text-secondary" />
+            <span className="text-sm font-semibold text-on-surface">
+              {formattedDateLine}
+            </span>
+          </div>
+
+          <div className="flex items-start justify-between gap-2">
+            <span className="text-[11px] font-medium leading-snug text-secondary">
+              {getTithiLine(dayOffset, dietaryMode)}
+            </span>
+            <span className="shrink-0 rounded-full bg-secondary px-2.5 py-0.5 text-[10px] font-semibold text-white">
+              Tithi
+            </span>
+          </div>
+        </section>
+
+        {/* 2. 6 Vertical 2-Column Meal-Time Tabs */}
+        <section aria-label="Meal time categories">
+          <div className="grid grid-cols-2 gap-1.5" role="tablist">
+            {MEAL_TIME_TABS.map((tab) => {
+              const active = activeMealTime === tab.key;
+              return (
+                <button
+                  key={tab.key}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  onClick={() => handleMealTab(tab.key)}
+                  className={`min-h-[44px] rounded-full px-2.5 py-1.5 text-center text-[11px] font-semibold leading-tight transition active:scale-95 ${
+                    active
+                      ? "bg-primary text-on-primary shadow-sm"
+                      : "border border-secondary/20 bg-saffron-soft text-on-surface"
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              );
+            })}
+          </div>
+        </section>
+
+        {/* 3. Today's Picks Card + Fasting/Regular Toggle + Complete Thali Menu */}
+        <section className="flex flex-col gap-3 rounded-2xl border border-outline-variant bg-surface-container-lowest p-3 shadow-sm">
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="flex items-center gap-1.5 text-sm font-semibold text-on-surface">
+              <UtensilsCrossed className="h-4 w-4 text-primary" />
+              Today&apos;s Picks
+            </h2>
+            <div
+              className="inline-flex items-center rounded-full border border-outline-variant bg-surface-container p-0.5"
+              role="group"
+              aria-label="Menu dietary mode"
+            >
+              <button
+                type="button"
+                aria-pressed={dietaryMode === "fasting"}
+                onClick={() => handleDietaryMode("fasting")}
+                className={`rounded-full px-3 py-1 text-[11px] font-semibold transition ${
+                  dietaryMode === "fasting"
+                    ? "bg-primary text-white"
+                    : "text-on-surface-variant"
+                }`}
+              >
+                Fasting
+              </button>
+              <button
+                type="button"
+                aria-pressed={dietaryMode === "regular"}
+                onClick={() => handleDietaryMode("regular")}
+                className={`rounded-full px-3 py-1 text-[11px] font-semibold transition ${
+                  dietaryMode === "regular"
+                    ? "bg-primary text-white"
+                    : "text-on-surface-variant"
+                }`}
+              >
+                Regular
+              </button>
+            </div>
+          </div>
+
+          {/* 3 Dual-Line Selectable Dish Cards */}
+          <div className="grid grid-cols-3 gap-1.5" role="radiogroup">
+            {picks.map((pick, idx) => {
+              const active = idx === selectedDishIdx;
+              const sabziName = pick.items[0]?.name || pick.shortName;
+              const rotiName = pick.items[1]?.name || "";
+              return (
+                <button
+                  key={pick.id}
+                  type="button"
+                  onClick={() => setSelectedDishIdx(idx)}
+                  className={`flex flex-col items-center gap-1 rounded-xl p-1.5 text-center transition active:scale-95 ${
+                    active
+                      ? "border-2 border-primary bg-mint-soft"
+                      : "border border-outline-variant bg-surface-container-low"
+                  }`}
+                >
+                  <img
+                    src={pick.image}
+                    alt={sabziName}
+                    className="h-14 w-full rounded-lg object-cover"
+                  />
+                  <span className="w-full break-words text-[11px] font-semibold leading-tight text-on-surface">
+                    {sabziName}
+                  </span>
+                  <span className="w-full break-words text-[10px] leading-tight text-on-surface-variant">
+                    {rotiName}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+
+          {/* 4. Visible Complete Thali Menu Grid */}
+          <div className="flex flex-col gap-2.5 rounded-xl border border-outline-variant bg-surface-container-low p-3">
+            <div className="flex items-start justify-between gap-2">
+              <h3 className="text-sm font-semibold leading-snug text-on-surface">
+                Complete Menu: {selectedDish.name}
+              </h3>
+              <span className="shrink-0 text-[11px] text-on-surface-variant tabular-nums">
+                {selectedDish.meta}
+              </span>
+            </div>
+
+            <div className="grid grid-cols-2 gap-1.5">
+              {selectedDish.items.map((item, idx) => (
+                <div
+                  key={`${item.role}-${idx}`}
+                  className="flex items-start justify-between gap-1 rounded-lg border border-outline-variant bg-white px-2.5 py-2"
+                >
+                  <div className="min-w-0">
+                    <span className="block text-[10px] font-medium leading-tight text-on-surface-variant">
+                      {item.role}
+                    </span>
+                    <span className="block break-words text-[12px] font-semibold leading-tight text-on-surface">
+                      {item.name}
+                    </span>
+                  </div>
+                  {item.youtubeQuery && (
+                    <a
+                      href={`https://www.youtube.com/results?search_query=${encodeURIComponent(
+                        item.youtubeQuery
+                      )}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      aria-label={`Watch ${item.name} recipe on YouTube`}
+                      className="shrink-0 text-error transition active:scale-90"
+                    >
+                      <Youtube className="h-4 w-4" />
+                    </a>
+                  )}
+                </div>
+              ))}
+            </div>
+
+            <div className="flex items-center justify-between border-t border-outline-variant/60 pt-2 text-xs">
+              <span className="text-on-surface-variant">
+                Home:{" "}
+                <strong className="font-mono text-sm font-semibold text-success tabular-nums">
+                  ₹{selectedDish.homeCost}
+                </strong>
+              </span>
+              <span className="text-on-surface-variant">
+                Order est:{" "}
+                <strong className="font-mono text-sm font-semibold text-on-surface tabular-nums">
+                  ₹{selectedDish.orderCost}
+                </strong>
+              </span>
+            </div>
+          </div>
+
+          {/* Primary Recipe Button */}
+          <a
+            href={`https://www.youtube.com/results?search_query=${encodeURIComponent(
+              `${selectedDish.name} gujarati recipe`
+            )}`}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-full bg-primary px-4 text-xs font-semibold text-white transition active:scale-95"
+          >
+            <BookOpen className="h-4 w-4" />
+            <span>Cooking Recipe for {selectedDish.name}</span>
+          </a>
+
+          {/* Secondary Actions: Family Poll & Order Online */}
+          <div className="grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              onClick={() => setOpenPanel(openPanel === "poll" ? null : "poll")}
+              className="inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-full border border-outline-variant bg-saffron-soft px-3 text-xs font-semibold text-secondary transition active:scale-95"
+            >
+              <BarChart2 className="h-4 w-4" />
+              Family Poll
+            </button>
+            <button
+              type="button"
+              onClick={() => setOpenPanel(openPanel === "order" ? null : "order")}
+              className="inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-full border border-outline-variant bg-surface-container px-3 text-xs font-semibold text-primary transition active:scale-95"
+            >
+              <ShoppingBag className="h-4 w-4" />
+              Order Online
+            </button>
+          </div>
+
+          {/* Panel: Family Poll */}
+          {openPanel === "poll" && (
+            <div className="flex flex-col gap-2.5 rounded-xl border border-outline-variant bg-surface-container-low p-3">
+              <p className="text-[11px] font-medium text-on-surface-variant">
+                Send poll to family member or group:
+              </p>
+              <div className="flex flex-wrap gap-1.5">
+                {recipients.map((r) => (
+                  <button
+                    key={r}
+                    type="button"
+                    onClick={() => setSelectedRecipient(r)}
+                    className={`rounded-full px-3 py-1 text-[11px] font-semibold ${
+                      selectedRecipient === r
+                        ? "bg-primary text-white"
+                        : "bg-surface-container text-on-surface"
+                    }`}
+                  >
+                    {r}
+                  </button>
+                ))}
+              </div>
+              <div className="rounded-xl border border-outline-variant bg-chat-bg p-2.5 text-xs">
+                <p className="mb-1 font-semibold text-primary">
+                  Poll: &ldquo;What should we prepare today?&rdquo;
+                </p>
+                <ul className="space-y-0.5 text-on-surface">
+                  {picks.map((p, i) => (
+                    <li key={p.id}>
+                      {i + 1}. {p.name}
+                    </li>
+                  ))}
+                  <li className="font-medium text-secondary">+ Suggest something new</li>
+                </ul>
+                <input
+                  id="rasoi-poll-suggestion"
+                  name="rasoi-poll-suggestion"
+                  type="text"
+                  value={pollSuggestion}
+                  onChange={(e) => setPollSuggestion(e.target.value)}
+                  placeholder="Or type a new dish suggestion..."
+                  className="mt-2 w-full rounded-lg border border-outline-variant bg-white px-2.5 py-1.5 text-xs outline-none focus:border-primary"
+                />
+              </div>
+              <button
+                type="button"
+                onClick={handleSendPoll}
+                className="inline-flex min-h-[42px] w-full items-center justify-center gap-1.5 rounded-full bg-voice-mic text-xs font-semibold text-on-surface shadow-sm"
+              >
+                <Send className="h-4 w-4" />
+                Send Poll on WhatsApp
+              </button>
+            </div>
+          )}
+
+          {/* Panel: Order Online */}
+          {openPanel === "order" && (
+            <div className="flex flex-col gap-2.5 rounded-xl border border-outline-variant bg-surface-container-low p-3">
+              <div className="flex items-center justify-between gap-2">
+                <span className="truncate text-xs font-semibold text-on-surface">
+                  Order: {selectedDish.name}
+                </span>
+                <span className="font-mono text-xs font-bold text-primary tabular-nums">
+                  ₹{selectedDish.orderCost}
+                </span>
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <a
+                  href={`https://blinkit.com/s/?q=${encodeURIComponent(
+                    selectedDish.ingredients.split(",")[0] || selectedDish.shortName
+                  )}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex min-h-[40px] items-center justify-center rounded-full bg-primary text-[11px] font-semibold text-white"
+                >
+                  Order Ingredients
+                </a>
+                <a
+                  href={`https://www.zomato.com/search?q=${encodeURIComponent(
+                    selectedDish.shortName
+                  )}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex min-h-[40px] items-center justify-center rounded-full border border-outline-variant bg-saffron-soft text-[11px] font-semibold text-secondary"
+                >
+                  Order Ready Meal
+                </a>
+              </div>
+            </div>
+          )}
+
+          {/* Show More Accordion (Ingredients & Nutrition) */}
+          <div className="border-t border-outline-variant/60 pt-2">
+            <button
+              type="button"
+              onClick={() => setShowMore((v) => !v)}
+              className="inline-flex min-h-[36px] w-full items-center justify-center gap-1 rounded-full bg-surface-container text-xs font-semibold text-primary transition hover:bg-mint-soft"
+            >
+              <span>{showMore ? "Show Less" : "Show More"}</span>
+              {showMore ? (
+                <ChevronUp className="h-4 w-4" />
+              ) : (
+                <ChevronDown className="h-4 w-4" />
+              )}
+            </button>
+            {showMore && (
+              <div className="mt-2 space-y-1 rounded-xl border border-outline-variant bg-surface-container-low p-3 text-xs text-on-surface-variant">
+                <p className="font-semibold text-on-surface">Ingredients &amp; Prep Notes</p>
+                <p>{selectedDish.ingredients}</p>
+                <p className="pt-1 font-medium text-primary">{selectedDish.nutrition}</p>
+              </div>
+            )}
+          </div>
+        </section>
+
+        {toast && (
+          <div className="rounded-full bg-primary px-4 py-2 text-center text-xs font-semibold text-white shadow-sm">
+            {toast}
+          </div>
+        )}
+      </main>
+
+      <BottomNav />
+    </div>
+  );
+}

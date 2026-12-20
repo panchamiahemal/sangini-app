@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 450">
+  <defs>
+    <linearGradient id="wall" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#FFF5EA"/>
+      <stop offset="100%" stop-color="#FFEDE3"/>
+    </linearGradient>
+    <linearGradient id="sun" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#FE932C" stop-opacity="0.32"/>
+      <stop offset="100%" stop-color="#FE932C" stop-opacity="0"/>
+    </linearGradient>
+  </defs>
+  <rect width="800" height="450" fill="url(#wall)"/>
+  <!-- Sunlit window -->
+  <rect x="40" y="34" width="210" height="190" rx="18" fill="#FFFFFF" stroke="#E0C3A8" stroke-width="6"/>
+  <line x1="145" y1="34" x2="145" y2="224" stroke="#E0C3A8" stroke-width="5"/>
+  <line x1="40" y1="129" x2="250" y2="129" stroke="#E0C3A8" stroke-width="5"/>
+  <polygon points="250,34 620,340 250,340" fill="url(#sun)"/>
+  <!-- Kitchen shelf with neat dabbas -->
+  <rect x="465" y="128" width="290" height="16" rx="6" fill="#8A3C00"/>
+  <rect x="485" y="76" width="52" height="52" rx="8" fill="#D5DCD8" stroke="#00453D" stroke-width="3"/>
+  <rect x="550" y="64" width="58" height="64" rx="8" fill="#ECF2EE" stroke="#00453D" stroke-width="3"/>
+  <rect x="622" y="84" width="48" height="44" rx="8" fill="#FE932C" opacity="0.85"/>
+  <rect x="684" y="70" width="54" height="58" rx="8" fill="#D5DCD8" stroke="#00453D" stroke-width="3"/>
+  <!-- Granite counter -->
+  <rect x="0" y="340" width="800" height="110" fill="#00453D"/>
+  <rect x="0" y="340" width="800" height="14" fill="#075E54"/>
+  <!-- Decorative lotus mandala -->
+  <circle cx="400" cy="215" r="118" fill="#FFFFFF" opacity="0.72"/>
+  <circle cx="400" cy="215" r="96" fill="none" stroke="#FE932C" stroke-width="2" stroke-dasharray="6 8"/>
+  <!-- Sangini companion figure -->
+  <path d="M312 340c10-66 44-96 88-96s78 30 88 96H312z" fill="#075E54"/>
+  <path d="M356 244l44 64 44-64" fill="#FE932C"/>
+  <circle cx="400" cy="182" r="40" fill="#2B1B17"/>
+  <ellipse cx="400" cy="192" rx="31" ry="34" fill="#E8B28B"/>
+  <circle cx="400" cy="179" r="3.5" fill="#BA1A1A"/>
+  <circle cx="388" cy="190" r="3.2" fill="#2B1B17"/>
+  <circle cx="412" cy="190" r="3.2" fill="#2B1B17"/>
+  <path d="M388 205c6 7 18 7 24 0" fill="none" stroke="#8A3C00" stroke-width="3" stroke-linecap="round"/>
+  <!-- Smartphone with green voice mic -->
+  <rect x="444" y="218" width="54" height="88" rx="10" fill="#161D1B"/>
+  <rect x="449" y="224" width="44" height="74" rx="7" fill="#EFEAE2"/>
+  <circle cx="471" cy="264" r="14" fill="#25D366"/>
+  <rect x="467" y="256" width="8" height="12" rx="4" fill="#FFFFFF"/>
+  <!-- Floating voice waves -->
+  <path d="M510 248c10 10 10 24 0 34" fill="none" stroke="#25D366" stroke-width="4" stroke-linecap="round"/>
+  <path d="M524 238c16 16 16 38 0 54" fill="none" stroke="#25D366" stroke-width="4" stroke-linecap="round" opacity="0.6"/>
+  <!-- Steam cup on counter -->
+  <rect x="150" y="294" width="54" height="46" rx="8" fill="#FFFFFF" stroke="#00453D" stroke-width="3"/>
+  <path d="M204 306h12a10 10 0 0 1 0 20h-12" fill="none" stroke="#00453D" stroke-width="3"/>
+  <path d="M168 282c-4-10 4-16 0-24M184 280c-4-10 4-16 0-24" fill="none" stroke="#904D00" stroke-width="3" stroke-linecap="round" opacity="0.65"/>
+</svg>

@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#075E54"/>
+      <stop offset="100%" stop-color="#00453D"/>
+    </linearGradient>
+    <radialGradient id="halo" cx="50%" cy="40%" r="55%">
+      <stop offset="0%" stop-color="#FFEDE3" stop-opacity="0.35"/>
+      <stop offset="100%" stop-color="#00453D" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="256" height="256" fill="url(#bg)"/>
+  <circle cx="128" cy="112" r="96" fill="url(#halo)"/>
+  <!-- Saree drape -->
+  <path d="M36 256c8-56 44-84 92-84s84 28 92 84H36z" fill="#FE932C"/>
+  <path d="M68 256c6-48 28-72 60-72s54 24 60 72H68z" fill="#FFEDE3" opacity="0.28"/>
+  <path d="M98 176l30 48 30-48" fill="#8A3C00"/>
+  <!-- Hair -->
+  <circle cx="128" cy="100" r="50" fill="#2B1B17"/>
+  <!-- Face -->
+  <ellipse cx="128" cy="112" rx="37" ry="42" fill="#E8B28B"/>
+  <!-- Neck -->
+  <rect x="115" y="146" width="26" height="32" rx="10" fill="#DF9F73"/>
+  <!-- Bindi -->
+  <circle cx="128" cy="96" r="4" fill="#BA1A1A"/>
+  <!-- Eyes -->
+  <circle cx="113" cy="110" r="4" fill="#2B1B17"/>
+  <circle cx="143" cy="110" r="4" fill="#2B1B17"/>
+  <!-- Smile -->
+  <path d="M114 128c8 9 20 9 28 0" fill="none" stroke="#8A3C00" stroke-width="3.5" stroke-linecap="round"/>
+  <!-- Earrings -->
+  <circle cx="90" cy="122" r="5.5" fill="#FE932C"/>
+  <circle cx="166" cy="122" r="5.5" fill="#FE932C"/>
+  <!-- Lotus hair pin -->
+  <path d="M158 76c6-10 16-8 16 2-8 6-14 4-16-2z" fill="#FE932C"/>
+</svg>

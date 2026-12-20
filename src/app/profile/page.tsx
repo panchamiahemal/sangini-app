@@ -1,0 +1,513 @@
+"use client";
+
+import React, { useState } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import {
+  ArrowLeft,
+  Globe,
+  Heart,
+  HeartHandshake,
+  Lock,
+  Plus,
+  RotateCcw,
+  Trash2,
+  UserCheck,
+  Users,
+  Wand2,
+  X,
+} from "lucide-react";
+import { useSangini } from "@/lib/store";
+import { LANGUAGE_OPTIONS } from "@/lib/seed";
+import { LanguagePickerSheet } from "@/components/LanguagePickerSheet";
+import { BottomNav } from "@/components/BottomNav";
+import type { FamilyRelation } from "@/types/sangini";
+
+export default function ProfilePage() {
+  const router = useRouter();
+  const {
+    state,
+    updateProfile,
+    toggleWellnessMode,
+    updateWellnessCycle,
+    addFamilyMember,
+    deleteFamilyMember,
+    resetDemoData,
+    lockApp,
+  } = useSangini();
+  const [langOpen, setLangOpen] = useState(false);
+  const [pinDraft, setPinDraft] = useState(state.profile.pinCode);
+  const [toast, setToast] = useState<string | null>(null);
+  const [showAddMember, setShowAddMember] = useState(false);
+  const [famName, setFamName] = useState("");
+  const [famRel, setFamRel] = useState<FamilyRelation>("child");
+  const [famBirth, setFamBirth] = useState("");
+  const [famFav, setFamFav] = useState("");
+  const [famDislike, setFamDislike] = useState("");
+  const [famSweet, setFamSweet] = useState("");
+
+  const handleAddMember = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!famName.trim()) return;
+    addFamilyMember({
+      name: famName.trim(),
+      relation: famRel,
+      birthDate: famBirth || undefined,
+      favoriteDishes: famFav.trim() || "Home Thali",
+      dislikedVeggies: famDislike.trim() || "None",
+      favoriteSweet: famSweet.trim() || undefined,
+    });
+    setFamName("");
+    setFamBirth("");
+    setFamFav("");
+    setFamDislike("");
+    setFamSweet("");
+    setShowAddMember(false);
+    setToast("Added to Family Taste Vault!");
+    setTimeout(() => setToast(null), 2500);
+  };
+
+  const wellnessOn = state.profile.wellnessMode;
+
+  const handleWellnessToggle = () => {
+    const next = !wellnessOn;
+    const awarded = toggleWellnessMode(next);
+    if (awarded) {
+      setToast("Rest Mode ON • +20 Rest Coins awarded! Smart Rasoi updated.");
+    } else if (next) {
+      setToast("Period & Energy Mode ON • Smart Rasoi now shows 15-min comfort meals.");
+    } else {
+      setToast("Switched Smart Rasoi back to regular meal ideas.");
+    }
+    setTimeout(() => setToast(null), 3200);
+  };
+
+  const currentLang =
+    LANGUAGE_OPTIONS.find((l) => l.code === state.profile.language)?.native || "ગુજરાતી";
+
+  const handleTogglePin = () => {
+    const next = !state.profile.pinEnabled;
+    updateProfile({ pinEnabled: next });
+    setToast(next ? `4-digit PIN lock enabled (PIN: ${state.profile.pinCode}).` : "PIN lock turned off.");
+    setTimeout(() => setToast(null), 2800);
+  };
+
+  const handleSavePin = () => {
+    if (!/^\d{4}$/.test(pinDraft)) {
+      setToast("Please enter exactly 4 digits.");
+      setTimeout(() => setToast(null), 2500);
+      return;
+    }
+    updateProfile({ pinCode: pinDraft, pinEnabled: true });
+    setToast("PIN updated and enabled!");
+    setTimeout(() => setToast(null), 2500);
+  };
+
+  const handleReset = () => {
+    if (window.confirm("Reset all demo data back to fresh Jetpur sample household data?")) {
+      resetDemoData();
+      router.push("/");
+    }
+  };
+
+  return (
+    <div className="flex min-h-screen flex-col bg-background">
+      <header className="sticky top-0 z-20 flex items-center gap-2.5 bg-primary px-4 py-3 text-on-primary shadow-md">
+        <Link
+          href="/chat"
+          aria-label="Back to Chat"
+          className="flex h-9 w-9 items-center justify-center rounded-full bg-primary-container"
+        >
+          <ArrowLeft className="h-5 w-5" />
+        </Link>
+        <div>
+          <h1 className="font-heading text-lg leading-tight">Profile &amp; Settings</h1>
+          <p className="text-[11px] text-on-primary-container">Privacy, Language &amp; Demo Controls</p>
+        </div>
+      </header>
+
+      <main className="flex-1 space-y-4 p-4 pb-28">
+        {toast && (
+          <div className="rounded-xl bg-primary px-3.5 py-2.5 text-center text-xs font-semibold text-white shadow-md">
+            {toast}
+          </div>
+        )}
+
+        {/* User Card */}
+        <section className="flex items-center gap-3 rounded-2xl bg-surface-container-lowest p-4 shadow-card">
+          <div className="flex h-14 w-14 items-center justify-center rounded-full bg-primary text-2xl text-white">
+            🪷
+          </div>
+          <div>
+            <h2 className="font-heading text-xl text-on-surface">{state.profile.name}</h2>
+            <p className="text-xs text-on-surface-variant">
+              {state.profile.city} • Family of {state.profile.familySize}
+            </p>
+          </div>
+        </section>
+
+        {/* Language & Tone */}
+        <section className="space-y-3 rounded-2xl bg-surface-container-lowest p-4 shadow-card">
+          <h3 className="text-sm font-semibold text-on-surface">Language &amp; Tone</h3>
+          <button
+            type="button"
+            onClick={() => setLangOpen(true)}
+            className="touch-target flex w-full items-center justify-between rounded-xl border border-outline-variant px-3.5 text-sm"
+          >
+            <span className="flex items-center gap-2 font-medium text-on-surface">
+              <Globe className="h-4 w-4 text-primary" />
+              App &amp; Voice Language
+            </span>
+            <span className="font-semibold text-primary">{currentLang}</span>
+          </button>
+
+          <div className="grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              onClick={() => updateProfile({ tone: "saheli" })}
+              className={`touch-target flex items-center justify-center gap-1.5 rounded-xl border text-xs font-semibold ${
+                state.profile.tone === "saheli"
+                  ? "border-secondary bg-saffron-soft text-secondary"
+                  : "border-outline-variant text-on-surface"
+              }`}
+            >
+              <HeartHandshake className="h-4 w-4" />
+              Saheli / Friend
+            </button>
+            <button
+              type="button"
+              onClick={() => updateProfile({ tone: "didi" })}
+              className={`touch-target flex items-center justify-center gap-1.5 rounded-xl border text-xs font-semibold ${
+                state.profile.tone === "didi"
+                  ? "border-primary bg-mint-soft text-primary"
+                  : "border-outline-variant text-on-surface"
+              }`}
+            >
+              <UserCheck className="h-4 w-4" />
+              Didi / Ma&apos;am
+            </button>
+          </div>
+        </section>
+
+        {/* Discreet Period & Energy Mode (moved from Smart Rasoi for privacy) */}
+        <section
+          className={`space-y-2.5 rounded-2xl border p-4 shadow-card transition ${
+            wellnessOn
+              ? "border-secondary/40 bg-saffron-soft"
+              : "border-outline-variant/60 bg-surface-container-lowest"
+          }`}
+        >
+          <div className="flex items-start justify-between gap-3">
+            <div className="flex items-start gap-2.5">
+              <div
+                className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full ${
+                  wellnessOn ? "bg-secondary text-white" : "bg-saffron-soft text-secondary"
+                }`}
+              >
+                <Heart className="h-5 w-5" />
+              </div>
+              <div>
+                <h3 className="text-sm font-semibold text-on-surface">
+                  Period &amp; Energy Mode
+                </h3>
+                <p className="mt-0.5 text-xs text-on-surface-variant">
+                  Switch Smart Rasoi to 15-min comfort meals &amp; earn{" "}
+                  <span className="font-semibold text-secondary">+20 Rest Coins</span>.
+                </p>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              role="switch"
+              aria-checked={wellnessOn}
+              onClick={handleWellnessToggle}
+              className={`relative h-8 w-14 shrink-0 rounded-full transition ${
+                wellnessOn ? "bg-secondary" : "bg-outline-variant"
+              }`}
+            >
+              <span
+                className={`absolute top-1 h-6 w-6 rounded-full bg-white shadow transition-all ${
+                  wellnessOn ? "left-7" : "left-1"
+                }`}
+              />
+            </button>
+          </div>
+
+          <div className="flex items-center gap-1.5 rounded-xl bg-white/80 px-3 py-2 text-[11px] text-on-surface-variant">
+            <Lock className="h-3.5 w-3.5 shrink-0 text-primary" />
+            <span>
+              <strong>Shared-phone privacy:</strong> Lock-screen alerts always read{" "}
+              <em>&ldquo;Sangini has a quick wellness tip&rdquo;</em>.
+            </span>
+          </div>
+
+          {wellnessOn && (
+            <div className="grid grid-cols-3 gap-2 border-t border-secondary/20 pt-2.5">
+              <label className="col-span-3 flex flex-col gap-1">
+                <span className="text-[11px] font-medium text-on-surface-variant">
+                  Last Period Start Date
+                </span>
+                <input
+                  type="date"
+                  value={state.wellnessCycle.lastPeriodStart}
+                  onChange={(e) =>
+                    updateWellnessCycle({ lastPeriodStart: e.target.value })
+                  }
+                  className="min-h-[40px] rounded-xl border border-secondary/30 bg-white px-3 text-xs outline-none focus:border-secondary"
+                />
+              </label>
+              <label className="col-span-1 flex flex-col gap-1">
+                <span className="text-[11px] font-medium text-on-surface-variant">
+                  Cycle Days
+                </span>
+                <input
+                  type="number"
+                  min={20}
+                  max={45}
+                  value={state.wellnessCycle.avgCycleLength}
+                  onChange={(e) =>
+                    updateWellnessCycle({
+                      avgCycleLength: Number(e.target.value) || 28,
+                    })
+                  }
+                  className="min-h-[40px] rounded-xl border border-secondary/30 bg-white px-2.5 font-mono text-xs outline-none focus:border-secondary"
+                />
+              </label>
+              <label className="col-span-2 flex flex-col gap-1">
+                <span className="text-[11px] font-medium text-on-surface-variant">
+                  Period Duration (days)
+                </span>
+                <input
+                  type="number"
+                  min={2}
+                  max={10}
+                  value={state.wellnessCycle.avgPeriodDays}
+                  onChange={(e) =>
+                    updateWellnessCycle({
+                      avgPeriodDays: Number(e.target.value) || 5,
+                    })
+                  }
+                  className="min-h-[40px] rounded-xl border border-secondary/30 bg-white px-2.5 font-mono text-xs outline-none focus:border-secondary"
+                />
+              </label>
+            </div>
+          )}
+        </section>
+
+        {/* Family Preference & Taste Vault (PRD table: family_members) */}
+        <section className="space-y-3 rounded-2xl border border-outline-variant bg-surface-container-lowest p-4 shadow-sm">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <Users className="h-4 w-4 text-primary" />
+              <div>
+                <h3 className="text-sm font-semibold text-on-surface">
+                  Family Taste Vault
+                </h3>
+                <p className="text-[11px] text-on-surface-variant">
+                  Birthdays, favorites &amp; dislikes (No caste asked)
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowAddMember((v) => !v)}
+              className="inline-flex min-h-[34px] items-center gap-1 rounded-full bg-mint-soft px-3 text-[11px] font-semibold text-primary"
+            >
+              {showAddMember ? <X className="h-3.5 w-3.5" /> : <Plus className="h-3.5 w-3.5" />}
+              {showAddMember ? "Close" : "Add"}
+            </button>
+          </div>
+
+          {showAddMember && (
+            <form
+              onSubmit={handleAddMember}
+              className="space-y-2 rounded-xl border border-primary/20 bg-background p-3"
+            >
+              <div className="grid grid-cols-2 gap-2">
+                <input
+                  type="text"
+                  required
+                  placeholder="Member name"
+                  value={famName}
+                  onChange={(e) => setFamName(e.target.value)}
+                  className="min-h-[40px] rounded-lg border border-outline-variant bg-white px-2.5 text-xs outline-none focus:border-primary"
+                />
+                <select
+                  value={famRel}
+                  onChange={(e) => setFamRel(e.target.value as FamilyRelation)}
+                  className="min-h-[40px] rounded-lg border border-outline-variant bg-white px-2 text-xs outline-none focus:border-primary"
+                >
+                  <option value="self">Self</option>
+                  <option value="spouse">Spouse</option>
+                  <option value="child">Child</option>
+                  <option value="elder">Elder</option>
+                </select>
+              </div>
+              <input
+                type="date"
+                value={famBirth}
+                onChange={(e) => setFamBirth(e.target.value)}
+                className="min-h-[40px] w-full rounded-lg border border-outline-variant bg-white px-2.5 text-xs outline-none focus:border-primary"
+              />
+              <input
+                type="text"
+                placeholder="Favorite dishes (e.g., Pav Bhaji)"
+                value={famFav}
+                onChange={(e) => setFamFav(e.target.value)}
+                className="min-h-[40px] w-full rounded-lg border border-outline-variant bg-white px-2.5 text-xs outline-none focus:border-primary"
+              />
+              <div className="grid grid-cols-2 gap-2">
+                <input
+                  type="text"
+                  placeholder="Disliked veggie"
+                  value={famDislike}
+                  onChange={(e) => setFamDislike(e.target.value)}
+                  className="min-h-[40px] rounded-lg border border-outline-variant bg-white px-2.5 text-xs outline-none focus:border-primary"
+                />
+                <input
+                  type="text"
+                  placeholder="Favorite sweet"
+                  value={famSweet}
+                  onChange={(e) => setFamSweet(e.target.value)}
+                  className="min-h-[40px] rounded-lg border border-outline-variant bg-white px-2.5 text-xs outline-none focus:border-primary"
+                />
+              </div>
+              <button
+                type="submit"
+                className="min-h-[40px] w-full rounded-full bg-primary text-xs font-semibold text-white"
+              >
+                Save Family Member
+              </button>
+            </form>
+          )}
+
+          <div className="space-y-2">
+            {state.familyMembers.map((m) => (
+              <div
+                key={m.id}
+                className="flex items-start justify-between gap-2 rounded-xl bg-surface-container-low p-3"
+              >
+                <div className="min-w-0 space-y-0.5 text-xs">
+                  <div className="flex items-center gap-1.5">
+                    <span className="font-semibold text-on-surface">{m.name}</span>
+                    <span className="rounded-full bg-white px-2 py-0.5 text-[10px] font-medium capitalize text-primary">
+                      {m.relation}
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-on-surface-variant">
+                    Loves: <strong className="text-on-surface">{m.favoriteDishes}</strong>
+                    {m.favoriteSweet ? ` • ${m.favoriteSweet}` : ""}
+                  </p>
+                  <p className="text-[11px] text-on-surface-variant">
+                    Avoids: <span className="text-error">{m.dislikedVeggies}</span>
+                    {m.birthDate ? ` • 🎂 ${m.birthDate}` : ""}
+                  </p>
+                </div>
+                {m.relation !== "self" && (
+                  <button
+                    type="button"
+                    onClick={() => deleteFamilyMember(m.id)}
+                    aria-label={`Remove ${m.name}`}
+                    className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-on-surface-variant hover:bg-error-container hover:text-error"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                )}
+              </div>
+            ))}
+          </div>
+        </section>
+
+        {/* Shared-Phone 4-Digit PIN Lock */}
+        <section className="space-y-3 rounded-2xl bg-surface-container-lowest p-4 shadow-card">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <Lock className="h-4 w-4 text-primary" />
+              <div>
+                <h3 className="text-sm font-semibold text-on-surface">4-Digit PIN Lock</h3>
+                <p className="text-[11px] text-on-surface-variant">For shared family phones</p>
+              </div>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={state.profile.pinEnabled}
+              onClick={handleTogglePin}
+              className={`relative h-8 w-14 rounded-full transition ${
+                state.profile.pinEnabled ? "bg-primary" : "bg-outline-variant"
+              }`}
+            >
+              <span
+                className={`absolute top-1 h-6 w-6 rounded-full bg-white shadow transition-all ${
+                  state.profile.pinEnabled ? "left-7" : "left-1"
+                }`}
+              />
+            </button>
+          </div>
+
+          <div className="flex gap-2">
+            <input
+              type="text"
+              inputMode="numeric"
+              maxLength={4}
+              value={pinDraft}
+              onChange={(e) => setPinDraft(e.target.value.replace(/[^\d]/g, ""))}
+              placeholder="1234"
+              className="touch-target flex-1 rounded-xl border border-outline-variant px-3.5 font-mono text-sm tracking-widest outline-none focus:border-primary"
+            />
+            <button
+              type="button"
+              onClick={handleSavePin}
+              className="touch-target rounded-xl bg-primary px-4 text-xs font-semibold text-white"
+            >
+              Save PIN
+            </button>
+          </div>
+
+          {state.profile.pinEnabled && (
+            <button
+              type="button"
+              onClick={lockApp}
+              className="touch-target w-full rounded-xl bg-mint-soft text-xs font-semibold text-primary"
+            >
+              Lock Screen Now
+            </button>
+          )}
+        </section>
+
+        {/* Quick Links & Reset */}
+        <section className="space-y-2.5">
+          <Link
+            href="/organizer"
+            className="touch-target flex w-full items-center justify-between rounded-2xl bg-saffron-soft px-4 text-sm font-semibold text-secondary shadow-card"
+          >
+            <span className="flex items-center gap-2">
+              <Wand2 className="h-4 w-4" />
+              Open AI Room Organizer
+            </span>
+            <span>→</span>
+          </Link>
+
+          <button
+            type="button"
+            onClick={handleReset}
+            className="touch-target flex w-full items-center justify-center gap-2 rounded-2xl border border-error/30 bg-error-container/40 px-4 text-sm font-semibold text-error"
+          >
+            <RotateCcw className="h-4 w-4" />
+            Reset Demo Data
+          </button>
+        </section>
+      </main>
+
+      <LanguagePickerSheet
+        open={langOpen}
+        selected={state.profile.language}
+        onSelect={(code) => updateProfile({ language: code })}
+        onClose={() => setLangOpen(false)}
+      />
+
+      <BottomNav />
+    </div>
+  );
+}

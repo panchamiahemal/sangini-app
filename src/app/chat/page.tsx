@@ -1,0 +1,900 @@
+"use client";
+
+import React, { useState, useRef, useEffect } from "react";
+import Link from "next/link";
+import {
+  ArrowLeft,
+  Award,
+  Camera,
+  Check,
+  CheckCheck,
+  Globe,
+  Lock,
+  MessageSquare,
+  Mic,
+  MicOff,
+  Pencil,
+  Pin,
+  Play,
+  ReceiptText,
+  Search,
+  Send,
+  Share2,
+  Undo2,
+  Volume2,
+  VolumeX,
+  X,
+} from "lucide-react";
+import { useSangini } from "@/lib/store";
+import { SAMPLE_RECIPES, LANGUAGE_OPTIONS } from "@/lib/seed";
+import { LANG_PACKS, parseMultilingualInput } from "@/lib/i18n";
+import { buildFamilyPollText, openWhatsApp } from "@/lib/whatsapp";
+import {
+  startVoiceRecognition,
+  isSpeechRecognitionSupported,
+  stopSpeaking,
+  speakText,
+} from "@/lib/speech";
+import { STITCH_MEDIA } from "@/lib/media";
+import { BottomNav } from "@/components/BottomNav";
+import { LanguagePickerSheet } from "@/components/LanguagePickerSheet";
+import type { DietaryPref, ExpenseCategory, ExpenseEntry } from "@/types/sangini";
+
+const DIETARY_CHIPS: DietaryPref[] = ["Veg", "Jain", "Swaminarayan", "Vaishnav"];
+
+const EXPENSE_CATEGORIES: ExpenseCategory[] = [
+  "Milk",
+  "Kirana",
+  "Maid",
+  "Veggies",
+  "Bills",
+  "Other",
+];
+
+function formatTime(iso: string) {
+  try {
+    return new Date(iso).toLocaleTimeString("en-IN", {
+      hour: "numeric",
+      minute: "2-digit",
+    });
+  } catch {
+    return "";
+  }
+}
+
+function ReceiptCard({
+  expense,
+  monthlyTotal,
+  onUpdate,
+  onUndo,
+}: {
+  expense: ExpenseEntry;
+  monthlyTotal: number;
+  onUpdate: (patch: Partial<Pick<ExpenseEntry, "title" | "amount" | "category">>) => void;
+  onUndo: () => void;
+}) {
+  const [editing, setEditing] = useState(false);
+  const [title, setTitle] = useState(expense.title);
+  const [amount, setAmount] = useState(String(expense.amount));
+  const [category, setCategory] = useState<ExpenseCategory>(expense.category);
+
+  const handleSave = () => {
+    const parsed = Number(amount);
+    if (!Number.isFinite(parsed) || parsed <= 0) return;
+    onUpdate({
+      title: title.trim() || expense.title,
+      amount: Math.round(parsed),
+      category,
+    });
+    setEditing(false);
+  };
+
+  return (
+    <article className="max-w-[90%] rounded-2xl rounded-tl-sm border border-outline-variant bg-bubble-incoming p-3.5 shadow-sm">
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex items-center gap-1.5">
+          <Check className="h-4 w-4 text-success" />
+          <h3 className="text-sm font-semibold text-on-surface">Ghar Hisab Logged</h3>
+        </div>
+        <span className="font-mono text-sm font-semibold text-primary tabular-nums">
+          ₹{expense.amount.toLocaleString("en-IN")}
+        </span>
+      </div>
+
+      {editing ? (
+        <div className="mt-2.5 space-y-2">
+          <input
+            type="text"
+            value={title}
+            onChange={(e) => setTitle(e.target.value)}
+            className="w-full rounded-lg border border-outline-variant px-2.5 py-1.5 text-sm outline-none focus:border-primary"
+          />
+          <div className="flex gap-2">
+            <input
+              type="number"
+              value={amount}
+              onChange={(e) => setAmount(e.target.value)}
+              className="w-24 rounded-lg border border-outline-variant px-2.5 py-1.5 font-mono text-sm outline-none focus:border-primary"
+            />
+            <select
+              value={category}
+              onChange={(e) => setCategory(e.target.value as ExpenseCategory)}
+              className="flex-1 rounded-lg border border-outline-variant bg-white px-2 py-1.5 text-sm outline-none focus:border-primary"
+            >
+              {EXPENSE_CATEGORIES.map((c) => (
+                <option key={c} value={c}>
+                  {c}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="flex gap-2">
+            <button
+              type="button"
+              onClick={handleSave}
+              className="flex-1 rounded-full bg-primary px-3 py-1.5 text-xs font-semibold text-white"
+            >
+              Save
+            </button>
+            <button
+              type="button"
+              onClick={() => setEditing(false)}
+              className="rounded-full bg-surface-container-low px-3 py-1.5 text-xs font-semibold text-on-surface-variant"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+        </div>
+      ) : (
+        <>
+          <p className="mt-1 text-xs text-on-surface-variant">
+            {expense.title} • {expense.category} • Offline total:{" "}
+            <span className="font-mono font-semibold text-on-surface tabular-nums">
+              ₹{monthlyTotal.toLocaleString("en-IN")}
+            </span>
+          </p>
+          <div className="mt-2.5 flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                setTitle(expense.title);
+                setAmount(String(expense.amount));
+                setCategory(expense.category);
+                setEditing(true);
+              }}
+              className="inline-flex min-h-[36px] items-center gap-1 rounded-full border border-outline-variant bg-surface-container-low px-3 text-xs font-semibold text-primary transition active:scale-95"
+            >
+              <Pencil className="h-3.5 w-3.5" />
+              Edit
+            </button>
+            <button
+              type="button"
+              onClick={onUndo}
+              className="inline-flex min-h-[36px] items-center gap-1 rounded-full bg-error-container px-3 text-xs font-semibold text-on-error-container transition active:scale-95"
+            >
+              <Undo2 className="h-3.5 w-3.5" />
+              Undo
+            </button>
+          </div>
+        </>
+      )}
+    </article>
+  );
+}
+
+export default function ChatHubPage() {
+  const {
+    state,
+    updateProfile,
+    toggleDietary,
+    addExpense,
+    updateExpense,
+    deleteExpense,
+    addChatMessage,
+    lockApp,
+    monthlyTotal,
+  } = useSangini();
+
+  const [view, setView] = useState<"list" | "thread">("list");
+  const [search, setSearch] = useState("");
+  const [inputText, setInputText] = useState("");
+  const [listening, setListening] = useState(false);
+  const [voiceNotice, setVoiceNotice] = useState<string | null>(null);
+  const [langSheetOpen, setLangSheetOpen] = useState(false);
+  const stopRecRef = useRef<(() => void) | null>(null);
+  const bottomRef = useRef<HTMLDivElement | null>(null);
+
+  const dishes = SAMPLE_RECIPES.slice(0, 2);
+  const currentLang =
+    LANGUAGE_OPTIONS.find((l) => l.code === state.profile.language)?.label || "Gujarati";
+  const langPack = LANG_PACKS[state.profile.language] || LANG_PACKS.en;
+  const firstName = state.profile.name.split(" ")[0] || "Meera";
+
+  useEffect(() => {
+    if (view === "thread") {
+      bottomRef.current?.scrollIntoView({ behavior: "smooth" });
+    }
+  }, [state.chat.length, view]);
+
+  const handleToggleAutoSpeak = () => {
+    const next = !state.profile.autoSpeak;
+    updateProfile({ autoSpeak: next });
+    if (next) {
+      speakText(langPack.greeting(firstName), state.profile.language);
+    } else {
+      stopSpeaking();
+    }
+  };
+
+  const handleLanguageSelect = (code: typeof state.profile.language) => {
+    updateProfile({ language: code });
+    const nextPack = LANG_PACKS[code] || LANG_PACKS.en;
+    if (state.profile.autoSpeak) {
+      speakText(nextPack.languageSwitched, code);
+    }
+  };
+
+  const handlePinClick = () => {
+    if (!state.profile.pinEnabled) {
+      updateProfile({ pinEnabled: true });
+      setVoiceNotice(`4-Digit PIN Lock enabled (PIN: ${state.profile.pinCode}). Tap again to lock.`);
+      setTimeout(() => setVoiceNotice(null), 3200);
+      return;
+    }
+    lockApp();
+  };
+
+  const submitMessage = (rawText: string, source: "voice" | "manual" | "chip") => {
+    const text = rawText.trim();
+    if (!text) return;
+    setInputText("");
+    setView("thread");
+
+    addChatMessage({ sender: "user", kind: "text", text });
+
+    const parsed = parseMultilingualInput(text, state.profile.language);
+
+    if (parsed.kind === "expense" && parsed.amount && parsed.category) {
+      const exp = addExpense({
+        title: parsed.title,
+        amount: parsed.amount,
+        category: parsed.category,
+        source,
+      });
+      addChatMessage({
+        sender: "sangini",
+        kind: "receipt",
+        text: parsed.replyText,
+        expenseId: exp.id,
+      });
+    } else {
+      addChatMessage({
+        sender: "sangini",
+        kind: "note",
+        text: parsed.replyText,
+        noteTag: parsed.noteTag || "Saved Note",
+      });
+    }
+  };
+
+  const handleMicToggle = () => {
+    if (listening) {
+      stopRecRef.current?.();
+      setListening(false);
+      return;
+    }
+
+    if (!isSpeechRecognitionSupported()) {
+      setVoiceNotice(langPack.voiceFallback);
+      setTimeout(() => setVoiceNotice(null), 3500);
+      return;
+    }
+
+    setListening(true);
+    setVoiceNotice(langPack.listeningLabel);
+    stopRecRef.current = startVoiceRecognition({
+      lang: state.profile.language,
+      onResult: (transcript) => {
+        setListening(false);
+        setVoiceNotice(null);
+        submitMessage(transcript, "voice");
+      },
+      onError: () => {
+        setListening(false);
+        setVoiceNotice(langPack.voiceFallback);
+        setTimeout(() => setVoiceNotice(null), 3500);
+      },
+      onEnd: () => {
+        setListening(false);
+      },
+    });
+  };
+
+  const handleFamilyPoll = () => {
+    openWhatsApp(
+      buildFamilyPollText(dishes[0].name, dishes[1].name, state.profile.language, "Shravana Ekadashi")
+    );
+  };
+
+  const matchSearch = (text: string) =>
+    !search.trim() || text.toLowerCase().includes(search.toLowerCase());
+
+  // ==================== VIEW 1: WHATSAPP-STYLE CHATS LIST ====================
+  if (view === "list") {
+    return (
+      <div className="flex min-h-screen flex-col bg-surface-container-lowest">
+        <header className="sticky top-0 z-30 flex items-center justify-between gap-2 bg-primary px-3 py-2.5 text-on-primary shadow-sm">
+          <div className="flex items-center gap-2.5">
+            <div className="relative shrink-0">
+              <img
+                src={STITCH_MEDIA.sanginiAvatar}
+                alt="Sangini"
+                className="h-10 w-10 rounded-full border border-on-primary-container object-cover"
+              />
+              <span className="absolute -bottom-0.5 -right-0.5 h-3.5 w-3.5 rounded-full border-2 border-primary bg-voice-mic" />
+            </div>
+            <div>
+              <h1 className="font-heading text-xl leading-tight">Sangini</h1>
+              <p className="text-[11px] text-on-primary-container">
+                {state.profile.autoSpeak ? "Voice On" : "Tap to Speak"} • {currentLang}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-1">
+            <button
+              type="button"
+              onClick={() => setLangSheetOpen(true)}
+              aria-label="Language"
+              className="inline-flex h-10 w-10 items-center justify-center rounded-full bg-primary-container text-white"
+            >
+              <Globe className="h-4 w-4" />
+            </button>
+            <button
+              type="button"
+              onClick={handleToggleAutoSpeak}
+              aria-label="Toggle voice read-aloud"
+              className={`inline-flex h-10 w-10 items-center justify-center rounded-full ${
+                state.profile.autoSpeak ? "bg-voice-mic text-white" : "bg-primary-container text-white"
+              }`}
+            >
+              {state.profile.autoSpeak ? (
+                <Volume2 className="h-4 w-4" />
+              ) : (
+                <VolumeX className="h-4 w-4" />
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={handlePinClick}
+              aria-label="Privacy PIN lock"
+              className="inline-flex h-10 w-10 items-center justify-center rounded-full bg-primary-container text-white"
+            >
+              <Lock className="h-4 w-4" />
+            </button>
+          </div>
+        </header>
+
+        {voiceNotice && (
+          <div className="mx-3 mt-2 rounded-xl bg-primary px-3 py-2 text-center text-xs font-medium text-white">
+            {voiceNotice}
+          </div>
+        )}
+
+        {/* WhatsApp-style search bar */}
+        <div className="border-b border-outline-variant/60 bg-surface-container-lowest px-3 py-2">
+          <div className="flex min-h-[40px] items-center gap-2 rounded-full bg-surface-container-low px-3.5">
+            <Search className="h-4 w-4 text-on-surface-variant" />
+            <input
+              id="chat-search"
+              name="chat-search"
+              type="text"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search Sangini chats or ask..."
+              className="flex-1 bg-transparent text-sm text-on-surface outline-none placeholder:text-on-surface-variant"
+            />
+          </div>
+        </div>
+
+        {/* Chats List */}
+        <main className="flex flex-1 flex-col divide-y divide-outline-variant/40 pb-28">
+          {matchSearch("Sangini Daily Chat") && (
+            <button
+              type="button"
+              onClick={() => setView("thread")}
+              className="flex w-full items-center gap-3 px-3.5 py-3.5 text-left transition hover:bg-surface-container-low active:bg-surface-container"
+            >
+              <div className="relative shrink-0">
+                <img
+                  src={STITCH_MEDIA.sanginiAvatar}
+                  alt="Sangini Daily Chat"
+                  className="h-12 w-12 rounded-full border border-primary object-cover"
+                />
+                <span className="absolute -bottom-0.5 -right-0.5 flex h-4 w-4 items-center justify-center rounded-full border-2 border-white bg-voice-mic text-white">
+                  <MessageSquare className="h-2.5 w-2.5 fill-white" />
+                </span>
+              </div>
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="truncate text-[15px] font-semibold text-on-surface">
+                    Sangini • Daily Chat
+                  </span>
+                  <span className="shrink-0 text-[11px] font-medium text-success tabular-nums">
+                    10:42 AM
+                  </span>
+                </div>
+                <div className="mt-0.5 flex items-center justify-between gap-2">
+                  <p className="truncate text-[13px] text-on-surface-variant">
+                    Quick check-in, {firstName}: which food tradition...
+                  </p>
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    <Pin className="h-3.5 w-3.5 text-on-surface-variant" />
+                    <span className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-voice-mic text-[11px] font-semibold text-on-surface tabular-nums">
+                      2
+                    </span>
+                  </div>
+                </div>
+              </div>
+            </button>
+          )}
+
+          {matchSearch("Aaj Ki Rasoi Ekadashi Sabudana") && (
+            <Link
+              href="/rasoi"
+              className="flex w-full items-center gap-3 px-3.5 py-3.5 transition hover:bg-surface-container-low"
+            >
+              <img
+                src={STITCH_MEDIA.sabudanaKhichdi}
+                alt="Aaj Ki Rasoi"
+                className="h-12 w-12 shrink-0 rounded-full border border-outline-variant object-cover"
+              />
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="truncate text-[15px] font-semibold text-on-surface">
+                    Aaj Ki Rasoi
+                  </span>
+                  <span className="shrink-0 text-[11px] font-medium text-success tabular-nums">
+                    9:30 AM
+                  </span>
+                </div>
+                <div className="mt-0.5 flex items-center justify-between gap-2">
+                  <p className="truncate text-[13px] text-on-surface-variant">
+                    Ekadashi: Sabudana Khichdi &amp; Curd • ₹85
+                  </p>
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    <Pin className="h-3.5 w-3.5 text-on-surface-variant" />
+                    <span className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-voice-mic text-[11px] font-semibold text-on-surface tabular-nums">
+                      1
+                    </span>
+                  </div>
+                </div>
+              </div>
+            </Link>
+          )}
+
+          {matchSearch("Ghar Hisab Milk Kirana Maid Vendors") && (
+            <Link
+              href="/hisab"
+              className="flex w-full items-center gap-3 px-3.5 py-3.5 transition hover:bg-surface-container-low"
+            >
+              <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full border border-outline-variant bg-mint-soft text-primary">
+                <ReceiptText className="h-5 w-5" />
+              </span>
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="truncate text-[15px] font-semibold text-on-surface">
+                    Ghar Hisab
+                  </span>
+                  <span className="shrink-0 text-[11px] text-on-surface-variant tabular-nums">
+                    8:15 AM
+                  </span>
+                </div>
+                <div className="mt-0.5 flex items-center justify-between gap-2">
+                  <p className="flex truncate text-[13px] text-on-surface-variant items-center gap-1">
+                    <CheckCheck className="h-3.5 w-3.5 shrink-0 text-primary" />
+                    <span className="truncate">
+                      Total logged: ₹{monthlyTotal.toLocaleString("en-IN")} • {state.expenses.length} entries
+                    </span>
+                  </p>
+                  <Pin className="h-3.5 w-3.5 shrink-0 text-on-surface-variant" />
+                </div>
+              </div>
+            </Link>
+          )}
+
+          {matchSearch("AI Room Organizer Kitchen Makeover") && (
+            <Link
+              href="/organizer"
+              className="flex w-full items-center gap-3 px-3.5 py-3.5 transition hover:bg-surface-container-low"
+            >
+              <img
+                src={STITCH_MEDIA.kitchenAfter}
+                alt="Organizer"
+                className="h-12 w-12 shrink-0 rounded-full border border-outline-variant object-cover"
+              />
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="truncate text-[15px] font-semibold text-on-surface">
+                    Organizer
+                  </span>
+                  <span className="shrink-0 text-[11px] text-on-surface-variant">Yesterday</span>
+                </div>
+                <p className="mt-0.5 truncate text-[13px] text-on-surface-variant">
+                  Kitchen makeover ready • 1 free scan left
+                </p>
+              </div>
+            </Link>
+          )}
+
+          {matchSearch("Inam Rewards Coins Streak Certificate") && (
+            <Link
+              href="/rewards"
+              className="flex w-full items-center gap-3 px-3.5 py-3.5 transition hover:bg-surface-container-low"
+            >
+              <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full border border-outline-variant bg-saffron-soft text-secondary">
+                <Award className="h-5 w-5" />
+              </span>
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="truncate text-[15px] font-semibold text-on-surface">
+                    Inam &amp; Rewards
+                  </span>
+                  <span className="shrink-0 text-[11px] font-medium text-success">Yesterday</span>
+                </div>
+                <div className="mt-0.5 flex items-center justify-between gap-2">
+                  <p className="truncate text-[13px] text-on-surface-variant">
+                    {state.rewards.coins} coins • {state.rewards.streakDays}-day streak • Pride Card
+                  </p>
+                  <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-voice-mic text-[11px] font-semibold text-on-surface tabular-nums">
+                    1
+                  </span>
+                </div>
+              </div>
+            </Link>
+          )}
+
+          {matchSearch("Mera Hunar Bandhani Rangoli Story") && (
+            <Link
+              href="/hunar"
+              className="flex w-full items-center gap-3 px-3.5 py-3.5 transition hover:bg-surface-container-low"
+            >
+              <img
+                src={STITCH_MEDIA.hunarThumb}
+                alt="Mera Hunar"
+                className="h-12 w-12 shrink-0 rounded-full border border-outline-variant object-cover"
+              />
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="truncate text-[15px] font-semibold text-on-surface">
+                    Mera Hunar
+                  </span>
+                  <span className="shrink-0 text-[11px] text-on-surface-variant">Yesterday</span>
+                </div>
+                <p className="mt-0.5 truncate text-[13px] text-on-surface-variant">
+                  {state.hunarPosts.length} stories live • 24h Web Story viewer
+                </p>
+              </div>
+            </Link>
+          )}
+        </main>
+
+        {/* Floating rounded-square WhatsApp Mic button */}
+        <div className="pointer-events-none fixed bottom-[126px] left-1/2 z-20 flex w-full max-w-[420px] -translate-x-1/2 justify-end px-4">
+          <button
+            type="button"
+            onClick={() => setView("thread")}
+            aria-label="Talk to Sangini"
+            className="pointer-events-auto inline-flex h-14 w-14 items-center justify-center rounded-2xl bg-voice-mic text-on-surface shadow-md transition active:scale-95"
+          >
+            <Mic className="h-6 w-6" />
+          </button>
+        </div>
+
+        <BottomNav />
+
+        <LanguagePickerSheet
+          open={langSheetOpen}
+          selected={state.profile.language}
+          onSelect={handleLanguageSelect}
+          onClose={() => setLangSheetOpen(false)}
+        />
+      </div>
+    );
+  }
+
+  // ==================== VIEW 2: SANGINI LIVE CHAT THREAD ====================
+  return (
+    <div className="flex min-h-screen flex-col chat-wallpaper">
+      <header className="sticky top-0 z-30 flex items-center justify-between gap-2 bg-primary px-3 py-2.5 text-on-primary shadow-sm">
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setView("list")}
+            aria-label="Back to Sangini Chats"
+            className="inline-flex h-10 w-10 items-center justify-center rounded-full bg-primary-container text-white"
+          >
+            <ArrowLeft className="h-5 w-5" />
+          </button>
+          <div className="relative shrink-0">
+            <img
+              src={STITCH_MEDIA.sanginiAvatar}
+              alt="Sangini"
+              className="h-10 w-10 rounded-full border border-on-primary-container object-cover"
+            />
+            <span className="absolute -bottom-0.5 -right-0.5 h-3.5 w-3.5 rounded-full border-2 border-primary bg-voice-mic" />
+          </div>
+          <div>
+            <h2 className="font-heading text-lg leading-tight">Sangini</h2>
+            <p className="text-[11px] text-on-primary-container">
+              {state.profile.autoSpeak ? "Voice On" : "Voice Ready"} • {currentLang}
+            </p>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-1">
+          <button
+            type="button"
+            onClick={handleToggleAutoSpeak}
+            aria-label="Toggle voice"
+            className={`inline-flex h-10 w-10 items-center justify-center rounded-full ${
+              state.profile.autoSpeak ? "bg-voice-mic text-white" : "bg-primary-container text-white"
+            }`}
+          >
+            {state.profile.autoSpeak ? <Volume2 className="h-4 w-4" /> : <VolumeX className="h-4 w-4" />}
+          </button>
+          <button
+            type="button"
+            onClick={() => setLangSheetOpen(true)}
+            aria-label="Switch language"
+            className="inline-flex h-10 w-10 items-center justify-center rounded-full bg-primary-container text-white"
+          >
+            <Globe className="h-4 w-4" />
+          </button>
+        </div>
+      </header>
+
+      <main className="flex flex-1 flex-col gap-3 overflow-y-auto px-3 pb-36 pt-4">
+        {/* Date / Tithi Pill */}
+        <div className="flex justify-center">
+          <span className="rounded-full bg-surface-container px-3 py-1 text-[11px] font-medium text-on-surface-variant shadow-sm">
+            TODAY • SHRAVANA EKADASHI
+          </span>
+        </div>
+
+        {/* Progressive 1-Question Check-In */}
+        <div className="max-w-[88%] self-start rounded-2xl rounded-tl-sm border border-outline-variant bg-bubble-incoming p-3.5 shadow-sm">
+          <p className="text-sm text-on-surface">
+            Quick check-in, {firstName}: which food tradition does your family follow?
+          </p>
+          <div className="mt-2.5 flex flex-wrap gap-1.5">
+            {DIETARY_CHIPS.map((pref) => {
+              const active = state.profile.dietary.includes(pref);
+              return (
+                <button
+                  key={pref}
+                  type="button"
+                  onClick={() => toggleDietary(pref)}
+                  className={`rounded-full border px-3 py-1 text-xs font-medium transition ${
+                    active
+                      ? "border-primary bg-mint-soft text-primary"
+                      : "border-outline-variant bg-surface-container-lowest text-on-surface"
+                  }`}
+                >
+                  {pref}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Photo-backed MealSuggestionCard */}
+        <article className="max-w-[92%] self-start rounded-2xl rounded-tl-sm border border-outline-variant bg-bubble-incoming p-3.5 shadow-sm">
+          <div className="mb-2 flex items-center justify-between gap-2">
+            <span className="rounded-full bg-saffron-soft px-2.5 py-0.5 text-[11px] font-medium text-secondary">
+              Ekadashi Special
+            </span>
+            <span className="text-[11px] text-on-surface-variant tabular-nums">
+              20 mins • {state.profile.familySize} servings
+            </span>
+          </div>
+          <img
+            src={STITCH_MEDIA.sabudanaKhichdi}
+            alt="Sabudana Khichdi with roasted peanuts and curd"
+            className="h-36 w-full rounded-xl object-cover"
+          />
+          <h3 className="mt-2 text-base font-semibold text-on-surface">
+            Sabudana Khichdi &amp; Curd
+          </h3>
+          <p className="text-xs text-on-surface-variant">
+            Home cook cost:{" "}
+            <span className="font-mono font-semibold text-success tabular-nums">₹85</span> •
+            Order-in est:{" "}
+            <span className="font-mono font-semibold text-on-surface tabular-nums">₹420</span>
+          </p>
+          <div className="mt-3 flex flex-wrap gap-2">
+            <a
+              href={`https://www.youtube.com/results?search_query=${encodeURIComponent(
+                dishes[0].youtubeQuery
+              )}`}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-full bg-primary px-3.5 text-xs font-semibold text-white"
+            >
+              <Play className="h-3.5 w-3.5" />
+              Play Recipe
+            </a>
+            <button
+              type="button"
+              onClick={handleFamilyPoll}
+              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-full bg-saffron-soft px-3.5 text-xs font-semibold text-secondary"
+            >
+              <Share2 className="h-3.5 w-3.5" />
+              Family Poll
+            </button>
+          </div>
+        </article>
+
+        {/* OrganizedRoomCard Preview */}
+        <Link
+          href="/organizer"
+          className="max-w-[92%] self-start rounded-2xl rounded-tl-sm border border-outline-variant bg-bubble-incoming p-3.5 shadow-sm transition active:scale-[0.99]"
+        >
+          <div className="mb-2 flex items-center justify-between">
+            <h3 className="text-sm font-semibold text-on-surface">Kitchen Makeover</h3>
+            <span className="rounded-full bg-mint-soft px-2.5 py-0.5 text-[11px] font-medium text-primary">
+              AI Ready
+            </span>
+          </div>
+          <img
+            src={STITCH_MEDIA.kitchenAfter}
+            alt="Organized Indian kitchen counter with labeled steel dabbas"
+            className="h-32 w-full rounded-xl object-cover"
+          />
+          <p className="mt-2 text-xs text-on-surface-variant">
+            3 easy steps to group steel dabbas and free up prep space. Tap to compare Before/After →
+          </p>
+        </Link>
+
+        {/* Dynamic Chat Stream (Voice/Text entries & live Receipts) */}
+        {state.chat
+          .filter((m) => m.kind !== "tithi" && m.kind !== "dishes")
+          .map((msg) => {
+            if (msg.sender === "user") {
+              return (
+                <div key={msg.id} className="flex justify-end">
+                  <div className="max-w-[82%] rounded-2xl rounded-tr-sm bg-bubble-outgoing px-3.5 py-2 text-sm text-on-surface shadow-sm">
+                    <div className="flex items-start gap-1.5">
+                      <Mic className="mt-0.5 h-3.5 w-3.5 shrink-0 text-primary" />
+                      <span>{msg.text}</span>
+                    </div>
+                    <p className="mt-0.5 flex items-center justify-end gap-1 text-[10px] text-on-surface-variant">
+                      {formatTime(msg.timestamp)}
+                      <CheckCheck className="h-3.5 w-3.5 text-primary" />
+                    </p>
+                  </div>
+                </div>
+              );
+            }
+
+            if (msg.kind === "receipt" && msg.expenseId) {
+              const expense = state.expenses.find((e) => e.id === msg.expenseId);
+              if (!expense) return null;
+              return (
+                <div key={msg.id} className="flex justify-start">
+                  <ReceiptCard
+                    expense={expense}
+                    monthlyTotal={monthlyTotal}
+                    onUpdate={(patch) => updateExpense(expense.id, patch)}
+                    onUndo={() => deleteExpense(expense.id)}
+                  />
+                </div>
+              );
+            }
+
+            if (msg.kind === "note") {
+              return (
+                <div key={msg.id} className="flex justify-start">
+                  <div className="max-w-[86%] rounded-2xl rounded-tl-sm border border-outline-variant bg-bubble-incoming p-3 shadow-sm">
+                    <span className="inline-block rounded-full bg-saffron-soft px-2 py-0.5 text-[10px] font-semibold text-secondary">
+                      ✓ {msg.noteTag || "Note Saved"}
+                    </span>
+                    <p className="mt-1 text-sm text-on-surface">{msg.text}</p>
+                  </div>
+                </div>
+              );
+            }
+
+            return (
+              <div key={msg.id} className="flex justify-start">
+                <div className="max-w-[86%] rounded-2xl rounded-tl-sm border border-outline-variant bg-bubble-incoming px-3.5 py-2.5 text-sm text-on-surface shadow-sm">
+                  {msg.text}
+                </div>
+              </div>
+            );
+          })}
+
+        <div ref={bottomRef} />
+      </main>
+
+      {voiceNotice && (
+        <div className="mx-3 mb-1.5 rounded-xl bg-primary px-3 py-2 text-center text-xs font-medium text-white">
+          {voiceNotice}
+        </div>
+      )}
+
+      {/* Fixed Bottom Dock (always pinned to screen bottom) */}
+      <footer className="fixed bottom-0 left-1/2 z-30 flex w-full max-w-[420px] -translate-x-1/2 flex-col gap-2 border-t border-outline-variant bg-surface-container-low/95 px-3 py-2 shadow-[0_-2px_10px_rgba(0,0,0,0.06)] backdrop-blur-sm">
+        <div className="flex items-center gap-1.5 overflow-x-auto">
+          {langPack.voiceChips.map((chip) => (
+            <button
+              key={chip}
+              type="button"
+              onClick={() => submitMessage(chip, "chip")}
+              className="min-h-[36px] shrink-0 rounded-full border border-outline-variant bg-surface-container-lowest px-3 text-xs font-medium text-primary transition active:scale-95"
+            >
+              {chip}
+            </button>
+          ))}
+        </div>
+
+        <div className="flex items-center gap-2">
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              submitMessage(inputText, "manual");
+            }}
+            className="flex min-h-[48px] flex-1 items-center gap-2 rounded-full border border-outline-variant bg-surface-container-lowest px-3.5"
+          >
+            <input
+              id="chat-message-input"
+              name="chat-message-input"
+              type="text"
+              value={inputText}
+              onChange={(e) => setInputText(e.target.value)}
+              placeholder={
+                listening ? `Listening in ${currentLang}...` : "Type or hold mic to speak..."
+              }
+              className="flex-1 bg-transparent text-sm text-on-surface outline-none"
+            />
+            {inputText.trim() ? (
+              <button
+                type="submit"
+                aria-label="Send"
+                className="flex h-8 w-8 items-center justify-center rounded-full bg-primary text-white"
+              >
+                <Send className="h-4 w-4" />
+              </button>
+            ) : (
+              <Link
+                href="/organizer"
+                aria-label="Open camera for Room Organizer"
+                className="text-on-surface-variant hover:text-primary"
+              >
+                <Camera className="h-5 w-5" />
+              </Link>
+            )}
+          </form>
+
+          <button
+            type="button"
+            onClick={handleMicToggle}
+            aria-label="Hold to speak"
+            className={`inline-flex h-12 w-12 shrink-0 items-center justify-center rounded-full shadow-md transition active:scale-95 ${
+              listening ? "animate-pulse bg-error text-white" : "bg-voice-mic text-on-surface"
+            }`}
+          >
+            {listening ? <MicOff className="h-5 w-5" /> : <Mic className="h-5 w-5" />}
+          </button>
+        </div>
+      </footer>
+
+      <LanguagePickerSheet
+        open={langSheetOpen}
+        selected={state.profile.language}
+        onSelect={handleLanguageSelect}
+        onClose={() => setLangSheetOpen(false)}
+      />
+    </div>
+  );
+}

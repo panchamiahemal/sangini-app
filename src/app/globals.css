@@ -1,0 +1,43 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html,
+  body {
+    background-color: #dde4e0;
+    color: #161d1b;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  * {
+    box-sizing: border-box;
+  }
+}
+
+.chat-wallpaper {
+  background-color: #efeae2;
+  background-image: radial-gradient(rgba(0, 69, 61, 0.045) 1px, transparent 1px);
+  background-size: 18px 18px;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Touch-friendly minimum height helper */
+.touch-target {
+  min-height: 48px;
+  min-width: 48px;
+}
+
+/* Subtle scrollbar on desktop mobile shell */
+::-webkit-scrollbar {
+  width: 4px;
+  height: 4px;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(0, 69, 61, 0.22);
+  border-radius: 9999px;
+}

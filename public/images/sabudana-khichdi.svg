@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 450">
+  <defs>
+    <linearGradient id="tbl" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#FFF2E2"/>
+      <stop offset="100%" stop-color="#F5DFC6"/>
+    </linearGradient>
+  </defs>
+  <rect width="800" height="450" fill="url(#tbl)"/>
+  <!-- Main bowl -->
+  <ellipse cx="360" cy="238" rx="196" ry="156" fill="#00453D" opacity="0.1"/>
+  <circle cx="350" cy="225" r="158" fill="#FFFFFF" stroke="#D5DCD8" stroke-width="8"/>
+  <circle cx="350" cy="225" r="134" fill="#FFF7E4"/>
+  <!-- Sabudana pearls cluster -->
+  <g fill="#FFFFFF" stroke="#E6DEC8" stroke-width="2">
+    <circle cx="290" cy="180" r="16"/><circle cx="325" cy="162" r="15"/><circle cx="362" cy="155" r="16"/>
+    <circle cx="398" cy="168" r="15"/><circle cx="425" cy="198" r="16"/><circle cx="272" cy="216" r="15"/>
+    <circle cx="308" cy="208" r="17"/><circle cx="348" cy="196" r="16"/><circle cx="386" cy="202" r="16"/>
+    <circle cx="424" cy="234" r="15"/><circle cx="284" cy="252" r="16"/><circle cx="322" cy="244" r="15"/>
+    <circle cx="358" cy="242" r="17"/><circle cx="394" cy="246" r="15"/><circle cx="312" cy="284" r="15"/>
+    <circle cx="350" cy="284" r="16"/><circle cx="388" cy="280" r="15"/><circle cx="332" cy="312" r="13"/>
+    <circle cx="372" cy="310" r="13"/>
+  </g>
+  <!-- Roasted peanuts -->
+  <g fill="#B36A2E">
+    <ellipse cx="320" cy="185" rx="11" ry="7" transform="rotate(-25 320 185)"/>
+    <ellipse cx="392" cy="215" rx="11" ry="7" transform="rotate(20 392 215)"/>
+    <ellipse cx="336" cy="264" rx="12" ry="7" transform="rotate(-10 336 264)"/>
+    <ellipse cx="412" cy="178" rx="10" ry="6" transform="rotate(35 412 178)"/>
+    <ellipse cx="292" cy="232" rx="10" ry="6" transform="rotate(-40 292 232)"/>
+  </g>
+  <!-- Coriander leaves -->
+  <g fill="#166534">
+    <ellipse cx="354" cy="222" rx="13" ry="6" transform="rotate(-20 354 222)"/>
+    <ellipse cx="364" cy="212" rx="11" ry="5" transform="rotate(40 364 212)"/>
+    <ellipse cx="305" cy="196" rx="10" ry="5" transform="rotate(15 305 196)"/>
+    <ellipse cx="404" cy="256" rx="11" ry="5" transform="rotate(-30 404 256)"/>
+  </g>
+  <!-- Lemon wedge -->
+  <path d="M235 162a34 34 0 0 1 48-28l-24 24z" fill="#FE932C"/>
+  <!-- Curd katori -->
+  <circle cx="622" cy="245" r="88" fill="#00453D" opacity="0.1"/>
+  <circle cx="614" cy="236" r="84" fill="#D5DCD8" stroke="#6F7976" stroke-width="5"/>
+  <circle cx="614" cy="236" r="70" fill="#FFFFFF"/>
+  <path d="M578 232c20-16 52-16 72 0" fill="none" stroke="#EEF5F1" stroke-width="6" stroke-linecap="round"/>
+  <circle cx="614" cy="236" r="5" fill="#166534"/>
+  <!-- Label badge -->
+  <rect x="28" y="28" width="220" height="42" rx="21" fill="#00453D"/>
+  <text x="138" y="55" font-family="sans-serif" font-size="18" font-weight="700" fill="#FFFFFF" text-anchor="middle">Ekadashi • Home ₹85</text>
+</svg>

@@ -1,0 +1,527 @@
+"use client";
+
+import React, { createContext, useContext, useEffect, useState, useCallback } from "react";
+import type {
+  AttendanceStatus,
+  ChatMessage,
+  DietaryPref,
+  ExpenseCategory,
+  ExpenseEntry,
+  FamilyMember,
+  HunarOrder,
+  HunarPost,
+  LanguageCode,
+  SanginiStoreState,
+  ToneMode,
+  UserProfile,
+  VendorContact,
+  WellnessCycle,
+} from "@/types/sangini";
+import { createSeedState } from "@/lib/seed";
+import { speakText } from "@/lib/speech";
+
+const STORAGE_KEY = "sangini_pwa_state_v1";
+
+interface AddExpenseInput {
+  title: string;
+  amount: number;
+  category: ExpenseCategory;
+  source: "voice" | "manual" | "chip";
+  note?: string;
+}
+
+interface SanginiContextValue {
+  state: SanginiStoreState;
+  hydrated: boolean;
+  isLocked: boolean;
+  unlockApp: (pin: string) => boolean;
+  lockApp: () => void;
+  updateProfile: (patch: Partial<UserProfile>) => void;
+  completeOnboarding: (params: {
+    name: string;
+    city: string;
+    language: LanguageCode;
+    tone: ToneMode;
+  }) => void;
+  toggleDietary: (pref: DietaryPref) => void;
+  toggleWellnessMode: (enabled: boolean) => boolean; // returns true if +20 rest coins awarded
+  updateWellnessCycle: (patch: Partial<WellnessCycle>) => void;
+  addFamilyMember: (member: Omit<FamilyMember, "id">) => void;
+  deleteFamilyMember: (id: string) => void;
+  setMaidAttendance: (maidName: string, date: string, status: AttendanceStatus) => void;
+  addVendor: (vendor: Omit<VendorContact, "id">) => VendorContact;
+  deleteVendor: (id: string) => void;
+  addHunarOrder: (order: Omit<HunarOrder, "id">) => void;
+  toggleHunarOrderPaid: (id: string) => void;
+  deleteHunarOrder: (id: string) => void;
+  addExpense: (entry: AddExpenseInput) => ExpenseEntry;
+  updateExpense: (id: string, patch: Partial<Pick<ExpenseEntry, "title" | "amount" | "category">>) => void;
+  deleteExpense: (id: string) => void;
+  addChatMessage: (msg: Omit<ChatMessage, "id" | "timestamp">) => ChatMessage;
+  addHunarPost: (post: Omit<HunarPost, "id" | "createdAt" | "expiresAt" | "likes">) => HunarPost;
+  repostHunar: (id: string) => HunarPost | null;
+  likeHunar: (id: string) => void;
+  addCoins: (amount: number) => void;
+  redeemReward: (rewardId: string, cost: number) => boolean;
+  resetDemoData: () => void;
+  monthlyTotal: number;
+  categoryTotals: Record<string, number>;
+}
+
+const SanginiContext = createContext<SanginiContextValue | null>(null);
+
+export function SanginiProvider({ children }: { children: React.ReactNode }) {
+  const [state, setState] = useState<SanginiStoreState>(() => createSeedState());
+  const [hydrated, setHydrated] = useState(false);
+  const [isLocked, setIsLocked] = useState(false);
+
+  // Load persisted state from localStorage once on mount
+  useEffect(() => {
+    try {
+      const raw = window.localStorage.getItem(STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw) as Partial<SanginiStoreState>;
+        if (parsed && parsed.profile && Array.isArray(parsed.expenses)) {
+          const seed = createSeedState();
+          // Safely merge newly added PRD fields so existing localStorage users never crash
+          const merged: SanginiStoreState = {
+            ...seed,
+            ...parsed,
+            profile: { ...seed.profile, ...parsed.profile },
+            familyMembers: Array.isArray(parsed.familyMembers)
+              ? parsed.familyMembers
+              : seed.familyMembers,
+            wellnessCycle: parsed.wellnessCycle
+              ? { ...seed.wellnessCycle, ...parsed.wellnessCycle }
+              : seed.wellnessCycle,
+            maidAttendance: Array.isArray(parsed.maidAttendance)
+              ? parsed.maidAttendance
+              : seed.maidAttendance,
+            hunarOrders: Array.isArray(parsed.hunarOrders)
+              ? parsed.hunarOrders
+              : seed.hunarOrders,
+            vendors:
+              Array.isArray(parsed.vendors) && parsed.vendors.length >= 8
+                ? parsed.vendors
+                : seed.vendors,
+          };
+          setState(merged);
+          if (merged.profile.pinEnabled) {
+            setIsLocked(true);
+          }
+        }
+      }
+    } catch {
+      // Fallback to fresh seed data if storage is corrupted
+    } finally {
+      setHydrated(true);
+    }
+  }, []);
+
+  // Persist to localStorage whenever state changes after hydration
+  useEffect(() => {
+    if (!hydrated) return;
+    try {
+      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    } catch {
+      // Ignore quota errors cleanly
+    }
+  }, [state, hydrated]);
+
+  const updateProfile = useCallback((patch: Partial<UserProfile>) => {
+    setState((prev) => ({
+      ...prev,
+      profile: { ...prev.profile, ...patch },
+      lastUpdated: new Date().toISOString(),
+    }));
+  }, []);
+
+  const completeOnboarding = useCallback(
+    (params: { name: string; city: string; language: LanguageCode; tone: ToneMode }) => {
+      setState((prev) => ({
+        ...prev,
+        profile: {
+          ...prev.profile,
+          name: params.name.trim() || "Meera Patel",
+          city: params.city.trim() || "Jetpur",
+          language: params.language,
+          tone: params.tone,
+          onboarded: true,
+        },
+        lastUpdated: new Date().toISOString(),
+      }));
+    },
+    []
+  );
+
+  const toggleDietary = useCallback((pref: DietaryPref) => {
+    setState((prev) => {
+      const exists = prev.profile.dietary.includes(pref);
+      const next = exists
+        ? prev.profile.dietary.filter((d) => d !== pref)
+        : [...prev.profile.dietary, pref];
+      return {
+        ...prev,
+        profile: {
+          ...prev.profile,
+          dietary: next.length ? next : ["Veg"],
+        },
+        lastUpdated: new Date().toISOString(),
+      };
+    });
+  }, []);
+
+  const toggleWellnessMode = useCallback((enabled: boolean) => {
+    let awarded = false;
+    setState((prev) => {
+      const shouldAward = enabled && !prev.rewards.restBonusClaimedToday;
+      awarded = shouldAward;
+      return {
+        ...prev,
+        profile: { ...prev.profile, wellnessMode: enabled },
+        rewards: shouldAward
+          ? {
+              ...prev.rewards,
+              coins: prev.rewards.coins + 20,
+              restBonusClaimedToday: true,
+            }
+          : prev.rewards,
+        lastUpdated: new Date().toISOString(),
+      };
+    });
+    return awarded;
+  }, []);
+
+  const updateWellnessCycle = useCallback((patch: Partial<WellnessCycle>) => {
+    setState((prev) => ({
+      ...prev,
+      wellnessCycle: { ...prev.wellnessCycle, ...patch },
+      lastUpdated: new Date().toISOString(),
+    }));
+  }, []);
+
+  const addFamilyMember = useCallback((member: Omit<FamilyMember, "id">) => {
+    setState((prev) => ({
+      ...prev,
+      familyMembers: [
+        ...prev.familyMembers,
+        { ...member, id: `fam-${Date.now()}` },
+      ],
+      lastUpdated: new Date().toISOString(),
+    }));
+  }, []);
+
+  const deleteFamilyMember = useCallback((id: string) => {
+    setState((prev) => ({
+      ...prev,
+      familyMembers: prev.familyMembers.filter((m) => m.id !== id),
+      lastUpdated: new Date().toISOString(),
+    }));
+  }, []);
+
+  const setMaidAttendance = useCallback(
+    (maidName: string, date: string, status: AttendanceStatus) => {
+      setState((prev) => {
+        const existingIdx = prev.maidAttendance.findIndex(
+          (a) => a.maidName === maidName && a.date === date
+        );
+        const nextList = [...prev.maidAttendance];
+        if (existingIdx >= 0) {
+          nextList[existingIdx] = { ...nextList[existingIdx], status };
+        } else {
+          nextList.unshift({
+            id: `att-${Date.now()}`,
+            maidName,
+            date,
+            status,
+          });
+        }
+        return {
+          ...prev,
+          maidAttendance: nextList,
+          lastUpdated: new Date().toISOString(),
+        };
+      });
+    },
+    []
+  );
+
+  const addVendor = useCallback((vendor: Omit<VendorContact, "id">): VendorContact => {
+    const created: VendorContact = {
+      ...vendor,
+      id: `v-${Date.now()}`,
+    };
+    setState((prev) => ({
+      ...prev,
+      vendors: [created, ...prev.vendors],
+      lastUpdated: new Date().toISOString(),
+    }));
+    return created;
+  }, []);
+
+  const deleteVendor = useCallback((id: string) => {
+    setState((prev) => ({
+      ...prev,
+      vendors: prev.vendors.filter((v) => v.id !== id),
+      lastUpdated: new Date().toISOString(),
+    }));
+  }, []);
+
+  const addHunarOrder = useCallback((order: Omit<HunarOrder, "id">) => {
+    setState((prev) => ({
+      ...prev,
+      hunarOrders: [{ ...order, id: `ord-${Date.now()}` }, ...prev.hunarOrders],
+      lastUpdated: new Date().toISOString(),
+    }));
+  }, []);
+
+  const toggleHunarOrderPaid = useCallback((id: string) => {
+    setState((prev) => ({
+      ...prev,
+      hunarOrders: prev.hunarOrders.map((o) =>
+        o.id === id
+          ? { ...o, paymentStatus: o.paymentStatus === "paid" ? "unpaid" : "paid" }
+          : o
+      ),
+      lastUpdated: new Date().toISOString(),
+    }));
+  }, []);
+
+  const deleteHunarOrder = useCallback((id: string) => {
+    setState((prev) => ({
+      ...prev,
+      hunarOrders: prev.hunarOrders.filter((o) => o.id !== id),
+      lastUpdated: new Date().toISOString(),
+    }));
+  }, []);
+
+  const addExpense = useCallback((entry: AddExpenseInput): ExpenseEntry => {
+    const newEntry: ExpenseEntry = {
+      id: `exp-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      title: entry.title,
+      amount: entry.amount,
+      category: entry.category,
+      source: entry.source,
+      note: entry.note,
+      date: new Date().toISOString(),
+    };
+    setState((prev) => ({
+      ...prev,
+      expenses: [newEntry, ...prev.expenses],
+      rewards: {
+        ...prev.rewards,
+        coins: prev.rewards.coins + 5,
+      },
+      lastUpdated: new Date().toISOString(),
+    }));
+    return newEntry;
+  }, []);
+
+  const updateExpense = useCallback(
+    (id: string, patch: Partial<Pick<ExpenseEntry, "title" | "amount" | "category">>) => {
+      setState((prev) => ({
+        ...prev,
+        expenses: prev.expenses.map((item) => (item.id === id ? { ...item, ...patch } : item)),
+        lastUpdated: new Date().toISOString(),
+      }));
+    },
+    []
+  );
+
+  const deleteExpense = useCallback((id: string) => {
+    setState((prev) => ({
+      ...prev,
+      expenses: prev.expenses.filter((item) => item.id !== id),
+      chat: prev.chat.filter((msg) => msg.expenseId !== id),
+      lastUpdated: new Date().toISOString(),
+    }));
+  }, []);
+
+  const addChatMessage = useCallback(
+    (msg: Omit<ChatMessage, "id" | "timestamp">): ChatMessage => {
+      const created: ChatMessage = {
+        ...msg,
+        id: `msg-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        timestamp: new Date().toISOString(),
+      };
+      setState((prev) => {
+        if (msg.sender === "sangini" && prev.profile.autoSpeak) {
+          speakText(msg.text, prev.profile.language);
+        }
+        return {
+          ...prev,
+          chat: [...prev.chat, created],
+          lastUpdated: new Date().toISOString(),
+        };
+      });
+      return created;
+    },
+    []
+  );
+
+  const addHunarPost = useCallback(
+    (post: Omit<HunarPost, "id" | "createdAt" | "expiresAt" | "likes">): HunarPost => {
+      const now = Date.now();
+      const created: HunarPost = {
+        ...post,
+        id: `hunar-${now}`,
+        createdAt: new Date(now).toISOString(),
+        expiresAt: new Date(now + 24 * 3600 * 1000).toISOString(),
+        likes: 1,
+      };
+      setState((prev) => ({
+        ...prev,
+        hunarPosts: [created, ...prev.hunarPosts],
+        rewards: {
+          ...prev.rewards,
+          coins: prev.rewards.coins + 15,
+        },
+        lastUpdated: new Date(now).toISOString(),
+      }));
+      return created;
+    },
+    []
+  );
+
+  const repostHunar = useCallback((id: string): HunarPost | null => {
+    let updated: HunarPost | null = null;
+    const now = Date.now();
+    setState((prev) => ({
+      ...prev,
+      hunarPosts: prev.hunarPosts.map((p) => {
+        if (p.id !== id) return p;
+        updated = {
+          ...p,
+          createdAt: new Date(now).toISOString(),
+          expiresAt: new Date(now + 24 * 3600 * 1000).toISOString(),
+        };
+        return updated;
+      }),
+      lastUpdated: new Date(now).toISOString(),
+    }));
+    return updated;
+  }, []);
+
+  const likeHunar = useCallback((id: string) => {
+    setState((prev) => ({
+      ...prev,
+      hunarPosts: prev.hunarPosts.map((p) => (p.id === id ? { ...p, likes: p.likes + 1 } : p)),
+    }));
+  }, []);
+
+  const addCoins = useCallback((amount: number) => {
+    setState((prev) => ({
+      ...prev,
+      rewards: {
+        ...prev.rewards,
+        coins: prev.rewards.coins + amount,
+      },
+      lastUpdated: new Date().toISOString(),
+    }));
+  }, []);
+
+  const redeemReward = useCallback((rewardId: string, cost: number): boolean => {
+    let ok = false;
+    setState((prev) => {
+      if (prev.rewards.redeemedIds.includes(rewardId) || prev.rewards.coins < cost) {
+        return prev;
+      }
+      ok = true;
+      return {
+        ...prev,
+        rewards: {
+          ...prev.rewards,
+          coins: prev.rewards.coins - cost,
+          redeemedIds: [...prev.rewards.redeemedIds, rewardId],
+        },
+        lastUpdated: new Date().toISOString(),
+      };
+    });
+    return ok;
+  }, []);
+
+  const resetDemoData = useCallback(() => {
+    const fresh = createSeedState();
+    setState(fresh);
+    setIsLocked(false);
+    try {
+      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(fresh));
+    } catch {
+      // noop
+    }
+  }, []);
+
+  const unlockApp = useCallback(
+    (pin: string): boolean => {
+      if (pin === state.profile.pinCode) {
+        setIsLocked(false);
+        return true;
+      }
+      return false;
+    },
+    [state.profile.pinCode]
+  );
+
+  const lockApp = useCallback(() => {
+    if (state.profile.pinEnabled) {
+      setIsLocked(true);
+    }
+  }, [state.profile.pinEnabled]);
+
+  const categoryTotals: Record<string, number> = state.expenses.reduce<Record<string, number>>(
+    (acc, item) => {
+      acc[item.category] = (acc[item.category] || 0) + item.amount;
+      return acc;
+    },
+    {}
+  );
+
+  const monthlyTotal = state.expenses.reduce((sum, item) => sum + item.amount, 0);
+
+  return (
+    <SanginiContext.Provider
+      value={{
+        state,
+        hydrated,
+        isLocked,
+        unlockApp,
+        lockApp,
+        updateProfile,
+        completeOnboarding,
+        toggleDietary,
+        toggleWellnessMode,
+        updateWellnessCycle,
+        addFamilyMember,
+        deleteFamilyMember,
+        setMaidAttendance,
+        addVendor,
+        deleteVendor,
+        addHunarOrder,
+        toggleHunarOrderPaid,
+        deleteHunarOrder,
+        addExpense,
+        updateExpense,
+        deleteExpense,
+        addChatMessage,
+        addHunarPost,
+        repostHunar,
+        likeHunar,
+        addCoins,
+        redeemReward,
+        resetDemoData,
+        monthlyTotal,
+        categoryTotals,
+      }}
+    >
+      {children}
+    </SanginiContext.Provider>
+  );
+}
+
+export function useSangini() {
+  const ctx = useContext(SanginiContext);
+  if (!ctx) {
+    throw new Error("useSangini must be used inside SanginiProvider");
+  }
+  return ctx;
+}

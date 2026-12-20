@@ -1,0 +1,189 @@
+import type { ExpenseCategory, LanguageCode } from "@/types/sangini";
+
+export interface LangPack {
+  greeting: (firstName: string) => string;
+  languageSwitched: string;
+  expenseSaved: (amount: number, category: ExpenseCategory) => string;
+  maidNoteTag: string;
+  maidNoteReply: string;
+  noteTag: string;
+  noteReply: (text: string) => string;
+  voiceChips: string[];
+  listeningLabel: string;
+  voiceFallback: string;
+}
+
+export const LANG_PACKS: Record<LanguageCode, LangPack> = {
+  gu: {
+    greeting: (name) => `નમસ્તે ${name}! હું તમારી સંગીની છું. હું તમને કેવી રીતે મદદ કરું?`,
+    languageSwitched: "હવે હું ગુજરાતીમાં વાત કરીશ.",
+    expenseSaved: (amt, cat) =>
+      `₹${amt} ${cat} માં સેવ થઈ ગયા છે. મહિનાનો કુલ હિસાબ અપડેટ થયો છે!`,
+    maidNoteTag: "કામવાળી હાજરી નોંધાઈ",
+    maidNoteReply: "નોંધાઈ ગયું! આ રજા તમારા માસિક હિસાબમાં સાચવી લીધી છે.",
+    noteTag: "ઘરની નોંધ",
+    noteReply: (text) => `બરાબર! મેં "${text}" તમારી સંગીની ડાયરીમાં નોંધી લીધું છે.`,
+    voiceChips: ["2L દૂધ 130 રૂપિયા", "કમલાબાઈ આજે રજા પર છે", "શાકભાજી 95 રૂપિયા"],
+    listeningLabel: "ગુજરાતીમાં સાંભળી રહી છું...",
+    voiceFallback: "માઈક બંધ છે — નીચે આપેલી વોઈસ ચિપ પર ટેપ કરો!",
+  },
+  hi: {
+    greeting: (name) => `नमस्ते ${name}! मैं आपकी संगीनी हूँ। बताइए, क्या मदद करूँ?`,
+    languageSwitched: "अब मैं हिन्दी में बात करूँगी।",
+    expenseSaved: (amt, cat) =>
+      `₹${amt} ${cat} में सेव हो गए हैं। महीने का कुल हिसाब अपडेट हो गया!`,
+    maidNoteTag: "कामवाली की छुट्टी दर्ज",
+    maidNoteReply: "नोट कर लिया! यह छुट्टी मैंने आपके मासिक रिकॉर्ड में सेव कर दी है।",
+    noteTag: "घर की डायरी",
+    noteReply: (text) => `ठीक है! मैंने "${text}" आपकी संगीनी डायरी में लिख लिया है।`,
+    voiceChips: ["2L दूध 130 रुपये", "कमलाबाई आज छुट्टी पर है", "सब्जी 95 रुपये"],
+    listeningLabel: "हिन्दी में सुन रही हूँ...",
+    voiceFallback: "माइक अनुमति बंद है — नीचे दी गई चॉप/चिप पर टैप करें!",
+  },
+  mr: {
+    greeting: (name) => `नमस्कार ${name}! मी तुमची संगीनी आहे. मी तुम्हाला कशी मदत करू?`,
+    languageSwitched: "आता मी मराठीत बोलेन.",
+    expenseSaved: (amt, cat) =>
+      `₹${amt} ${cat} मध्ये जतन झाले आहेत. महिन्याचा एकूण खर्च अपडेट झाला!`,
+    maidNoteTag: "मावशींची सुट्टी नोंदवली",
+    maidNoteReply: "नोंद झाले! ही सुट्टी तुमच्या मासिक हिशोबात जतन केली आहे.",
+    noteTag: "घरातील नोंद",
+    noteReply: (text) => `छान! मी "${text}" तुमच्या संगीनी डायरीत नोंदवले आहे.`,
+    voiceChips: ["2L दूध 130 रुपये", "कमलाबाई आज सुट्टीवर आहेत", "भाजी 95 रुपये"],
+    listeningLabel: "मराठीत ऐकत आहे...",
+    voiceFallback: "माइक परवानगी नाही — खालील चिपवर टॅप करा!",
+  },
+  ta: {
+    greeting: (name) => `வணக்கம் ${name}! நான் உங்கள் சங்கீனி. எப்படி உதவட்டும்?`,
+    languageSwitched: "இனி நான் தமிழில் பேசுவேன்.",
+    expenseSaved: (amt, cat) =>
+      `₹${amt} ${cat} பிரிவில் சேமிக்கப்பட்டது. மாத கணக்கு புதுப்பிக்கப்பட்டது!`,
+    maidNoteTag: "பணிப்பெண் விடுமுறை",
+    maidNoteReply: "குறித்துக்கொண்டேன்! இந்த விடுமுறை மாத கணக்கில் சேமிக்கப்பட்டுள்ளது.",
+    noteTag: "வீட்டுக் குறிப்பு",
+    noteReply: (text) => `சரி! "${text}" என்பதை உங்கள் சங்கீனி குறிப்பேட்டில் சேமித்துவிட்டேன்.`,
+    voiceChips: ["2L பால் 130 ரூபாய்", "வேலைக்காரி இன்று விடுமுறை", "காய்கறி 95 ரூபாய்"],
+    listeningLabel: "தமிழில் கேட்கிறேன்...",
+    voiceFallback: "மைக் அனுமதி இல்லை — கீழே உள்ள சிப்பைத் தட்டவும்!",
+  },
+  hinglish: {
+    greeting: (name) => `Namaste ${name}! Main aapki Sangini hoon. Boliye, kya madad karoon?`,
+    languageSwitched: "Ab main Hinglish mein baat karungi.",
+    expenseSaved: (amt, cat) =>
+      `₹${amt} ${cat} mein save ho gaye! Mahine ka total update ho gaya.`,
+    maidNoteTag: "Maid Leave Logged",
+    maidNoteReply: "Noted! Ye chhutti maine aapke monthly record mein save kar li hai.",
+    noteTag: "Household Note",
+    noteReply: (text) => `Got it! Maine "${text}" aapki Sangini diary mein likh liya.`,
+    voiceChips: ["2L Doodh 130 rupiya", "Kamlabai aaj rja par che", "Shakbhaji 95 rupiya"],
+    listeningLabel: "Sun rahi hoon...",
+    voiceFallback: "Mic permission blocked — tap a quick voice chip below!",
+  },
+  en: {
+    greeting: (name) => `Hello ${name}! I am Sangini, your everyday home companion.`,
+    languageSwitched: "I will now speak in English.",
+    expenseSaved: (amt, cat) =>
+      `Saved ₹${amt} under ${cat}. Your monthly total has been updated!`,
+    maidNoteTag: "Maid Attendance Logged",
+    maidNoteReply:
+      "Noted! I saved this maid leave in your monthly record so you remember at salary time.",
+    noteTag: "Household Note",
+    noteReply: (text) => `Got it! I noted "${text}" in your Sangini diary.`,
+    voiceChips: ["2L Milk 130 rupees", "Maid on leave today", "Vegetables 95 rupees"],
+    listeningLabel: "Listening in English...",
+    voiceFallback: "Mic permission blocked — tap a quick voice chip below!",
+  },
+};
+
+/** Offline multilingual parser supporting Gujarati, Hindi, Marathi, Tamil, Hinglish & English */
+export function parseMultilingualInput(
+  input: string,
+  language: LanguageCode
+): {
+  kind: "expense" | "note";
+  title: string;
+  amount?: number;
+  category?: ExpenseCategory;
+  noteTag?: string;
+  replyText: string;
+} {
+  const pack = LANG_PACKS[language] || LANG_PACKS.en;
+  const lower = input.toLowerCase();
+
+  // Maid / leave keywords across languages
+  const leaveKeywords = [
+    "rja",
+    "raja",
+    "leave",
+    "chhutti",
+    "nahi aavi",
+    "absent",
+    "kamlabai",
+    "sunita",
+    "રજા",
+    "કામવાળી",
+    "કમલાબાઈ",
+    "छुट्टी",
+    "कमलाबाई",
+    "सुट्टी",
+    "मावशी",
+    "விடுமுறை",
+    "வேலைக்காரி",
+  ];
+  if (leaveKeywords.some((k) => lower.includes(k))) {
+    return {
+      kind: "note",
+      title: input.trim(),
+      noteTag: pack.maidNoteTag,
+      replyText: pack.maidNoteReply,
+    };
+  }
+
+  // Extract amount number
+  const matches = input.match(/\d+(?:\.\d+)?/g) || [];
+  let amount = 0;
+  if (matches.length >= 2) {
+    amount = Math.max(...matches.map((m) => Number(m)));
+  } else if (matches.length === 1) {
+    amount = Number(matches[0]);
+  }
+
+  let category: ExpenseCategory = "Other";
+  if (["doodh", "milk", "દૂધ", "दूध", "பால்"].some((k) => lower.includes(k))) {
+    category = "Milk";
+  } else if (
+    ["kirana", "dal", "tel", "oil", "atta", "sabudana", "sugar", "કરિયાણું", "किराना"].some((k) =>
+      lower.includes(k)
+    )
+  ) {
+    category = "Kirana";
+  } else if (["maid", "bai", "didi", "pagaar", "પગાર", "वेतन"].some((k) => lower.includes(k))) {
+    category = "Maid";
+  } else if (
+    ["shak", "veg", "sabji", "bhindi", "tomato", "શાક", "सब्जी", "भाजी", "காய்கறி"].some((k) =>
+      lower.includes(k)
+    )
+  ) {
+    category = "Veggies";
+  } else if (["bill", "light", "gas", "recharge", "બિલ", "बिल"].some((k) => lower.includes(k))) {
+    category = "Bills";
+  }
+
+  if (amount > 0) {
+    const rounded = Math.round(amount);
+    return {
+      kind: "expense",
+      title: input.trim(),
+      amount: rounded,
+      category,
+      replyText: pack.expenseSaved(rounded, category),
+    };
+  }
+
+  return {
+    kind: "note",
+    title: input.trim(),
+    noteTag: pack.noteTag,
+    replyText: pack.noteReply(input.trim()),
+  };
+}

@@ -1,0 +1,72 @@
+import type { Config } from "tailwindcss";
+
+const config: Config = {
+  content: [
+    "./src/pages/**/*.{js,ts,jsx,tsx,mdx}",
+    "./src/components/**/*.{js,ts,jsx,tsx,mdx}",
+    "./src/app/**/*.{js,ts,jsx,tsx,mdx}",
+  ],
+  theme: {
+    extend: {
+      colors: {
+        "chat-bg": "#EFEAE2",
+        "bubble-incoming": "#FFFFFF",
+        "bubble-outgoing": "#D9FDD3",
+        "voice-mic": "#25D366",
+        "saffron-soft": "#FFEDE3",
+        "mint-soft": "#ECF2EE",
+        success: "#166534",
+        primary: "#00453D",
+        "on-primary": "#FFFFFF",
+        "primary-container": "#075E54",
+        "on-primary-container": "#8DD5C8",
+        secondary: "#904D00",
+        "on-secondary": "#FFFFFF",
+        "secondary-container": "#FE932C",
+        "on-secondary-container": "#663500",
+        tertiary: "#662B00",
+        "on-tertiary": "#FFFFFF",
+        "tertiary-container": "#8A3C00",
+        "on-tertiary-container": "#FFB78F",
+        error: "#BA1A1A",
+        "on-error": "#FFFFFF",
+        "error-container": "#FFDAD6",
+        "on-error-container": "#93000A",
+        background: "#F4FBF7",
+        "on-background": "#161D1B",
+        surface: "#F4FBF7",
+        "surface-dim": "#D5DCD8",
+        "surface-bright": "#F4FBF7",
+        "surface-container-lowest": "#FFFFFF",
+        "surface-container-low": "#EEF5F1",
+        "surface-container": "#E9EFEC",
+        "surface-container-high": "#E3EAE6",
+        "surface-container-highest": "#DDE4E0",
+        "on-surface": "#161D1B",
+        "surface-variant": "#DAE5E1",
+        "on-surface-variant": "#3F4946",
+        outline: "#6F7976",
+        "outline-variant": "#BEC9C5",
+      },
+      fontFamily: {
+        heading: ["var(--font-alata)", "sans-serif"],
+        sans: ["var(--font-instrument-sans)", "system-ui", "sans-serif"],
+        mono: ["var(--font-source-code-pro)", "ui-monospace", "monospace"],
+      },
+      borderRadius: {
+        sm: "4px",
+        DEFAULT: "8px",
+        md: "12px",
+        lg: "16px",
+        xl: "24px",
+      },
+      boxShadow: {
+        card: "0 1px 2px rgba(22, 29, 27, 0.08), 0 1px 1px rgba(22, 29, 27, 0.04)",
+        float: "0 6px 20px rgba(0, 69, 61, 0.16)",
+      },
+    },
+  },
+  plugins: [],
+};
+
+export default config;
