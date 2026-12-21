@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -15,11 +15,18 @@ import {
   Trash2,
   UserCheck,
   Users,
+  Volume2,
   Wand2,
   X,
 } from "lucide-react";
 import { useSangini } from "@/lib/store";
 import { LANGUAGE_OPTIONS } from "@/lib/seed";
+import {
+  getAvailableVoicesForLang,
+  getDefaultRateForLang,
+  speakText,
+} from "@/lib/speech";
+import { LANG_PACKS } from "@/lib/i18n";
 import { LanguagePickerSheet } from "@/components/LanguagePickerSheet";
 import { BottomNav } from "@/components/BottomNav";
 import { FeedbackFab } from "@/components/FeedbackFab";
@@ -48,6 +55,32 @@ export default function ProfilePage() {
   const [famFav, setFamFav] = useState("");
   const [famDislike, setFamDislike] = useState("");
   const [famSweet, setFamSweet] = useState("");
+  const [voices, setVoices] = useState<SpeechSynthesisVoice[]>([]);
+
+  const activeRate =
+    state.profile.voiceRate ?? getDefaultRateForLang(state.profile.language);
+
+  useEffect(() => {
+    if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
+    const loadVoices = () => {
+      setVoices(getAvailableVoicesForLang(state.profile.language));
+    };
+    loadVoices();
+    window.speechSynthesis.addEventListener("voiceschanged", loadVoices);
+    return () => {
+      window.speechSynthesis.removeEventListener("voiceschanged", loadVoices);
+    };
+  }, [state.profile.language]);
+
+  const handleTestVoice = () => {
+    const sample = LANG_PACKS[state.profile.language]?.greeting(
+      state.profile.name.split(" ")[0] || "Meera"
+    ) || "નમસ્તે! હું સંગીની છું";
+    speakText(sample, state.profile.language, {
+      rate: activeRate,
+      voiceName: state.profile.preferredVoiceName,
+    });
+  };
 
   const handleAddMember = (e: React.FormEvent) => {
     e.preventDefault();
@@ -218,6 +251,93 @@ export default function ProfilePage() {
                 );
               })}
             </div>
+          </div>
+        </section>
+
+        {/* Voice & Audio Settings */}
+        <section className="space-y-3 rounded-2xl border border-outline-variant bg-surface-container-lowest p-4 shadow-sm">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <Volume2 className="h-4 w-4 text-primary" />
+              <div>
+                <h3 className="text-sm font-semibold text-on-surface">
+                  Voice &amp; Audio Settings
+                </h3>
+                <p className="text-[11px] text-on-surface-variant">
+                  100% free browser voice • Indian female preferred
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={handleTestVoice}
+              className="inline-flex min-h-[34px] shrink-0 items-center gap-1 rounded-full bg-voice-mic px-3 text-[11px] font-semibold text-on-surface shadow-sm transition active:scale-95"
+            >
+              🔊 Test Voice
+            </button>
+          </div>
+
+          {/* Voice Picker */}
+          <label className="block space-y-1">
+            <span className="text-[11px] font-medium text-on-surface-variant">
+              Voice for {currentLang}
+            </span>
+            <select
+              value={state.profile.preferredVoiceName || ""}
+              onChange={(e) =>
+                updateProfile({ preferredVoiceName: e.target.value || undefined })
+              }
+              className="touch-target w-full rounded-xl border border-outline-variant bg-white px-3 text-xs outline-none focus:border-primary"
+            >
+              <option value="">Auto-Select Best Indian Female Voice</option>
+              {voices.map((v) => (
+                <option key={v.name} value={v.name}>
+                  {v.name} ({v.lang})
+                </option>
+              ))}
+            </select>
+          </label>
+
+          {/* 3-Button Speed Selector */}
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between text-[11px]">
+              <span className="font-medium text-on-surface-variant">Speaking Speed</span>
+              <span className="font-mono font-bold text-primary tabular-nums">
+                {activeRate.toFixed(2)}x
+              </span>
+            </div>
+            <div className="grid grid-cols-3 gap-1.5">
+              {[
+                { label: "Slow (0.85x)", val: 0.85 },
+                { label: "Normal (1.1x)", val: 1.1 },
+                { label: "Fast (1.25x)", val: 1.25 },
+              ].map((sp) => {
+                const active = Math.abs(activeRate - sp.val) < 0.04;
+                return (
+                  <button
+                    key={sp.label}
+                    type="button"
+                    onClick={() => updateProfile({ voiceRate: sp.val })}
+                    className={`min-h-[38px] rounded-xl border text-[11px] font-semibold transition active:scale-95 ${
+                      active
+                        ? "border-primary bg-primary text-white"
+                        : "border-outline-variant bg-surface-container-low text-on-surface"
+                    }`}
+                  >
+                    {sp.label}
+                  </button>
+                );
+              })}
+            </div>
+            <input
+              type="range"
+              min={0.75}
+              max={1.4}
+              step={0.05}
+              value={activeRate}
+              onChange={(e) => updateProfile({ voiceRate: Number(e.target.value) })}
+              className="w-full accent-primary"
+            />
           </div>
         </section>
 

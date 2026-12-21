@@ -49,6 +49,20 @@ const WELCOME_COPY: Record<
     demo: "ઝડપી ડેમો લોગિન (Skip Setup)",
     privacy: "100% ફ્રી અને ખાનગી — ફક્ત તમારા ફોનમાં જ સેવ થાય છે",
   },
+  gujlish: {
+    headline: "Namaste! Milo tamari Saheli — Sangini",
+    subtitle:
+      "WhatsApp jevi simple app — daily Lunch & Tiffin, voice Ghar Hisab, ane tamara Hunar ni Story. 100% Free!",
+    feat1Title: "Tamari language ma bolo",
+    feat1Sub: "Gujarati, Gujlish, Hindi, Hinglish, Marathi, Tamil & English",
+    feat2Title: "Tithi-Smart Rasoi & Offline Budget",
+    feat2Sub: "Zero long forms — bas bolo ya tap karo",
+    feat3Title: "Shared-Phone Safe & Private",
+    feat3Sub: "4-digit PIN lock ane neutral alerts",
+    cta: "30 Seconds ma Start karo",
+    demo: "Quick Demo Login (Skip Setup)",
+    privacy: "100% Free — fakt tamara phone ma j save thay che",
+  },
   hi: {
     headline: "नमस्ते! मिलिए अपनी सहेली से — Sangini",
     subtitle:
@@ -130,11 +144,12 @@ const TOP_BAR_LANGS: { code: LanguageCode; label: string }[] = [
 ];
 
 const GREETING_PREVIEW: Record<LanguageCode, string> = {
-  gu: "Namaste! Hu tamari Sangini chhu.",
-  hi: "Namaste! Main aapki Sangini hoon.",
-  mr: "Namaskar! Mi tumchi Sangini aahe.",
-  ta: "Vanakkam! Naan ungal Sangini.",
-  hinglish: "Hey! Main Sangini hoon, aapki daily companion.",
+  gu: "નમસ્તે! હું તમારી સંગીની છું.",
+  gujlish: "Namaste! Aaj na lunch thali mate 3 best options ready che.",
+  hi: "नमस्ते! मैं आपकी संगीनी हूँ।",
+  hinglish: "Namaste! Aaj ke lunch thali ke liye 3 best options ready hain.",
+  mr: "नमस्कार! मी तुमची संगीनी आहे.",
+  ta: "வணக்கம்! நான் உங்கள் சங்கீனி.",
   en: "Hello! I am Sangini, your daily home companion.",
 };
 

@@ -81,6 +81,68 @@ export const GUIDE_CONTENT: Record<LanguageCode, GuideLanguagePack> = {
       },
     ],
   },
+  gujlish: {
+    pageTitle: "Sangini Kevi Rite Vaprvu?",
+    pageSubtitle: "Fakt 5 simple cards ma samjo",
+    listenLabel: "Listen",
+    cards: [
+      {
+        id: "rasoi",
+        emoji: "🍽️",
+        title: "Aaj Ki Rasoi (Daily Lunch & Tiffin)",
+        description:
+          "Season, Tithi ane Jain / Swaminarayan / Veg / Non-Veg rules mujab Breakfast, Tiffin, Lunch Thali, Snacks, Dinner & Dessert select karo ane WhatsApp Family Poll moklo.",
+        example: "Example: \"Aaj na lunch thali mate Family Poll mokliye?\"",
+        href: "/rasoi",
+        ctaLabel: "Try Now →",
+        accentClass: "bg-saffron-soft text-secondary",
+      },
+      {
+        id: "hisab",
+        emoji: "🎤",
+        title: "Voice Ghar Hisab (Receipt Tracker)",
+        description:
+          "Green mic tap kari Milk, Sabzi, Maid leave ya Laundry boli ne save karo. Vendor name par tap kari timestamped tally dekho.",
+        example: "Example: \"2L Milk ₹130\" ya \"Kamlabai aaj leave par che\"",
+        href: "/hisab",
+        ctaLabel: "Try Now →",
+        accentClass: "bg-mint-soft text-primary",
+      },
+      {
+        id: "organizer",
+        emoji: "📸",
+        title: "AI Room Organizer (1 Photo Makeover)",
+        description:
+          "Messy kitchen shelf no photo select karo ane Before/After slider sathe 3 practical organizing steps melvo.",
+        example: "Example: \"Kitchen Shelf photo → Organize\"",
+        href: "/organizer",
+        ctaLabel: "Try Now →",
+        accentClass: "bg-mint-soft text-primary",
+      },
+      {
+        id: "hunar",
+        emoji: "✨",
+        title: "Mera Hunar (24-Hour Story)",
+        description:
+          "3 tabs: Meri Kala (hobby), Gyan & Seva (free tips), ane Kamai (selling). Har post ma Name, City, Contact & Comments Private/Public rakhi shakay.",
+        example: "Example: \"Methi Khakhra ₹180 • 24h Story\"",
+        href: "/hunar",
+        ctaLabel: "Try Now →",
+        accentClass: "bg-[#FCECE4] text-tertiary",
+      },
+      {
+        id: "rewards",
+        emoji: "🏆",
+        title: "Inam & Pride Certificates",
+        description:
+          "Daily coins, Rest Day Shields ane badges earn karo. Monthly Pride Certificate download kari WhatsApp par share karo.",
+        example: "Example: \"14-Day Streak • Download PNG\"",
+        href: "/rewards",
+        ctaLabel: "Try Now →",
+        accentClass: "bg-saffron-soft text-secondary",
+      },
+    ],
+  },
   hi: {
     pageTitle: "संगीनी कैसे इस्तेमाल करें?",
     pageSubtitle: "सिर्फ़ 5 आसान कार्ड्स में समझें",

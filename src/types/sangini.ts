@@ -1,4 +1,4 @@
-export type LanguageCode = "gu" | "hi" | "mr" | "ta" | "hinglish" | "en";
+export type LanguageCode = "gu" | "gujlish" | "hi" | "hinglish" | "mr" | "ta" | "en";
 
 export type ToneMode = "saheli" | "didi";
 
@@ -60,6 +60,8 @@ export interface UserProfile {
   pinEnabled: boolean;
   pinCode: string; // 4-digit string
   autoSpeak: boolean;
+  voiceRate?: number;
+  preferredVoiceName?: string;
   wellnessMode: boolean;
 }
 

@@ -1,8 +1,10 @@
 import type { LanguageCode } from "@/types/sangini";
 
+/** Always route Hinglish through hi-IN and Gujlish through gu-IN for natural Indian accents */
 export function getSpeechLangTag(lang: LanguageCode): string {
   switch (lang) {
     case "gu":
+    case "gujlish":
       return "gu-IN";
     case "hi":
     case "hinglish":
@@ -15,6 +17,31 @@ export function getSpeechLangTag(lang: LanguageCode): string {
     default:
       return "en-IN";
   }
+}
+
+/** Smart default speaking rate per language */
+export function getDefaultRateForLang(lang: LanguageCode): number {
+  if (lang === "gu" || lang === "gujlish") return 1.15;
+  return 1.05;
+}
+
+/** Strip emojis, markdown syntax, bullets, and slashes before sending to SpeechSynthesis */
+export function cleanTextForSpeech(text: string): string {
+  return text
+    // Remove emojis & pictographs
+    .replace(
+      /[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\u{FE00}-\u{FE0F}\u{1F1E6}-\u{1F1FF}]/gu,
+      " "
+    )
+    // Remove markdown headings, bold, italics, code ticks, quotes
+    .replace(/[#*_`~>]+/g, " ")
+    // Replace slashes & pipes with pauses instead of speaking "slash"
+    .replace(/\s*[\/|]\s*/g, ", ")
+    // Replace bullets & decorative arrows
+    .replace(/[•·→←✓✔▸►]/g, " ")
+    // Collapse whitespace
+    .replace(/\s+/g, " ")
+    .trim();
 }
 
 const FEMALE_VOICE_HINTS = [
@@ -48,6 +75,7 @@ const FEMALE_VOICE_HINTS = [
   "emma",
   "jenny",
   "libby",
+  "google uk english female",
 ];
 
 const MALE_VOICE_HINTS = [
@@ -82,11 +110,42 @@ function isLikelyMale(voice: SpeechSynthesisVoice): boolean {
   return MALE_VOICE_HINTS.some((hint) => name.includes(hint));
 }
 
-/** Pick the best female voice — strictly prefers selected language, never falls back to a male voice */
-export function pickFemaleVoice(lang: LanguageCode): SpeechSynthesisVoice | null {
+/** Return voices filtered for the user's selected language (fallback to Indian voices) */
+export function getAvailableVoicesForLang(lang: LanguageCode): SpeechSynthesisVoice[] {
+  if (typeof window === "undefined" || !("speechSynthesis" in window)) return [];
+  const voices = window.speechSynthesis.getVoices();
+  if (!voices.length) return [];
+
+  const targetTag = getSpeechLangTag(lang).toLowerCase();
+  const langPrefix = targetTag.split("-")[0];
+
+  const matched = voices.filter(
+    (v) =>
+      v.lang.toLowerCase() === targetTag ||
+      v.lang.toLowerCase().startsWith(langPrefix)
+  );
+  if (matched.length > 0) return matched;
+
+  const indian = voices.filter((v) => v.lang.toLowerCase().includes("-in"));
+  if (indian.length > 0) return indian;
+
+  return voices.filter((v) => !isLikelyMale(v));
+}
+
+/** Pick the best Indian female voice for the selected language */
+export function pickFemaleVoice(
+  lang: LanguageCode,
+  preferredVoiceName?: string
+): SpeechSynthesisVoice | null {
   if (typeof window === "undefined" || !("speechSynthesis" in window)) return null;
   const voices = window.speechSynthesis.getVoices();
   if (!voices.length) return null;
+
+  // 0. User explicitly picked a voice in /profile
+  if (preferredVoiceName) {
+    const chosen = voices.find((v) => v.name === preferredVoiceName);
+    if (chosen) return chosen;
+  }
 
   const targetTag = getSpeechLangTag(lang).toLowerCase();
   const langPrefix = targetTag.split("-")[0];
@@ -95,7 +154,13 @@ export function pickFemaleVoice(lang: LanguageCode): SpeechSynthesisVoice | null
   const byPrefix = voices.filter((v) => v.lang.toLowerCase().startsWith(langPrefix));
   const byIndia = voices.filter((v) => v.lang.toLowerCase().includes("-in"));
 
-  // 1. Exact language + female voice (e.g. Dhwani gu-IN, Swara hi-IN, Neerja en-IN)
+  // Prefer Google Gujarati / Google हिन्दी / Neerja / Heera / Swara
+  const preferredGoogle = byExactLang.find(
+    (v) => v.name.toLowerCase().includes("google") && !isLikelyMale(v)
+  );
+  if (preferredGoogle) return preferredGoogle;
+
+  // 1. Exact language + female voice
   const exactFemale = byExactLang.find(isLikelyFemale);
   if (exactFemale) return exactFemale;
 
@@ -103,7 +168,7 @@ export function pickFemaleVoice(lang: LanguageCode): SpeechSynthesisVoice | null
   const prefixFemale = byPrefix.find(isLikelyFemale);
   if (prefixFemale) return prefixFemale;
 
-  // 3. Exact language non-male voice (e.g. Google ગુજરાતી / Google हिन्दी)
+  // 3. Exact language non-male voice
   const exactNonMale = byExactLang.find((v) => !isLikelyMale(v));
   if (exactNonMale) return exactNonMale;
 
@@ -111,62 +176,72 @@ export function pickFemaleVoice(lang: LanguageCode): SpeechSynthesisVoice | null
   const prefixNonMale = byPrefix.find((v) => !isLikelyMale(v));
   if (prefixNonMale) return prefixNonMale;
 
-  // 5. No female voice installed for this language -> prefer an Indian female voice over a male OS default
+  // 5. Indian female voice (strictly over US robotic/male defaults)
   const indiaFemale = byIndia.find(isLikelyFemale);
   if (indiaFemale) return indiaFemale;
 
-  // 6. Any female voice (never fall back to known male voices like David/Mark/Ravi)
+  // 6. Any female voice (never pick male voices)
   const anyFemale = voices.find(isLikelyFemale);
   if (anyFemale) return anyFemale;
 
   return voices.find((v) => !isLikelyMale(v)) || null;
 }
 
-function performSpeak(text: string, lang: LanguageCode): void {
+export interface SpeakOptions {
+  rate?: number;
+  voiceName?: string;
+}
+
+function performSpeak(text: string, lang: LanguageCode, options?: SpeakOptions): void {
+  const cleaned = cleanTextForSpeech(text);
+  if (!cleaned) return;
   try {
     window.speechSynthesis.cancel();
-    const utterance = new SpeechSynthesisUtterance(text);
-    const chosenVoice = pickFemaleVoice(lang);
+    const utterance = new SpeechSynthesisUtterance(cleaned);
+    const chosenVoice = pickFemaleVoice(lang, options?.voiceName);
     if (chosenVoice) {
       utterance.voice = chosenVoice;
       utterance.lang = chosenVoice.lang || getSpeechLangTag(lang);
     } else {
       utterance.lang = getSpeechLangTag(lang);
     }
-    // Slightly warmer, gentle female-leaning cadence
-    utterance.rate = 0.94;
-    utterance.pitch = 1.18;
+    utterance.rate = options?.rate ?? getDefaultRateForLang(lang);
+    utterance.pitch = lang === "en" ? 1.05 : 1.08;
     window.speechSynthesis.speak(utterance);
   } catch {
     // Gracefully ignore speech synthesis errors on restricted browsers
   }
 }
 
-export function speakText(text: string, lang: LanguageCode): void {
+export function speakText(
+  text: string,
+  lang: LanguageCode,
+  options?: SpeakOptions
+): void {
   if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
 
   const voices = window.speechSynthesis.getVoices();
   if (voices.length > 0) {
-    performSpeak(text, lang);
+    performSpeak(text, lang, options);
     return;
   }
 
-  // Some browsers (Chrome/Edge) load voices asynchronously on first call
+  // Some browsers (Android Chrome / Edge) load voices asynchronously
   let spoken = false;
   const handleVoicesChanged = () => {
     if (spoken) return;
     spoken = true;
     window.speechSynthesis.removeEventListener("voiceschanged", handleVoicesChanged);
-    performSpeak(text, lang);
+    performSpeak(text, lang, options);
   };
   window.speechSynthesis.addEventListener("voiceschanged", handleVoicesChanged);
   setTimeout(() => {
     if (!spoken) {
       spoken = true;
       window.speechSynthesis.removeEventListener("voiceschanged", handleVoicesChanged);
-      performSpeak(text, lang);
+      performSpeak(text, lang, options);
     }
-  }, 400);
+  }, 450);
 }
 
 export function stopSpeaking(): void {

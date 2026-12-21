@@ -35,6 +35,25 @@ export const LANG_PACKS: Record<LanguageCode, LangPack> = {
     listeningLabel: "ગુજરાતીમાં સાંભળી રહી છું...",
     voiceFallback: "માઈક બંધ છે — નીચે આપેલી વોઈસ ચિપ પર ટેપ કરો!",
   },
+  gujlish: {
+    greeting: (name) =>
+      `Namaste ${name}! Aaj na lunch thali mate 3 best options ready che. Family group ma WhatsApp poll mokliye?`,
+    languageSwitched: "Have hu Gujlish ma vaat karish — simple English words sathe!",
+    expenseSaved: (amt, cat) =>
+      `Receipt saved! ₹${amt} ${cat} ma add thai gaya che. Monthly budget total updated!`,
+    maidNoteTag: "Maid Leave Logged",
+    maidNoteReply: "Noted! Aa leave tame monthly salary time par yaad rakhsho — record ma save kari lidhi che.",
+    noteTag: "Household Note",
+    noteReply: (text) => `Done! "${text}" tamari Sangini diary ma save thai gayu che.`,
+    learningStageReply:
+      "Sorry, hu haju learning stage ma chhu 🌸 Atyare hu fakt Aaj Ki Rasoi, Ghar Hisab, Room Organizer ane Mera Hunar ma j help kari shaku chhu!",
+    voiceHelperReply:
+      "Mane amount barabar sambhdayu nahi 🌸 Expense save karva aa rite bolo (athva neeche tap karo):",
+    howToSpeakLabel: "💡 Kevi rite bolvu?",
+    voiceChips: ["2L Milk ₹130", "Kamlabai aaj leave par che", "Sabzi ₹95"],
+    listeningLabel: "Gujlish ma sambhli rahi chhu...",
+    voiceFallback: "Mic blocked che — neeche na example chip par tap karo!",
+  },
   hi: {
     greeting: (name) => `नमस्ते ${name}! मैं आपकी संगीनी हूँ। बताइए, क्या मदद करूँ?`,
     languageSwitched: "अब मैं हिन्दी में बात करूँगी।",
@@ -90,20 +109,21 @@ export const LANG_PACKS: Record<LanguageCode, LangPack> = {
     voiceFallback: "மைக் அனுமதி இல்லை — கீழே உள்ள சிப்பைத் தட்டவும்!",
   },
   hinglish: {
-    greeting: (name) => `Namaste ${name}! Main aapki Sangini hoon. Boliye, kya madad karoon?`,
-    languageSwitched: "Ab main Hinglish mein baat karungi.",
+    greeting: (name) =>
+      `Namaste ${name}! Aaj ke lunch thali ke liye 3 best options ready hain. Kya family group mein WhatsApp poll bhejein?`,
+    languageSwitched: "Ab main Hinglish mein baat karungi — simple English words ke saath!",
     expenseSaved: (amt, cat) =>
-      `₹${amt} ${cat} mein save ho gaye! Mahine ka total update ho gaya.`,
+      `Receipt saved! ₹${amt} ${cat} mein add ho gaye hain. Monthly budget total update ho gaya!`,
     maidNoteTag: "Maid Leave Logged",
-    maidNoteReply: "Noted! Ye chhutti maine aapke monthly record mein save kar li hai.",
+    maidNoteReply: "Noted! Ye leave maine aapke monthly record mein save kar li hai.",
     noteTag: "Household Note",
-    noteReply: (text) => `Got it! Maine "${text}" aapki Sangini diary mein likh liya.`,
+    noteReply: (text) => `Done! Maine "${text}" aapki Sangini diary mein save kar liya.`,
     learningStageReply:
-      "Maaf kijiye, main abhi seekh rahi hoon 🌸 Abhi main sirf Aaj Ki Rasoi, Ghar Hisab, Room Organizer aur Mera Hunar mein hi madad kar sakti hoon. Naye features aate hi aapko sabse pehle bataungi!",
+      "Maaf kijiye, main abhi learning stage mein hoon 🌸 Abhi main sirf Aaj Ki Rasoi, Ghar Hisab, Room Organizer aur Mera Hunar mein hi help kar sakti hoon!",
     voiceHelperReply:
-      "Mujhe amount theek se samajh nahi aaya 🌸 Hisab likhne ke liye aise bol kar dekhiye (ya neeche tap karein):",
-    howToSpeakLabel: "💡 Kaise Bolein? (How to Speak)",
-    voiceChips: ["2L Doodh 130 rupiya", "Kamlabai aaj rja par che", "Shakbhaji 95 rupiya"],
+      "Mujhe amount theek se samajh nahi aaya 🌸 Receipt save karne ke liye aise bolein (ya neeche tap karein):",
+    howToSpeakLabel: "💡 Kaise Bolein?",
+    voiceChips: ["2L Milk ₹130", "Kamlabai aaj leave par hai", "Sabzi ₹95"],
     listeningLabel: "Sun rahi hoon...",
     voiceFallback: "Mic permission blocked — tap a quick voice chip below!",
   },

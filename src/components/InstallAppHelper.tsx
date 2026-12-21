@@ -30,6 +30,17 @@ const INSTALL_COPY: Record<
     ],
     doneBtn: "સમજાઈ ગયું",
   },
+  gujlish: {
+    nativeBtn: "📲 Install Sangini App",
+    guideBtn: "📲 Save as App (Home Screen)",
+    modalTitle: "Sangini ne Home Screen par Save karo",
+    steps: [
+      "Browser na top-right corner par 3 dots (⋮) tap karo.",
+      "Jo WhatsApp ma khulyu hoy, to \"Open in Chrome\" tap karo.",
+      "\"Add to Home Screen\" tap karo — Sangini real app icon bani jashe!",
+    ],
+    doneBtn: "Samjai Gayu",
+  },
   hi: {
     nativeBtn: "📲 Install Sangini App",
     guideBtn: "📲 ऐप के रूप में सेव करें (Save as App)",

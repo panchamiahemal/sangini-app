@@ -366,7 +366,10 @@ export function SanginiProvider({ children }: { children: React.ReactNode }) {
       };
       setState((prev) => {
         if (msg.sender === "sangini" && prev.profile.autoSpeak) {
-          speakText(msg.text, prev.profile.language);
+          speakText(msg.text, prev.profile.language, {
+            rate: prev.profile.voiceRate,
+            voiceName: prev.profile.preferredVoiceName,
+          });
         }
         return {
           ...prev,

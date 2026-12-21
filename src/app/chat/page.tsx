@@ -37,6 +37,7 @@ import {
   isSpeechRecognitionSupported,
   stopSpeaking,
   speakText,
+  getDefaultRateForLang,
 } from "@/lib/speech";
 import { STITCH_MEDIA } from "@/lib/media";
 import { BottomNav } from "@/components/BottomNav";
@@ -242,6 +243,20 @@ export default function ChatHubPage() {
     }
   };
 
+  const activeRate =
+    state.profile.voiceRate ?? getDefaultRateForLang(state.profile.language);
+
+  const cycleSpeed = () => {
+    const next = activeRate < 1.0 ? 1.1 : activeRate < 1.2 ? 1.25 : 0.85;
+    updateProfile({ voiceRate: next });
+    if (state.profile.autoSpeak) {
+      speakText(langPack.greeting(firstName), state.profile.language, {
+        rate: next,
+        voiceName: state.profile.preferredVoiceName,
+      });
+    }
+  };
+
   const handlePreviewAlert = (hour: number, minute: number) => {
     const next = getTimelyMealAlert(hour, minute);
     setTimelyAlert(next);
@@ -249,7 +264,10 @@ export default function ChatHubPage() {
     setView("thread");
     triggerBrowserNotification(`Sangini • ${next.title}`, next.message);
     if (state.profile.autoSpeak) {
-      speakText(next.message, state.profile.language);
+      speakText(next.message, state.profile.language, {
+        rate: activeRate,
+        voiceName: state.profile.preferredVoiceName,
+      });
     }
   };
 
@@ -269,7 +287,10 @@ export default function ChatHubPage() {
     const next = !state.profile.autoSpeak;
     updateProfile({ autoSpeak: next });
     if (next) {
-      speakText(langPack.greeting(firstName), state.profile.language);
+      speakText(langPack.greeting(firstName), state.profile.language, {
+        rate: activeRate,
+        voiceName: state.profile.preferredVoiceName,
+      });
     } else {
       stopSpeaking();
     }
@@ -279,7 +300,10 @@ export default function ChatHubPage() {
     updateProfile({ language: code });
     const nextPack = LANG_PACKS[code] || LANG_PACKS.en;
     if (state.profile.autoSpeak) {
-      speakText(nextPack.languageSwitched, code);
+      speakText(nextPack.languageSwitched, code, {
+        rate: state.profile.voiceRate ?? getDefaultRateForLang(code),
+        voiceName: undefined,
+      });
     }
   };
 
@@ -792,6 +816,15 @@ export default function ChatHubPage() {
             className="inline-flex h-10 w-10 items-center justify-center rounded-full bg-primary-container text-white"
           >
             <Bell className="h-4 w-4" />
+          </button>
+          <button
+            type="button"
+            onClick={cycleSpeed}
+            aria-label="Change voice speed"
+            title="Speaking Speed"
+            className="inline-flex h-8 items-center rounded-full bg-primary-container px-2 font-mono text-[10px] font-bold text-on-primary-container tabular-nums transition active:scale-95"
+          >
+            {activeRate.toFixed(1)}x
           </button>
           <button
             type="button"

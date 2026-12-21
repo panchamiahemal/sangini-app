@@ -13,10 +13,11 @@ export const LANGUAGE_OPTIONS: {
   native: string;
 }[] = [
   { code: "gu", label: "Gujarati", native: "ગુજરાતી" },
+  { code: "gujlish", label: "Gujlish (Guj + Eng)", native: "Gujlish" },
   { code: "hi", label: "Hindi", native: "हिन्दी" },
+  { code: "hinglish", label: "Hinglish (Hi + Eng)", native: "Hinglish" },
   { code: "mr", label: "Marathi", native: "मराठी" },
   { code: "ta", label: "Tamil", native: "தமிழ்" },
-  { code: "hinglish", label: "Hinglish", native: "Hinglish" },
   { code: "en", label: "English", native: "English" },
 ];
 
