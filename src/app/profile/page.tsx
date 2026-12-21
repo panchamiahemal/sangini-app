@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   ArrowLeft,
+  BookOpen,
   Globe,
   Heart,
   HeartHandshake,
@@ -22,6 +23,7 @@ import { LANGUAGE_OPTIONS } from "@/lib/seed";
 import { LanguagePickerSheet } from "@/components/LanguagePickerSheet";
 import { BottomNav } from "@/components/BottomNav";
 import { FeedbackFab } from "@/components/FeedbackFab";
+import { InstallAppHelper } from "@/components/InstallAppHelper";
 import type { DietaryPref, FamilyRelation } from "@/types/sangini";
 
 export default function ProfilePage() {
@@ -508,6 +510,19 @@ export default function ProfilePage() {
 
         {/* Quick Links & Reset */}
         <section className="space-y-2.5">
+          <InstallAppHelper language={state.profile.language} />
+
+          <Link
+            href="/guide"
+            className="touch-target flex w-full items-center justify-between rounded-2xl bg-mint-soft px-4 text-sm font-semibold text-primary shadow-card"
+          >
+            <span className="flex items-center gap-2">
+              <BookOpen className="h-4 w-4" />
+              How to Use Sangini (Guide)
+            </span>
+            <span>→</span>
+          </Link>
+
           <FeedbackFab />
 
           <Link

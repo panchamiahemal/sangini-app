@@ -15,7 +15,7 @@ import {
   UtensilsCrossed,
   Youtube,
 } from "lucide-react";
-import { useSangini } from "@/lib/store";
+import { useSangini, incrementUserAction } from "@/lib/store";
 import {
   ENGLISH_DAYS,
   GUJARATI_DAYS,
@@ -119,6 +119,7 @@ export default function SmartRasoiPage() {
       `Reply 1, 2 or 3! — Sent via Sangini`,
     ].join("\n");
     openWhatsApp(msg);
+    incrementUserAction();
     setOpenPanel(null);
     setPollSuggestion("");
     showToast(`WhatsApp poll opened for ${selectedRecipient}`);
@@ -335,7 +336,10 @@ export default function SmartRasoiPage() {
                 <button
                   key={pick.id}
                   type="button"
-                  onClick={() => setSelectedDishIdx(idx)}
+                  onClick={() => {
+                    setSelectedDishIdx(idx);
+                    incrementUserAction();
+                  }}
                   className={`flex flex-col items-center gap-1 rounded-xl p-1.5 text-center transition active:scale-95 ${
                     active
                       ? "border-2 border-primary bg-mint-soft"

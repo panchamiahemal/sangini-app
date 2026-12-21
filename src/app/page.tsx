@@ -16,7 +16,118 @@ import {
 import { useSangini } from "@/lib/store";
 import { LANGUAGE_OPTIONS } from "@/lib/seed";
 import { STITCH_MEDIA } from "@/lib/media";
+import { InstallAppHelper } from "@/components/InstallAppHelper";
 import type { DietaryPref, LanguageCode, ToneMode } from "@/types/sangini";
+
+const WELCOME_COPY: Record<
+  LanguageCode,
+  {
+    headline: string;
+    subtitle: string;
+    feat1Title: string;
+    feat1Sub: string;
+    feat2Title: string;
+    feat2Sub: string;
+    feat3Title: string;
+    feat3Sub: string;
+    cta: string;
+    demo: string;
+    privacy: string;
+  }
+> = {
+  gu: {
+    headline: "નમસ્તે! મળો તમારી સહેલી — Sangini",
+    subtitle:
+      "WhatsApp જેવી સરળ એપ — દરરોજની રસોઈ, બોલીને ઘરનો હિસાબ, અને તમારા હુનરની ઓળખ. 100% ફ્રી!",
+    feat1Title: "તમારી પોતાની ભાષામાં બોલો",
+    feat1Sub: "ગુજરાતી, હિन्दी, मराठी, தமிழ் અને English",
+    feat2Title: "તિથિ મુજબ રસોઈ & ઓફલાઈન હિસાબ",
+    feat2Sub: "લાંબા ફોર્મ વગર — ફક્ત બોલો અથવા ટેપ કરો",
+    feat3Title: "શેર કરેલા ફોનમાં પણ સંપૂર્ણ સુરક્ષિત",
+    feat3Sub: "4-અંકનો PIN લોક અને ખાનગી એલર્ટ્સ",
+    cta: "૩૦ સેકન્ડમાં શરૂ કરો",
+    demo: "ઝડપી ડેમો લોગિન (Skip Setup)",
+    privacy: "100% ફ્રી અને ખાનગી — ફક્ત તમારા ફોનમાં જ સેવ થાય છે",
+  },
+  hi: {
+    headline: "नमस्ते! मिलिए अपनी सहेली से — Sangini",
+    subtitle:
+      "WhatsApp जैसी आसान ऐप — रोज़ की रसोई, बोलकर घर का हिसाब, और आपके हुनर की पहचान। 100% फ़्री!",
+    feat1Title: "अपनी भाषा में बोलें",
+    feat1Sub: "गुजराती, हिन्दी, मराठी, तमिल और English",
+    feat2Title: "तिथि अनुसार रसोई और ऑफलाइन हिसाब",
+    feat2Sub: "बिना लंबे फॉर्म — बस बोलें या टैप करें",
+    feat3Title: "शेयर किए फोन पर भी सुरक्षित",
+    feat3Sub: "4-अंकों का PIN लॉक और निजी अलर्ट्स",
+    cta: "30 सेकंड में शुरू करें",
+    demo: "क्विक डेमो लॉगिन (Skip Setup)",
+    privacy: "100% फ़्री और प्राइवेट — सिर्फ़ आपके फोन में सेव",
+  },
+  mr: {
+    headline: "नमस्कार! भेटा तुमच्या सहेलीला — Sangini",
+    subtitle:
+      "WhatsApp सारखे सोपे अ‍ॅप — आजची रसोई, बोलून घरचा हिशोब आणि तुमच्या कौशल्याची ओळख!",
+    feat1Title: "तुमच्या स्वतःच्या भाषेत बोला",
+    feat1Sub: "गुजराती, हिंदी, मराठी, तामिळ आणि English",
+    feat2Title: "तिथीनुसार रसोई आणि ऑफलाइन हिशोब",
+    feat2Sub: "कोणतेही कठीण फॉर्म नाही",
+    feat3Title: "शेअर फोनवरही सुरक्षित",
+    feat3Sub: "4-अंकी PIN लॉक आणि खाजगी अलर्ट्स",
+    cta: "30 सेकंदांत सुरू करा",
+    demo: "क्विक डेमो लॉगिन (Skip Setup)",
+    privacy: "100% मोफत आणि सुरक्षित",
+  },
+  ta: {
+    headline: "வணக்கம்! உங்கள் தோழி — Sangini",
+    subtitle:
+      "WhatsApp போல எளிய செயலி — தினசரி சமையல், குரல் வீட்டு கணக்கு மற்றும் உங்கள் திறமையின் அடையாளம்!",
+    feat1Title: "உங்கள் மொழியிலேயே பேசுங்கள்",
+    feat1Sub: "குஜராத்தி, இந்தி, மராத்தி, தமிழ் & English",
+    feat2Title: "திதி சமையல் & ஆஃப்லைன் கணக்கு",
+    feat2Sub: "எளிய குரல் மற்றும் தொடுதல்",
+    feat3Title: "பகிர்ந்த போனிலும் பாதுகாப்பானது",
+    feat3Sub: "4-இலக்க PIN பூட்டு வசதி",
+    cta: "30 வினாடிகளில் தொடங்குங்கள்",
+    demo: "விரைவு டெமோ (Skip Setup)",
+    privacy: "100% இலவசம் & தனிப்பட்டது",
+  },
+  hinglish: {
+    headline: "Namaste! Milo apni Saheli se — Sangini",
+    subtitle:
+      "WhatsApp jaisi simple app — daily Rasoi, bolkar Ghar Hisab, aur aapke hunar ki pehchan. 100% Free!",
+    feat1Title: "Apni language mein bolein",
+    feat1Sub: "Gujarati, Hindi, Marathi, Tamil & English",
+    feat2Title: "Tithi-Smart Rasoi & Offline Hisab",
+    feat2Sub: "Zero complex forms — bas bolein ya tap karein",
+    feat3Title: "Shared-Phone Safe & Private",
+    feat3Sub: "Optional 4-digit PIN & neutral alerts",
+    cta: "Get Started in 30 Seconds",
+    demo: "Quick Demo Login (Skip Setup)",
+    privacy: "100% Free — saved privately on your phone",
+  },
+  en: {
+    headline: "નમસ્તે! મળો તમારી સહેલી — Sangini",
+    subtitle:
+      "Your warm, voice-first companion for daily Rasoi, Ghar Hisab, and celebrating your home's pride. 100% Free!",
+    feat1Title: "Speak in Your Own Language",
+    feat1Sub: "Gujarati, Hindi, Marathi, Tamil & English",
+    feat2Title: "Tithi-Smart Meals & Offline Hisab",
+    feat2Sub: "Zero complex forms — just chat or tap",
+    feat3Title: "Shared-Phone Safe & Private",
+    feat3Sub: "Optional 4-digit PIN & neutral alerts",
+    cta: "Get Started in 30 Seconds",
+    demo: "Quick Demo Login (Skip Setup)",
+    privacy: "100% Free — saved privately on your phone",
+  },
+};
+
+const TOP_BAR_LANGS: { code: LanguageCode; label: string }[] = [
+  { code: "gu", label: "ગુજરાતી" },
+  { code: "hi", label: "हिन्दी" },
+  { code: "mr", label: "मराठी" },
+  { code: "ta", label: "தமிழ்" },
+  { code: "en", label: "English" },
+];
 
 const GREETING_PREVIEW: Record<LanguageCode, string> = {
   gu: "Namaste! Hu tamari Sangini chhu.",
@@ -73,9 +184,31 @@ export default function WelcomeOnboardingPage() {
   };
 
   if (step === "welcome") {
+    const wc = WELCOME_COPY[language] || WELCOME_COPY.gu;
     return (
-      <main className="flex min-h-screen flex-col justify-between bg-surface px-4 py-6 text-on-surface">
-        {/* Top Brand Identity (matches sangini_welcome_screen) */}
+      <main className="flex min-h-screen flex-col justify-between bg-surface px-4 py-5 text-on-surface">
+        {/* Top Instant 1-Tap Language Bar */}
+        <div className="mb-3 flex gap-1.5 overflow-x-auto pb-1">
+          {TOP_BAR_LANGS.map((l) => {
+            const active = language === l.code;
+            return (
+              <button
+                key={l.code}
+                type="button"
+                onClick={() => setLanguage(l.code)}
+                className={`min-h-[34px] shrink-0 rounded-full border px-3 text-xs font-semibold transition active:scale-95 ${
+                  active
+                    ? "border-primary bg-primary text-white shadow-sm"
+                    : "border-outline-variant bg-surface-container-lowest text-on-surface"
+                }`}
+              >
+                {l.label}
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Top Brand Identity */}
         <header className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2.5">
             <img
@@ -91,89 +224,91 @@ export default function WelcomeOnboardingPage() {
         </header>
 
         {/* Hero Visual & Value Proposition */}
-        <div className="flex flex-1 flex-col justify-center gap-5 py-4">
+        <div className="flex flex-1 flex-col justify-center gap-4 py-4">
           <div className="overflow-hidden rounded-2xl border border-outline-variant bg-surface-container-lowest shadow-sm">
             <img
               src={STITCH_MEDIA.welcomeHero}
               alt="Indian homemaker using Sangini voice companion in a sunlit kitchen"
-              className="h-56 w-full object-cover"
+              className="h-52 w-full object-cover"
             />
           </div>
 
           <section className="space-y-1.5 text-center">
-            <h1 className="font-heading text-[28px] leading-[34px] tracking-tight text-on-surface">
-              Namaste! Meet Sangini
+            <h1 className="font-heading text-[24px] leading-[32px] tracking-tight text-on-surface">
+              {wc.headline}
             </h1>
             <p className="text-sm leading-relaxed text-on-surface-variant">
-              Your warm, voice-first companion for daily Rasoi, Ghar Hisab, and celebrating your home&apos;s pride.
+              {wc.subtitle}
             </p>
           </section>
 
-          {/* 3 Concise Trust Highlights (horizontal outlined rows) */}
+          {/* 3 Concise Trust Highlights */}
           <section className="flex flex-col gap-2">
-            <div className="flex items-center gap-3 rounded-2xl border border-outline-variant bg-surface-container-lowest px-3.5 py-3">
+            <div className="flex items-center gap-3 rounded-2xl border border-outline-variant bg-surface-container-lowest px-3.5 py-2.5">
               <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-mint-soft text-primary">
                 <Mic className="h-5 w-5" />
               </span>
               <div className="flex flex-col">
                 <span className="text-sm font-semibold text-on-surface">
-                  Speak in Your Own Language
+                  {wc.feat1Title}
                 </span>
                 <span className="text-xs text-on-surface-variant">
-                  Gujarati, Hindi, Marathi, Tamil &amp; English
+                  {wc.feat1Sub}
                 </span>
               </div>
             </div>
 
-            <div className="flex items-center gap-3 rounded-2xl border border-outline-variant bg-surface-container-lowest px-3.5 py-3">
+            <div className="flex items-center gap-3 rounded-2xl border border-outline-variant bg-surface-container-lowest px-3.5 py-2.5">
               <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-saffron-soft text-secondary">
                 <UtensilsCrossed className="h-5 w-5" />
               </span>
               <div className="flex flex-col">
                 <span className="text-sm font-semibold text-on-surface">
-                  Tithi-Smart Meals &amp; Offline Hisab
+                  {wc.feat2Title}
                 </span>
                 <span className="text-xs text-on-surface-variant">
-                  Zero complex forms — just chat or tap
+                  {wc.feat2Sub}
                 </span>
               </div>
             </div>
 
-            <div className="flex items-center gap-3 rounded-2xl border border-outline-variant bg-surface-container-lowest px-3.5 py-3">
+            <div className="flex items-center gap-3 rounded-2xl border border-outline-variant bg-surface-container-lowest px-3.5 py-2.5">
               <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-mint-soft text-primary">
                 <Lock className="h-5 w-5" />
               </span>
               <div className="flex flex-col">
                 <span className="text-sm font-semibold text-on-surface">
-                  Shared-Phone Safe &amp; Private
+                  {wc.feat3Title}
                 </span>
                 <span className="text-xs text-on-surface-variant">
-                  Optional 4-digit PIN &amp; neutral alerts
+                  {wc.feat3Sub}
                 </span>
               </div>
             </div>
           </section>
         </div>
 
-        {/* Bottom CTAs */}
-        <footer className="flex flex-col items-center gap-2.5 pt-2">
+        {/* Bottom CTAs + Universal Save-as-App Helper */}
+        <footer className="flex flex-col items-center gap-2 pt-1">
           <button
             type="button"
             onClick={() => setStep("setup")}
             className="touch-target flex min-h-[52px] w-full items-center justify-center gap-2 rounded-full bg-primary px-6 py-3 text-sm font-semibold text-on-primary shadow-sm transition hover:bg-primary-container active:scale-95"
           >
-            <span>Get Started in 30 Seconds</span>
+            <span>{wc.cta}</span>
             <ArrowRight className="h-4 w-4" />
           </button>
 
           <button
             type="button"
             onClick={handleQuickDemo}
-            className="touch-target flex min-h-[48px] w-full items-center justify-center gap-2 rounded-full border border-outline-variant bg-surface-container-lowest px-6 py-2.5 text-sm font-semibold text-on-surface transition hover:bg-surface-container-low active:scale-95"
+            className="touch-target flex min-h-[46px] w-full items-center justify-center gap-2 rounded-full border border-outline-variant bg-surface-container-lowest px-6 py-2 text-sm font-semibold text-on-surface transition hover:bg-surface-container-low active:scale-95"
           >
             <Zap className="h-4 w-4 text-secondary-container" />
-            <span>Quick Demo Login (Skip Setup)</span>
+            <span>{wc.demo}</span>
           </button>
+
+          <InstallAppHelper language={language} />
 
           <button
             type="button"
@@ -182,7 +317,7 @@ export default function WelcomeOnboardingPage() {
           >
             {hydrated && state.profile.onboarded
               ? `Continue as ${state.profile.name} →`
-              : "100% Free • Saved privately on your phone"}
+              : wc.privacy}
           </button>
         </footer>
       </main>

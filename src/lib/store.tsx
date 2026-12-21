@@ -21,6 +21,21 @@ import { createSeedState } from "@/lib/seed";
 import { speakText } from "@/lib/speech";
 
 const STORAGE_KEY = "sangini_pwa_state_v1";
+const FIRST_VISIT_KEY = "sangini_first_visit_ts";
+const ACTION_COUNT_KEY = "sangini_action_count";
+
+export function incrementUserAction(): number {
+  if (typeof window === "undefined") return 0;
+  try {
+    const current = Number(window.localStorage.getItem(ACTION_COUNT_KEY) || "0");
+    const next = current + 1;
+    window.localStorage.setItem(ACTION_COUNT_KEY, String(next));
+    window.dispatchEvent(new CustomEvent("sangini-action", { detail: next }));
+    return next;
+  } catch {
+    return 0;
+  }
+}
 
 interface AddExpenseInput {
   title: string;
@@ -78,6 +93,9 @@ export function SanginiProvider({ children }: { children: React.ReactNode }) {
   // Load persisted state from localStorage once on mount
   useEffect(() => {
     try {
+      if (!window.localStorage.getItem(FIRST_VISIT_KEY)) {
+        window.localStorage.setItem(FIRST_VISIT_KEY, String(Date.now()));
+      }
       const raw = window.localStorage.getItem(STORAGE_KEY);
       if (raw) {
         const parsed = JSON.parse(raw) as Partial<SanginiStoreState>;
@@ -256,6 +274,7 @@ export function SanginiProvider({ children }: { children: React.ReactNode }) {
       vendors: [created, ...prev.vendors],
       lastUpdated: new Date().toISOString(),
     }));
+    incrementUserAction();
     return created;
   }, []);
 
@@ -314,6 +333,7 @@ export function SanginiProvider({ children }: { children: React.ReactNode }) {
       },
       lastUpdated: new Date().toISOString(),
     }));
+    incrementUserAction();
     return newEntry;
   }, []);
 

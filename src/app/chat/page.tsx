@@ -10,6 +10,7 @@ import {
   Check,
   CheckCheck,
   Globe,
+  HelpCircle,
   Lock,
   MessageSquare,
   Mic,
@@ -315,6 +316,12 @@ export default function ChatHubPage() {
         text: parsed.replyText,
         expenseId: exp.id,
       });
+    } else if (parsed.kind === "voice_helper") {
+      addChatMessage({
+        sender: "sangini",
+        kind: "voice_helper",
+        text: parsed.replyText,
+      });
     } else if (parsed.kind === "fallback") {
       addChatMessage({
         sender: "sangini",
@@ -331,6 +338,15 @@ export default function ChatHubPage() {
     }
   };
 
+  const handleShowVoiceHelper = () => {
+    setView("thread");
+    addChatMessage({
+      sender: "sangini",
+      kind: "voice_helper",
+      text: langPack.voiceHelperReply,
+    });
+  };
+
   const handleMicToggle = () => {
     if (listening) {
       stopRecRef.current?.();
@@ -340,6 +356,7 @@ export default function ChatHubPage() {
 
     if (!isSpeechRecognitionSupported()) {
       setVoiceNotice(langPack.voiceFallback);
+      handleShowVoiceHelper();
       setTimeout(() => setVoiceNotice(null), 3500);
       return;
     }
@@ -351,11 +368,16 @@ export default function ChatHubPage() {
       onResult: (transcript) => {
         setListening(false);
         setVoiceNotice(null);
+        if (!transcript || transcript.trim().length < 2) {
+          handleShowVoiceHelper();
+          return;
+        }
         submitMessage(transcript, "voice");
       },
       onError: () => {
         setListening(false);
         setVoiceNotice(langPack.voiceFallback);
+        handleShowVoiceHelper();
         setTimeout(() => setVoiceNotice(null), 3500);
       },
       onEnd: () => {
@@ -396,6 +418,14 @@ export default function ChatHubPage() {
           </div>
 
           <div className="flex items-center gap-1">
+            <Link
+              href="/guide"
+              aria-label="How to use Sangini guide"
+              title="How to Use / મદદ / मदद"
+              className="inline-flex h-10 w-10 items-center justify-center rounded-full bg-primary-container text-white"
+            >
+              <HelpCircle className="h-4 w-4" />
+            </Link>
             <button
               type="button"
               onClick={() => setAlertSheetOpen(true)}
@@ -746,6 +776,14 @@ export default function ChatHubPage() {
         </div>
 
         <div className="flex items-center gap-1">
+          <Link
+            href="/guide"
+            aria-label="How to use Sangini guide"
+            title="How to Use / મદદ / मदद"
+            className="inline-flex h-10 w-10 items-center justify-center rounded-full bg-primary-container text-white"
+          >
+            <HelpCircle className="h-4 w-4" />
+          </Link>
           <button
             type="button"
             onClick={() => setAlertSheetOpen(true)}
@@ -949,6 +987,43 @@ export default function ChatHubPage() {
               );
             }
 
+            if (msg.kind === "voice_helper") {
+              const examples = [
+                { icon: "🥛", text: "2 liter doodh ₹130" },
+                { icon: "🧹", text: "Kamlabai aaj chutti par che" },
+                { icon: "🥬", text: "Batata ane tameta ₹80" },
+                { icon: "👕", text: "Presswala 10 kapda ₹100" },
+              ];
+              return (
+                <div key={msg.id} className="flex justify-start">
+                  <div className="max-w-[94%] rounded-2xl rounded-tl-sm border border-secondary/30 bg-bubble-incoming p-3.5 shadow-sm">
+                    <p className="text-sm font-medium leading-snug text-on-surface">
+                      {msg.text}
+                    </p>
+                    <div className="mt-2.5 flex flex-col gap-1.5">
+                      {examples.map((ex) => (
+                        <button
+                          key={ex.text}
+                          type="button"
+                          onClick={() => submitMessage(ex.text, "chip")}
+                          className="flex min-h-[38px] w-full items-center gap-2 rounded-xl border border-primary/20 bg-mint-soft/70 px-3 text-left text-xs font-semibold text-primary transition active:scale-[0.98]"
+                        >
+                          <span>{ex.icon}</span>
+                          <span>&ldquo;{ex.text}&rdquo;</span>
+                        </button>
+                      ))}
+                    </div>
+                    <Link
+                      href="/guide"
+                      className="mt-2.5 inline-flex min-h-[34px] w-full items-center justify-center rounded-full bg-saffron-soft text-xs font-semibold text-secondary"
+                    >
+                      📖 Open Full App Guide
+                    </Link>
+                  </div>
+                </div>
+              );
+            }
+
             if (msg.kind === "fallback") {
               return (
                 <div key={msg.id} className="flex flex-col items-start gap-2">
@@ -1013,6 +1088,13 @@ export default function ChatHubPage() {
       {/* Fixed Bottom Dock (always pinned to screen bottom) */}
       <footer className="fixed bottom-0 left-1/2 z-30 flex w-full max-w-[420px] -translate-x-1/2 flex-col gap-2 border-t border-outline-variant bg-surface-container-low/95 px-3 py-2 shadow-[0_-2px_10px_rgba(0,0,0,0.06)] backdrop-blur-sm">
         <div className="flex items-center gap-1.5 overflow-x-auto">
+          <button
+            type="button"
+            onClick={handleShowVoiceHelper}
+            className="min-h-[36px] shrink-0 rounded-full border border-secondary/35 bg-saffron-soft px-3 text-xs font-semibold text-secondary transition active:scale-95"
+          >
+            {langPack.howToSpeakLabel}
+          </button>
           {langPack.voiceChips.map((chip) => (
             <button
               key={chip}
@@ -1074,6 +1156,15 @@ export default function ChatHubPage() {
             {listening ? <MicOff className="h-5 w-5" /> : <Mic className="h-5 w-5" />}
           </button>
         </div>
+
+        {/* WhatsApp In-App Browser Mic Fallback Tip */}
+        <p className="text-center text-[10px] leading-tight text-on-surface-variant">
+          {state.profile.language === "gu"
+            ? "માઈક કામ ન કરે તો ઉપર ⋮ દબાવી 'Open in Chrome' કરો, અથવા ઉપરના ઉદાહરણ પર ટેપ કરો."
+            : state.profile.language === "hi"
+            ? "माइक काम न करे तो ऊपर ⋮ दबाकर 'Open in Chrome' करें, या ऊपर दिए उदाहरण पर टैप करें।"
+            : "Mic not working? Tap ⋮ → 'Open in Chrome', or tap any sample chip above."}
+        </p>
       </footer>
 
       <LanguagePickerSheet

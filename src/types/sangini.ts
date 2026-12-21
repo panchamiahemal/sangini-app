@@ -138,7 +138,15 @@ export interface HunarPost {
 export interface ChatMessage {
   id: string;
   sender: "user" | "sangini";
-  kind: "text" | "tithi" | "dishes" | "receipt" | "note" | "fallback" | "meal_alert";
+  kind:
+    | "text"
+    | "tithi"
+    | "dishes"
+    | "receipt"
+    | "note"
+    | "fallback"
+    | "meal_alert"
+    | "voice_helper";
   text: string;
   timestamp: string;
   expenseId?: string;

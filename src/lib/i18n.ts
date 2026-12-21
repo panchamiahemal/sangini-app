@@ -9,6 +9,8 @@ export interface LangPack {
   noteTag: string;
   noteReply: (text: string) => string;
   learningStageReply: string;
+  voiceHelperReply: string;
+  howToSpeakLabel: string;
   voiceChips: string[];
   listeningLabel: string;
   voiceFallback: string;
@@ -26,6 +28,9 @@ export const LANG_PACKS: Record<LanguageCode, LangPack> = {
     noteReply: (text) => `બરાબર! મેં "${text}" તમારી સંગીની ડાયરીમાં નોંધી લીધું છે.`,
     learningStageReply:
       "માફ કરજો, હું હજુ શીખી રહી છું 🌸 અત્યારે હું ફક્ત આજની રસોઈ, ઘરનો હિસાબ, રૂમ ઓર્ગેનાઈઝર અને મેરા હુનર માં જ તમારી મદદ કરી શકું છું. નવા ફીચર્સ આવશે એટલે હું તમને સૌથી પહેલા જણાવીશ!",
+    voiceHelperReply:
+      "મને બરાબર સંભળાયું નહીં 🌸 હિસાબ લખવા માટે આ રીતે બોલી જુઓ (અથવા નીચેના ઉદાહરણ પર ટેપ કરો):",
+    howToSpeakLabel: "💡 કેવી રીતે બોલવું? (How to Speak)",
     voiceChips: ["2L દૂધ 130 રૂપિયા", "કમલાબાઈ આજે રજા પર છે", "શાકભાજી 95 રૂપિયા"],
     listeningLabel: "ગુજરાતીમાં સાંભળી રહી છું...",
     voiceFallback: "માઈક બંધ છે — નીચે આપેલી વોઈસ ચિપ પર ટેપ કરો!",
@@ -41,6 +46,9 @@ export const LANG_PACKS: Record<LanguageCode, LangPack> = {
     noteReply: (text) => `ठीक है! मैंने "${text}" आपकी संगीनी डायरी में लिख लिया है।`,
     learningStageReply:
       "माफ़ कीजिए, मैं अभी सीख रही हूँ 🌸 अभी मैं सिर्फ़ आज की रसोई, घर का हिसाब, रूम ऑर्गनाइज़र और मेरा हुनर में ही आपकी मदद कर सकती हूँ। नए अपडेट्स आते ही मैं आपको ज़रूर बताऊँगी!",
+    voiceHelperReply:
+      "मुझे ठीक से सुनाई नहीं दिया 🌸 हिसाब लिखने के लिए ऐसे बोलकर देखें (या नीचे दिए उदाहरण पर टैप करें):",
+    howToSpeakLabel: "💡 कैसे बोलें? (How to Speak)",
     voiceChips: ["2L दूध 130 रुपये", "कमलाबाई आज छुट्टी पर है", "सब्जी 95 रुपये"],
     listeningLabel: "हिन्दी में सुन रही हूँ...",
     voiceFallback: "माइक अनुमति बंद है — नीचे दी गई चिप पर टैप करें!",
@@ -56,6 +64,9 @@ export const LANG_PACKS: Record<LanguageCode, LangPack> = {
     noteReply: (text) => `छान! मी "${text}" तुमच्या संगीनी डायरीत नोंदवले आहे.`,
     learningStageReply:
       "माफ करा, मी अजून शिकत आहे 🌸 सध्या मी फक्त आजची रसोई, घराचा हिशोब, रूम ऑर्गनायझर आणि मेरा हुनर यातच मदत करू शकते. नवीन फीचर्स येताच मी तुम्हाला नक्की सांगेन!",
+    voiceHelperReply:
+      "मला नीट ऐकू आले नाही 🌸 खर्च लिहिण्यासाठी असे बोलून पहा (किंवा खालील उदाहरणावर टॅप करा):",
+    howToSpeakLabel: "💡 कसे बोलावे? (How to Speak)",
     voiceChips: ["2L दूध 130 रुपये", "कमलाबाई आज सुट्टीवर आहेत", "भाजी 95 रुपये"],
     listeningLabel: "मराठीत ऐकत आहे...",
     voiceFallback: "माइक परवानगी नाही — खालील चिपवर टॅप करा!",
@@ -71,6 +82,9 @@ export const LANG_PACKS: Record<LanguageCode, LangPack> = {
     noteReply: (text) => `சரி! "${text}" என்பதை உங்கள் சங்கீனி குறிப்பேட்டில் சேமித்துவிட்டேன்.`,
     learningStageReply:
       "மன்னிக்கவும், நான் இன்னும் கற்றுக்கொண்டு இருக்கிறேன் 🌸 இப்போது சமையல், வீட்டு கணக்கு, அறை ஒழுங்கமைப்பு மற்றும் மேரா ஹுனர் ஆகியவற்றில் மட்டுமே உதவ முடியும்!",
+    voiceHelperReply:
+      "தொகை சரியாகக் கேட்கவில்லை 🌸 கணக்கு எழுத இதுபோல் பேசிப் பாருங்கள் (அல்லது கீழே உள்ளதைத் தட்டவும்):",
+    howToSpeakLabel: "💡 எப்படி பேசுவது? (How to Speak)",
     voiceChips: ["2L பால் 130 ரூபாய்", "வேலைக்காரி இன்று விடுமுறை", "காய்கறி 95 ரூபாய்"],
     listeningLabel: "தமிழில் கேட்கிறேன்...",
     voiceFallback: "மைக் அனுமதி இல்லை — கீழே உள்ள சிப்பைத் தட்டவும்!",
@@ -86,6 +100,9 @@ export const LANG_PACKS: Record<LanguageCode, LangPack> = {
     noteReply: (text) => `Got it! Maine "${text}" aapki Sangini diary mein likh liya.`,
     learningStageReply:
       "Maaf kijiye, main abhi seekh rahi hoon 🌸 Abhi main sirf Aaj Ki Rasoi, Ghar Hisab, Room Organizer aur Mera Hunar mein hi madad kar sakti hoon. Naye features aate hi aapko sabse pehle bataungi!",
+    voiceHelperReply:
+      "Mujhe amount theek se samajh nahi aaya 🌸 Hisab likhne ke liye aise bol kar dekhiye (ya neeche tap karein):",
+    howToSpeakLabel: "💡 Kaise Bolein? (How to Speak)",
     voiceChips: ["2L Doodh 130 rupiya", "Kamlabai aaj rja par che", "Shakbhaji 95 rupiya"],
     listeningLabel: "Sun rahi hoon...",
     voiceFallback: "Mic permission blocked — tap a quick voice chip below!",
@@ -102,6 +119,9 @@ export const LANG_PACKS: Record<LanguageCode, LangPack> = {
     noteReply: (text) => `Got it! I noted "${text}" in your Sangini diary.`,
     learningStageReply:
       "I'm still in my learning stage 🌸 Right now I can only help you with daily meals, Ghar Hisab, room organizing, and Mera Hunar—but I will notify you as soon as I learn new skills!",
+    voiceHelperReply:
+      "I didn't quite catch the amount 🌸 Try speaking like these examples (or tap one below to test):",
+    howToSpeakLabel: "💡 How to Speak",
     voiceChips: ["2L Milk 130 rupees", "Maid on leave today", "Vegetables 95 rupees"],
     listeningLabel: "Listening in English...",
     voiceFallback: "Mic permission blocked — tap a quick voice chip below!",
@@ -113,7 +133,7 @@ export function parseMultilingualInput(
   input: string,
   language: LanguageCode
 ): {
-  kind: "expense" | "note" | "fallback";
+  kind: "expense" | "note" | "fallback" | "voice_helper";
   title: string;
   amount?: number;
   category?: ExpenseCategory;
@@ -122,6 +142,14 @@ export function parseMultilingualInput(
 } {
   const pack = LANG_PACKS[language] || LANG_PACKS.en;
   const lower = input.toLowerCase().trim();
+
+  if (!lower) {
+    return {
+      kind: "voice_helper",
+      title: "",
+      replyText: pack.voiceHelperReply,
+    };
+  }
 
   // 1. Maid / leave keywords across languages
   const leaveKeywords = [
@@ -191,6 +219,42 @@ export function parseMultilingualInput(
       amount: rounded,
       category,
       replyText: pack.expenseSaved(rounded, category),
+    };
+  }
+
+  // 2b. Incomplete expense / hisab attempt (keyword present, NO number!) -> Show Voice Example Helper Card
+  const incompleteExpenseKeywords = [
+    "doodh",
+    "milk",
+    "kirana",
+    "sabzi",
+    "shak",
+    "shakbhaji",
+    "hisab",
+    "kharch",
+    "laundry",
+    "presswala",
+    "kapda",
+    "bill",
+    "batata",
+    "tameta",
+    "દૂધ",
+    "હિસાબ",
+    "શાક",
+    "ખર્ચ",
+    "दूध",
+    "हिसाब",
+    "सब्जी",
+    "खर्च",
+    "पैसे",
+    "रुपये",
+    "રૂપિયા",
+  ];
+  if (incompleteExpenseKeywords.some((k) => lower.includes(k))) {
+    return {
+      kind: "voice_helper",
+      title: input.trim(),
+      replyText: pack.voiceHelperReply,
     };
   }
 
