@@ -44,7 +44,14 @@ import { STITCH_MEDIA } from "@/lib/media";
 import { BottomNav } from "@/components/BottomNav";
 import { LanguagePickerSheet } from "@/components/LanguagePickerSheet";
 import { MealReminderChatCard } from "@/components/MealReminderChatCard";
-import type { DietaryPref, ExpenseCategory, ExpenseEntry, MealSlotKey } from "@/types/sangini";
+import { formatRelationLabel } from "@/lib/memoryProfiler";
+import type {
+  DietaryPref,
+  ExpenseCategory,
+  ExpenseEntry,
+  FamilyMember,
+  MealSlotKey,
+} from "@/types/sangini";
 
 const DIETARY_CHIPS: DietaryPref[] = ["Veg", "Jain", "Swaminarayan", "Non-Veg"];
 
@@ -200,6 +207,15 @@ export default function ChatHubPage() {
     clearChat,
     postMealReminderCard,
     addChatMessage,
+    askNextMemoryQuestion,
+    dismissMemoryQuestion,
+    resolveMemoryConfirm,
+    checkDueMealCheckIns,
+    recordMealHistory,
+    resolveMealCheckIn,
+    resolveMealReason,
+    updateFamilyMember,
+    addCoins,
     lockApp,
     monthlyTotal,
   } = useSangini();
@@ -214,6 +230,15 @@ export default function ChatHubPage() {
   const [resolvedPickIds, setResolvedPickIds] = useState<string[]>([]);
   const [newVendorForMsg, setNewVendorForMsg] = useState<string | null>(null);
   const [newVendorName, setNewVendorName] = useState("");
+  const [activeMemoryQuestionId, setActiveMemoryQuestionId] = useState<string | null>(null);
+  const [changingMemberMsgId, setChangingMemberMsgId] = useState<string | null>(null);
+  const [selectedMemberOverride, setSelectedMemberOverride] = useState<Record<string, string>>({});
+  const [editingConfirmMsgId, setEditingConfirmMsgId] = useState<string | null>(null);
+  const [confirmValueDraft, setConfirmValueDraft] = useState("");
+  const [otherDishOpenFor, setOtherDishOpenFor] = useState<string | null>(null);
+  const [otherDishDraft, setOtherDishDraft] = useState("");
+  const [dislikePickerMsgId, setDislikePickerMsgId] = useState<string | null>(null);
+  const [skippedVeggieChoice, setSkippedVeggieChoice] = useState<Record<string, string>>({});
 
   const assignPendingExpense = (
     msgId: string,
@@ -236,6 +261,9 @@ export default function ChatHubPage() {
       text: langPack.expenseSaved(pending.amount, category),
       expenseId: exp.id,
     });
+    setTimeout(() => {
+      askNextMemoryQuestion();
+    }, 600);
   };
   const [timelyAlert, setTimelyAlert] = useState(() => {
     const now = new Date();
@@ -275,9 +303,13 @@ export default function ChatHubPage() {
     };
 
     checkDueReminders();
-    const id = setInterval(checkDueReminders, 30000);
+    checkDueMealCheckIns();
+    const id = setInterval(() => {
+      checkDueReminders();
+      checkDueMealCheckIns();
+    }, 30000);
     return () => clearInterval(id);
-  }, [state.mealReminders, state.lastPostedReminderKeys, postMealReminderCard]);
+  }, [state.mealReminders, state.lastPostedReminderKeys, postMealReminderCard, checkDueMealCheckIns]);
 
   // Live interval check so the timely meal nudge stays in sync while /chat is open
   useEffect(() => {
@@ -399,6 +431,39 @@ export default function ChatHubPage() {
 
     addChatMessage({ sender: "user", kind: "text", text });
 
+    // If replying to an active Memory Question, ALWAYS show Mandatory Reconfirm Card first
+    if (activeMemoryQuestionId) {
+      const qMsg = state.chat.find(
+        (m) => m.id === activeMemoryQuestionId && m.memoryQuestion && !m.memoryQuestion.dismissed
+      );
+      if (qMsg?.memoryQuestion) {
+        const mq = qMsg.memoryQuestion;
+        dismissMemoryQuestion(qMsg.id);
+        setActiveMemoryQuestionId(null);
+        const headerPrompt =
+          state.profile.language === "gu" || state.profile.language === "gujlish"
+            ? "કૃપા કરીને ખાતરી કરો — શું હું આ માહિતી નીચે મુજબ સેવ કરું?"
+            : state.profile.language === "hi" || state.profile.language === "hinglish"
+            ? "कृपया पुष्टि करें — क्या मैं यह जानकारी नीचे अनुसार सेव करूँ?"
+            : "Please confirm before saving this family memory.";
+        addChatMessage({
+          sender: "sangini",
+          kind: "memory_confirm",
+          text: headerPrompt,
+          memoryConfirm: {
+            memberId: mq.memberId,
+            memberName: mq.memberName,
+            relationLabel: mq.relationLabel,
+            fieldKey: mq.fieldKey,
+            fieldLabel: mq.fieldLabel,
+            value: text,
+          },
+        });
+        return;
+      }
+      setActiveMemoryQuestionId(null);
+    }
+
     const parsed = parseMultilingualInput(text, state.profile.language);
 
     if (parsed.kind === "vendor_pick" && parsed.amount) {
@@ -425,6 +490,9 @@ export default function ChatHubPage() {
         text: parsed.replyText,
         expenseId: exp.id,
       });
+      setTimeout(() => {
+        askNextMemoryQuestion();
+      }, 600);
     } else if (parsed.kind === "voice_helper") {
       addChatMessage({
         sender: "sangini",
@@ -1228,6 +1296,478 @@ export default function ChatHubPage() {
                           </form>
                         )}
                       </div>
+                    )}
+                  </div>
+                </div>
+              );
+            }
+
+            if (msg.kind === "meal_checkin" && msg.mealCheckIn) {
+              const ci = msg.mealCheckIn;
+              const isOtherOpen = otherDishOpenFor === msg.id;
+
+              const submitCheckInDish = (dishName: string) => {
+                const cleaned = dishName.trim();
+                if (!cleaned || ci.resolved) return;
+                const skippedDishes = ci.suggestedDishes.filter(
+                  (d) => d.toLowerCase() !== cleaned.toLowerCase()
+                );
+                resolveMealCheckIn(msg.id, cleaned);
+                recordMealHistory({
+                  mealTime: ci.mealTime,
+                  dishName: cleaned,
+                  skippedDishes,
+                });
+                setOtherDishOpenFor(null);
+                setOtherDishDraft("");
+
+                const lang = state.profile.language;
+                const reasonText =
+                  lang === "gu" || lang === "gujlish"
+                    ? "આ કારણ જણાવવાથી ભવિષ્યમાં હું તમારી પસંદ મુજબ વધુ સારી વાનગીઓ બતાવી શકીશ — +15 Smart Rasoi Coins મેળવો"
+                    : lang === "hi" || lang === "hinglish"
+                    ? "यह कारण बताने से भविष्य में मैं आपकी पसंद के अनुसार बेहतर डिश सुझा पाऊँगी — +15 Smart Rasoi Coins पाएँ"
+                    : "Sharing this reason helps me suggest better meals for your family next time — earn +15 Smart Rasoi Coins.";
+                addChatMessage({
+                  sender: "sangini",
+                  kind: "meal_reason",
+                  text: reasonText,
+                  mealReason: {
+                    mealTime: ci.mealTime,
+                    chosenDish: cleaned,
+                    skippedDishes,
+                  },
+                });
+              };
+
+              return (
+                <div key={msg.id} className="flex justify-start">
+                  <div className="w-full max-w-[95%] rounded-2xl rounded-tl-sm border border-primary/25 bg-bubble-incoming p-3.5 shadow-sm">
+                    <p className="text-[10px] font-bold uppercase tracking-wide text-primary">
+                      +30 Min Meal Check-In
+                    </p>
+                    <p className="mt-1 text-sm font-semibold leading-snug text-on-surface">
+                      {msg.text}
+                    </p>
+
+                    {!ci.resolved ? (
+                      <div className="mt-2.5 space-y-1.5">
+                        {ci.suggestedDishes.map((dish) => (
+                          <button
+                            key={dish}
+                            type="button"
+                            onClick={() => submitCheckInDish(dish)}
+                            className="flex min-h-[38px] w-full items-center justify-between rounded-xl border border-primary/20 bg-mint-soft/70 px-3 text-left text-xs font-semibold text-primary transition active:scale-[0.98]"
+                          >
+                            <span>{dish}</span>
+                            <span className="text-[10px] font-normal">Select</span>
+                          </button>
+                        ))}
+                        {!isOtherOpen ? (
+                          <button
+                            type="button"
+                            onClick={() => setOtherDishOpenFor(msg.id)}
+                            className="min-h-[38px] w-full rounded-xl border border-dashed border-secondary/50 bg-saffron-soft/60 px-3 text-xs font-semibold text-secondary"
+                          >
+                            બીજું કંઈક બનાવ્યું (Something Else)
+                          </button>
+                        ) : (
+                          <form
+                            onSubmit={(e) => {
+                              e.preventDefault();
+                              submitCheckInDish(otherDishDraft);
+                            }}
+                            className="flex gap-1.5"
+                          >
+                            <input
+                              type="text"
+                              autoFocus
+                              required
+                              value={otherDishDraft}
+                              onChange={(e) => setOtherDishDraft(e.target.value)}
+                              placeholder="Type dish name..."
+                              className="min-h-[38px] flex-1 rounded-xl border border-outline-variant bg-white px-3 text-xs outline-none focus:border-primary"
+                            />
+                            <button
+                              type="submit"
+                              className="min-h-[38px] rounded-xl bg-primary px-3 text-xs font-semibold text-white"
+                            >
+                              Save
+                            </button>
+                          </form>
+                        )}
+                      </div>
+                    ) : (
+                      <p className="mt-2 rounded-lg bg-mint-soft px-2.5 py-1.5 text-xs font-semibold text-primary">
+                        Cooked Today: {ci.chosenDish}
+                      </p>
+                    )}
+                  </div>
+                </div>
+              );
+            }
+
+            if (msg.kind === "meal_reason" && msg.mealReason) {
+              const mr = msg.mealReason;
+              const pickerOpen = dislikePickerMsgId === msg.id;
+              const skippedOptions =
+                mr.skippedDishes.length > 0
+                  ? mr.skippedDishes
+                  : ["Bhindi", "Karela", "Ringan", "Dudhi"];
+              const selectedSkip =
+                skippedVeggieChoice[msg.id] || skippedOptions[0];
+
+              const finishReason = (label: string) => {
+                resolveMealReason(msg.id);
+                addCoins(15);
+                addChatMessage({
+                  sender: "sangini",
+                  kind: "text",
+                  text: `Thank you for sharing (${label}). You earned 15 Smart Rasoi Coins.`,
+                });
+              };
+
+              return (
+                <div key={msg.id} className="flex justify-start">
+                  <div className="w-full max-w-[95%] rounded-2xl rounded-tl-sm border border-secondary/35 bg-saffron-soft p-3.5 shadow-sm">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[10px] font-bold uppercase tracking-wide text-secondary">
+                        Smart Rasoi Learning
+                      </span>
+                      <span className="rounded-full bg-secondary px-2 py-0.5 text-[10px] font-semibold text-white">
+                        +15 Smart Rasoi Coins
+                      </span>
+                    </div>
+
+                    <p className="mt-1.5 text-xs font-medium leading-snug text-on-surface">
+                      {msg.text}
+                    </p>
+
+                    {!mr.resolved ? (
+                      <div className="mt-2.5 space-y-1.5">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setDislikePickerMsgId((prev) =>
+                              prev === msg.id ? null : msg.id
+                            )
+                          }
+                          className="min-h-[38px] w-full rounded-xl border border-secondary/30 bg-white px-3 py-2 text-left text-xs font-semibold text-on-surface"
+                        >
+                          ઘરના સભ્યોને સૂચવેલ શાક નથી ભાવતું (Family member dislikes suggested veggie)
+                        </button>
+
+                        {pickerOpen && (
+                          <div className="space-y-2 rounded-xl border border-primary/25 bg-white p-2.5">
+                            <p className="text-[11px] font-semibold text-primary">
+                              1. Select skipped veggie / dish:
+                            </p>
+                            <div className="flex flex-wrap gap-1.5">
+                              {skippedOptions.map((veg) => (
+                                <button
+                                  key={veg}
+                                  type="button"
+                                  onClick={() =>
+                                    setSkippedVeggieChoice((prev) => ({
+                                      ...prev,
+                                      [msg.id]: veg,
+                                    }))
+                                  }
+                                  className={`rounded-full px-2.5 py-1 text-[11px] font-semibold ${
+                                    selectedSkip === veg
+                                      ? "bg-secondary text-white"
+                                      : "border border-outline-variant bg-background text-on-surface"
+                                  }`}
+                                >
+                                  {veg}
+                                </button>
+                              ))}
+                            </div>
+                            <p className="pt-1 text-[11px] font-semibold text-primary">
+                              2. Which family member dislikes {selectedSkip}?
+                            </p>
+                            <div className="flex flex-wrap gap-1.5">
+                              {state.familyMembers.map((m) => {
+                                const relLabel = formatRelationLabel(
+                                  m.relation,
+                                  m.gender
+                                );
+                                return (
+                                  <button
+                                    key={m.id}
+                                    type="button"
+                                    onClick={() => {
+                                      resolveMealReason(msg.id);
+                                      setDislikePickerMsgId(null);
+                                      addChatMessage({
+                                        sender: "sangini",
+                                        kind: "memory_confirm",
+                                        text: "કૃપા કરીને ખાતરી કરો — શું હું આ માહિતી નીચે મુજબ સેવ કરું?",
+                                        memoryConfirm: {
+                                          memberId: m.id,
+                                          memberName: m.name,
+                                          relationLabel: relLabel,
+                                          fieldKey: "dislikedVeggies",
+                                          fieldLabel: "Disliked Veggies",
+                                          value: selectedSkip,
+                                        },
+                                      });
+                                    }}
+                                    className="rounded-full border border-primary/30 bg-mint-soft px-2.5 py-1 text-[11px] font-semibold text-primary"
+                                  >
+                                    {m.name} ({relLabel})
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        )}
+
+                        <button
+                          type="button"
+                          onClick={() =>
+                            finishReason("Used available fridge veggies")
+                          }
+                          className="min-h-[38px] w-full rounded-xl border border-outline-variant bg-white px-3 py-2 text-left text-xs font-semibold text-on-surface"
+                        >
+                          ઘરમાં હાજર શાકભાજી વાપરી (Used available fridge veggies)
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            finishReason("Guests / Special occasion")
+                          }
+                          className="min-h-[38px] w-full rounded-xl border border-outline-variant bg-white px-3 py-2 text-left text-xs font-semibold text-on-surface"
+                        >
+                          મહેમાન આવ્યા હતા / ખાસ દિવસ (Guests / Special occasion)
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            finishReason("Wanted something quick & light")
+                          }
+                          className="min-h-[38px] w-full rounded-xl border border-outline-variant bg-white px-3 py-2 text-left text-xs font-semibold text-on-surface"
+                        >
+                          ઝડપી અને હળવું બનાવવું હતું (Wanted something quick &amp; light)
+                        </button>
+                      </div>
+                    ) : (
+                      <p className="mt-2 text-[11px] font-semibold text-primary">
+                        Noted in Smart Rasoi memory.
+                      </p>
+                    )}
+                  </div>
+                </div>
+              );
+            }
+
+            if (msg.kind === "memory_question" && msg.memoryQuestion) {
+              const mq = msg.memoryQuestion;
+              const isActive = activeMemoryQuestionId === msg.id;
+              return (
+                <div key={msg.id} className="flex justify-start">
+                  <div className="w-full max-w-[95%] rounded-2xl rounded-tl-sm border border-secondary/35 bg-saffron-soft p-3.5 shadow-sm">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[11px] font-bold uppercase tracking-wide text-secondary">
+                        Family Taste Vault
+                      </span>
+                      <span className="rounded-full bg-secondary px-2.5 py-0.5 text-[10px] font-semibold text-white">
+                        +15 Memory Coins
+                      </span>
+                    </div>
+
+                    <p className="mt-2 text-sm font-semibold leading-snug text-on-surface">
+                      {msg.text}
+                    </p>
+
+                    <div className="mt-2.5 space-y-1.5 rounded-xl bg-white/85 p-2.5 text-[11px] leading-snug text-on-surface-variant">
+                      <p>
+                        <strong className="text-primary">Privacy: </strong>
+                        {mq.privacyNote}
+                      </p>
+                      <p>
+                        <strong className="text-secondary">
+                          આનાથી તમને શું ફાયદો થશે?{" "}
+                        </strong>
+                        {mq.benefitNote}
+                      </p>
+                    </div>
+
+                    {!mq.dismissed && (
+                      <div className="mt-3 flex gap-2">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setActiveMemoryQuestionId(msg.id);
+                            setVoiceNotice(
+                              `Speak or type ${mq.memberName}'s ${mq.fieldLabel} below.`
+                            );
+                            setTimeout(() => setVoiceNotice(null), 3500);
+                          }}
+                          className={`min-h-[38px] flex-1 rounded-full px-3 text-xs font-semibold transition ${
+                            isActive
+                              ? "bg-primary text-white"
+                              : "bg-primary text-white active:scale-95"
+                          }`}
+                        >
+                          {isActive ? "Listening in Input Box..." : "Reply (+15 Coins)"}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            dismissMemoryQuestion(msg.id);
+                            if (activeMemoryQuestionId === msg.id) {
+                              setActiveMemoryQuestionId(null);
+                            }
+                          }}
+                          className="min-h-[38px] rounded-full border border-outline-variant bg-white px-3 text-xs font-semibold text-on-surface-variant"
+                        >
+                          પછી કહીશ (Ask Me Later)
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              );
+            }
+
+            if (msg.kind === "memory_confirm" && msg.memoryConfirm) {
+              const mc = msg.memoryConfirm;
+              const targetMemberId = selectedMemberOverride[msg.id] || mc.memberId;
+              const targetMember =
+                state.familyMembers.find((m) => m.id === targetMemberId) || null;
+              const displayMemberName = targetMember?.name || mc.memberName;
+              const displayRelation = targetMember
+                ? formatRelationLabel(targetMember.relation, targetMember.gender)
+                : mc.relationLabel;
+              const isEditingVal = editingConfirmMsgId === msg.id;
+              const finalValue = isEditingVal ? confirmValueDraft : mc.value;
+
+              return (
+                <div key={msg.id} className="flex justify-start">
+                  <div className="w-full max-w-[95%] rounded-2xl rounded-tl-sm border-2 border-primary bg-bubble-incoming p-3.5 shadow-md">
+                    <p className="text-xs font-bold leading-snug text-primary">
+                      કૃપા કરીને ખાતરી કરો — શું હું આ માહિતી નીચે મુજબ સેવ કરું? (Please confirm before saving)
+                    </p>
+
+                    <div className="mt-2.5 space-y-1.5 rounded-xl bg-mint-soft/60 p-3 text-xs text-on-surface">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-on-surface-variant">
+                          Member Name &amp; Relation:
+                        </span>
+                        <span className="font-bold text-on-surface">
+                          {displayMemberName} ({displayRelation})
+                        </span>
+                      </div>
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-on-surface-variant">
+                          Field Being Updated:
+                        </span>
+                        <span className="font-bold text-on-surface">
+                          {mc.fieldLabel}
+                        </span>
+                      </div>
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-on-surface-variant">
+                          Value to Save:
+                        </span>
+                        {!isEditingVal ? (
+                          <span className="font-bold text-primary">
+                            {finalValue}
+                          </span>
+                        ) : (
+                          <input
+                            type="text"
+                            value={confirmValueDraft}
+                            onChange={(e) => setConfirmValueDraft(e.target.value)}
+                            className="min-h-[32px] w-40 rounded-lg border border-primary bg-white px-2 text-xs font-semibold text-on-surface outline-none"
+                          />
+                        )}
+                      </div>
+                    </div>
+
+                    {changingMemberMsgId === msg.id && !mc.resolved && (
+                      <div className="mt-2.5 flex flex-wrap gap-1.5 rounded-xl border border-outline-variant bg-background p-2">
+                        {state.familyMembers.map((m) => (
+                          <button
+                            key={m.id}
+                            type="button"
+                            onClick={() => {
+                              setSelectedMemberOverride((prev) => ({
+                                ...prev,
+                                [msg.id]: m.id,
+                              }));
+                              setChangingMemberMsgId(null);
+                            }}
+                            className={`rounded-full px-2.5 py-1 text-[11px] font-semibold ${
+                              m.id === targetMemberId
+                                ? "bg-primary text-white"
+                                : "border border-outline-variant bg-white text-on-surface"
+                            }`}
+                          >
+                            {m.name} ({formatRelationLabel(m.relation, m.gender)})
+                          </button>
+                        ))}
+                      </div>
+                    )}
+
+                    {!mc.resolved ? (
+                      <div className="mt-3 space-y-2">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const trimmedVal = finalValue.trim();
+                            if (!trimmedVal) return;
+                            updateFamilyMember(targetMemberId, {
+                              [mc.fieldKey]: trimmedVal,
+                            } as Partial<FamilyMember>);
+                            addCoins(15);
+                            resolveMemoryConfirm(msg.id);
+                            setEditingConfirmMsgId(null);
+                            setChangingMemberMsgId(null);
+                            addChatMessage({
+                              sender: "sangini",
+                              kind: "text",
+                              text: `Saved ${mc.fieldLabel} (${trimmedVal}) for ${displayMemberName}. You earned 15 Memory Coins.`,
+                            });
+                          }}
+                          className="min-h-[40px] w-full rounded-full bg-primary px-4 text-xs font-semibold text-white transition active:scale-[0.98]"
+                        >
+                          Confirm &amp; Save (+15 Coins)
+                        </button>
+                        <div className="grid grid-cols-2 gap-2">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setChangingMemberMsgId((prev) =>
+                                prev === msg.id ? null : msg.id
+                              )
+                            }
+                            className="min-h-[36px] rounded-full border border-primary/30 bg-mint-soft px-2.5 text-[11px] font-semibold text-primary"
+                          >
+                            સભ્ય બદલો (Change)
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (!isEditingVal) {
+                                setConfirmValueDraft(mc.value);
+                                setEditingConfirmMsgId(msg.id);
+                              } else {
+                                resolveMemoryConfirm(msg.id);
+                                setEditingConfirmMsgId(null);
+                              }
+                            }}
+                            className="min-h-[36px] rounded-full border border-outline-variant bg-white px-2.5 text-[11px] font-semibold text-on-surface-variant"
+                          >
+                            {isEditingVal ? "Cancel" : "સુધારો / રદ કરો (Edit)"}
+                          </button>
+                        </div>
+                      </div>
+                    ) : (
+                      <p className="mt-2.5 text-[11px] font-semibold text-primary">
+                        Completed
+                      </p>
                     )}
                   </div>
                 </div>

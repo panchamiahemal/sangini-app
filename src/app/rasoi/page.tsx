@@ -16,7 +16,9 @@ import {
   UtensilsCrossed,
   Youtube,
 } from "lucide-react";
+import { useRouter } from "next/navigation";
 import { useSangini, incrementUserAction } from "@/lib/store";
+import { getTodayIsoDate } from "@/lib/memoryProfiler";
 import {
   ENGLISH_DAYS,
   GUJARATI_DAYS,
@@ -37,7 +39,16 @@ import { BottomNav } from "@/components/BottomNav";
 const FOOD_TYPES: FoodTypeFilter[] = ["Veg", "Jain", "Swaminarayan", "Non-Veg"];
 
 export default function SmartRasoiPage() {
-  const { state, updateProfile, lockApp } = useSangini();
+  const router = useRouter();
+  const { state, updateProfile, lockApp, postMealCheckInTest } = useSangini();
+  const todayIso = getTodayIsoDate();
+  const cookedTodayNames = useMemo(
+    () =>
+      (state.mealHistory || [])
+        .filter((entry) => entry.date === todayIso)
+        .map((entry) => entry.dishName),
+    [state.mealHistory, todayIso]
+  );
 
   const [dayOffset, setDayOffset] = useState<number>(0); // 0 = Today, 1..6 rotating week
   const [activeMealTime, setActiveMealTime] = useState<MealTimeKey>("lunch");
@@ -255,6 +266,28 @@ export default function SmartRasoiPage() {
                 </button>
               );
             })}
+          </div>
+
+          <div className="flex items-center justify-between gap-2 pt-1">
+            {cookedTodayNames.length > 0 ? (
+              <span className="inline-flex items-center rounded-full bg-mint-soft px-2.5 py-1 text-[10px] font-semibold text-primary">
+                Cooked Today: {cookedTodayNames[0]}
+              </span>
+            ) : (
+              <span className="text-[10px] text-on-surface-variant">
+                Not logged today yet
+              </span>
+            )}
+            <button
+              type="button"
+              onClick={() => {
+                postMealCheckInTest(activeMealTime);
+                router.push("/chat");
+              }}
+              className="shrink-0 rounded-full border border-secondary/40 bg-saffron-soft px-2.5 py-1 text-[10px] font-semibold text-secondary"
+            >
+              Test +30 Min Meal Check-In
+            </button>
           </div>
         </section>
 

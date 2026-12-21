@@ -11,8 +11,10 @@ import type {
   HunarOrder,
   HunarPost,
   LanguageCode,
+  MealHistoryEntry,
   MealReminderSetting,
   MealSlotKey,
+  PendingMealCheckIn,
   SanginiStoreState,
   ToneMode,
   UserProfile,
@@ -27,6 +29,10 @@ import {
   getRasoiPicks,
   resolvePrimaryFoodType,
 } from "@/lib/rasoiData";
+import {
+  buildNextMemoryPrompt,
+  getTodayIsoDate,
+} from "@/lib/memoryProfiler";
 
 const STORAGE_KEY = "sangini_pwa_state_v1";
 const FIRST_VISIT_KEY = "sangini_first_visit_ts";
@@ -71,7 +77,16 @@ interface SanginiContextValue {
   toggleWellnessMode: (enabled: boolean) => boolean; // returns true if +20 rest coins awarded
   updateWellnessCycle: (patch: Partial<WellnessCycle>) => void;
   addFamilyMember: (member: Omit<FamilyMember, "id">) => void;
+  updateFamilyMember: (id: string, patch: Partial<FamilyMember>) => void;
   deleteFamilyMember: (id: string) => void;
+  askNextMemoryQuestion: (options?: { force?: boolean }) => boolean;
+  dismissMemoryQuestion: (msgId: string) => void;
+  resolveMemoryConfirm: (msgId: string) => void;
+  postMealCheckInTest: (slot?: MealSlotKey) => void;
+  checkDueMealCheckIns: () => void;
+  recordMealHistory: (entry: Omit<MealHistoryEntry, "id" | "date">) => void;
+  resolveMealCheckIn: (msgId: string, chosenDish: string) => void;
+  resolveMealReason: (msgId: string) => void;
   setMaidAttendance: (maidName: string, date: string, status: AttendanceStatus) => void;
   addVendorGroup: (name: string, icon: VendorGroupIcon) => VendorGroup;
   updateVendorGroup: (id: string, patch: { name?: string; icon?: VendorGroupIcon }) => void;
@@ -271,10 +286,225 @@ export function SanginiProvider({ children }: { children: React.ReactNode }) {
     }));
   }, []);
 
+  const updateFamilyMember = useCallback(
+    (id: string, patch: Partial<FamilyMember>) => {
+      setState((prev) => ({
+        ...prev,
+        familyMembers: prev.familyMembers.map((m) =>
+          m.id === id ? { ...m, ...patch } : m
+        ),
+        lastUpdated: new Date().toISOString(),
+      }));
+    },
+    []
+  );
+
   const deleteFamilyMember = useCallback((id: string) => {
     setState((prev) => ({
       ...prev,
       familyMembers: prev.familyMembers.filter((m) => m.id !== id),
+      lastUpdated: new Date().toISOString(),
+    }));
+  }, []);
+
+  const askNextMemoryQuestion = useCallback(
+    (options?: { force?: boolean }): boolean => {
+      const today = getTodayIsoDate();
+      let posted = false;
+      setState((prev) => {
+        if (!options?.force && prev.lastProfileQuestionDate === today) {
+          return prev;
+        }
+        const nextPrompt = buildNextMemoryPrompt(
+          prev.familyMembers,
+          prev.profile.language
+        );
+        if (!nextPrompt) return prev;
+        posted = true;
+        const msg: ChatMessage = {
+          id: `msg-memq-${Date.now()}`,
+          sender: "sangini",
+          kind: "memory_question",
+          text: nextPrompt.promptText,
+          timestamp: new Date().toISOString(),
+          memoryQuestion: {
+            memberId: nextPrompt.memberId,
+            memberName: nextPrompt.memberName,
+            relationLabel: nextPrompt.relationLabel,
+            fieldKey: nextPrompt.fieldKey,
+            fieldLabel: nextPrompt.fieldLabel,
+            privacyNote: nextPrompt.privacyNote,
+            benefitNote: nextPrompt.benefitNote,
+          },
+        };
+        if (prev.profile.autoSpeak) {
+          speakText(nextPrompt.promptText, prev.profile.language, {
+            rate: prev.profile.voiceRate,
+            voiceName: prev.profile.preferredVoiceName,
+          });
+        }
+        return {
+          ...prev,
+          chat: [...prev.chat, msg],
+          lastProfileQuestionDate: today,
+          lastUpdated: new Date().toISOString(),
+        };
+      });
+      return posted;
+    },
+    []
+  );
+
+  const dismissMemoryQuestion = useCallback((msgId: string) => {
+    setState((prev) => ({
+      ...prev,
+      chat: prev.chat.map((m) =>
+        m.id === msgId && m.memoryQuestion
+          ? { ...m, memoryQuestion: { ...m.memoryQuestion, dismissed: true } }
+          : m
+      ),
+      lastUpdated: new Date().toISOString(),
+    }));
+  }, []);
+
+  const resolveMemoryConfirm = useCallback((msgId: string) => {
+    setState((prev) => ({
+      ...prev,
+      chat: prev.chat.map((m) =>
+        m.id === msgId && m.memoryConfirm
+          ? { ...m, memoryConfirm: { ...m.memoryConfirm, resolved: true } }
+          : m
+      ),
+      lastUpdated: new Date().toISOString(),
+    }));
+  }, []);
+
+  const postMealCheckInTest = useCallback((slot: MealSlotKey = "lunch") => {
+    setState((prev) => {
+      const foodType = resolvePrimaryFoodType(prev.profile.dietary);
+      const picks = getRasoiPicks({
+        mealTime: slot,
+        dayIndex: 0,
+        foodType,
+        dietaryMode: "regular",
+      });
+      const suggestedDishes = picks.map((p) => p.name);
+      const firstName = prev.profile.name.split(" ")[0] || "Friend";
+      const lang = prev.profile.language;
+      const questionLine =
+        lang === "gu" || lang === "gujlish"
+          ? `${firstName}, આજની રસોઈમાં આખરે કઈ મુખ્ય શાકભાજી કે વાનગી બનાવી?`
+          : lang === "hi" || lang === "hinglish"
+          ? `${firstName}, आज के खाने में आख़िर कौन सी मुख्य सब्ज़ी या डिश बनाई?`
+          : `${firstName}, which main dish did you finally prepare for this meal?`;
+      const msg: ChatMessage = {
+        id: `msg-checkin-${Date.now()}`,
+        sender: "sangini",
+        kind: "meal_checkin",
+        text: questionLine,
+        timestamp: new Date().toISOString(),
+        mealCheckIn: {
+          mealTime: slot,
+          suggestedDishes,
+        },
+      };
+      if (prev.profile.autoSpeak) {
+        speakText(questionLine, prev.profile.language, {
+          rate: prev.profile.voiceRate,
+          voiceName: prev.profile.preferredVoiceName,
+        });
+      }
+      return {
+        ...prev,
+        chat: [...prev.chat, msg],
+        lastUpdated: new Date().toISOString(),
+      };
+    });
+  }, []);
+
+  const checkDueMealCheckIns = useCallback(() => {
+    const nowMs = Date.now();
+    setState((prev) => {
+      const pending = prev.pendingMealCheckIns || [];
+      const due = pending.filter((p) => p.dueAt <= nowMs);
+      if (due.length === 0) return prev;
+      const remaining = pending.filter((p) => p.dueAt > nowMs);
+      const firstName = prev.profile.name.split(" ")[0] || "Friend";
+      const lang = prev.profile.language;
+      const questionLine =
+        lang === "gu" || lang === "gujlish"
+          ? `${firstName}, આજની રસોઈમાં આખરે કઈ મુખ્ય શાકભાજી કે વાનગી બનાવી?`
+          : lang === "hi" || lang === "hinglish"
+          ? `${firstName}, आज के खाने में आख़िर कौन सी मुख्य सब्ज़ी या डिश बनाई?`
+          : `${firstName}, which main dish did you finally prepare for this meal?`;
+      const newMsgs: ChatMessage[] = due.map((item, idx) => ({
+        id: `msg-checkin-${Date.now()}-${idx}`,
+        sender: "sangini",
+        kind: "meal_checkin",
+        text: questionLine,
+        timestamp: new Date().toISOString(),
+        mealCheckIn: {
+          mealTime: item.mealTime,
+          suggestedDishes: item.suggestedDishes,
+        },
+      }));
+      return {
+        ...prev,
+        chat: [...prev.chat, ...newMsgs],
+        pendingMealCheckIns: remaining,
+        lastUpdated: new Date().toISOString(),
+      };
+    });
+  }, []);
+
+  const recordMealHistory = useCallback(
+    (entry: Omit<MealHistoryEntry, "id" | "date">) => {
+      setState((prev) => {
+        const created: MealHistoryEntry = {
+          ...entry,
+          id: `mh-${Date.now()}`,
+          date: getTodayIsoDate(),
+        };
+        return {
+          ...prev,
+          mealHistory: [created, ...(prev.mealHistory || [])].slice(0, 60),
+          lastUpdated: new Date().toISOString(),
+        };
+      });
+    },
+    []
+  );
+
+  const resolveMealCheckIn = useCallback(
+    (msgId: string, chosenDish: string) => {
+      setState((prev) => ({
+        ...prev,
+        chat: prev.chat.map((m) =>
+          m.id === msgId && m.mealCheckIn
+            ? {
+                ...m,
+                mealCheckIn: {
+                  ...m.mealCheckIn,
+                  resolved: true,
+                  chosenDish,
+                },
+              }
+            : m
+        ),
+        lastUpdated: new Date().toISOString(),
+      }));
+    },
+    []
+  );
+
+  const resolveMealReason = useCallback((msgId: string) => {
+    setState((prev) => ({
+      ...prev,
+      chat: prev.chat.map((m) =>
+        m.id === msgId && m.mealReason
+          ? { ...m, mealReason: { ...m.mealReason, resolved: true } }
+          : m
+      ),
       lastUpdated: new Date().toISOString(),
     }));
   }, []);
@@ -555,9 +785,20 @@ export function SanginiProvider({ children }: { children: React.ReactNode }) {
         },
       };
 
+      const scheduledCheckIn: PendingMealCheckIn = {
+        id: `chk-${slot}-${Date.now()}`,
+        mealTime: slot,
+        dueAt: Date.now() + 30 * 60 * 1000, // +30 minutes later
+        suggestedDishes: picks.map((p) => p.name),
+      };
+
       return {
         ...prev,
         chat: [...prev.chat, cardMsg],
+        pendingMealCheckIns: [
+          ...(prev.pendingMealCheckIns || []),
+          scheduledCheckIn,
+        ],
         lastPostedReminderKeys: dedupeKey
           ? { ...prev.lastPostedReminderKeys, [dedupeKey]: "1" }
           : prev.lastPostedReminderKeys,
@@ -869,7 +1110,16 @@ export function SanginiProvider({ children }: { children: React.ReactNode }) {
         toggleWellnessMode,
         updateWellnessCycle,
         addFamilyMember,
+        updateFamilyMember,
         deleteFamilyMember,
+        askNextMemoryQuestion,
+        dismissMemoryQuestion,
+        resolveMemoryConfirm,
+        postMealCheckInTest,
+        checkDueMealCheckIns,
+        recordMealHistory,
+        resolveMealCheckIn,
+        resolveMealReason,
         setMaidAttendance,
         addVendorGroup,
         updateVendorGroup,

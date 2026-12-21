@@ -10,17 +10,28 @@ export type HunarTab = "kala" | "gyan" | "kamai";
 
 export type FamilyRelation = "self" | "spouse" | "child" | "elder";
 
+export type FamilyGender = "Female" | "Male" | "Other";
+
 export type AttendanceStatus = "present" | "half_day" | "absent";
 
 export interface FamilyMember {
   id: string;
   name: string;
   relation: FamilyRelation;
+  gender?: FamilyGender;
   birthDate?: string;
+  contactNumber?: string;
   favoriteDishes: string;
   dislikedVeggies: string;
   favoriteSweet?: string;
   favoriteColor?: string;
+  favoriteGame?: string;
+  favoriteBooks?: string;
+  favoriteSong?: string;
+  favoriteMovie?: string;
+  favoritePlace?: string;
+  favoriteActivity?: string;
+  specialTalent?: string;
   favoriteBrandOrRest?: string;
 }
 
@@ -180,7 +191,11 @@ export interface ChatMessage {
     | "voice_helper"
     | "vendor_pick"
     | "meal_reminder_card"
-    | "organizer_result";
+    | "organizer_result"
+    | "memory_question"
+    | "memory_confirm"
+    | "meal_checkin"
+    | "meal_reason";
   text: string;
   timestamp: string;
   expenseId?: string;
@@ -203,6 +218,53 @@ export interface ChatMessage {
     coinsEarned: number;
     isRealAi: boolean;
   };
+  memoryQuestion?: {
+    memberId: string;
+    memberName: string;
+    relationLabel: string;
+    fieldKey: keyof FamilyMember;
+    fieldLabel: string;
+    privacyNote: string;
+    benefitNote: string;
+    dismissed?: boolean;
+  };
+  memoryConfirm?: {
+    memberId: string;
+    memberName: string;
+    relationLabel: string;
+    fieldKey: keyof FamilyMember;
+    fieldLabel: string;
+    value: string;
+    resolved?: boolean;
+  };
+  mealCheckIn?: {
+    mealTime: MealSlotKey;
+    suggestedDishes: string[];
+    resolved?: boolean;
+    chosenDish?: string;
+  };
+  mealReason?: {
+    mealTime: MealSlotKey;
+    chosenDish: string;
+    skippedDishes: string[];
+    resolved?: boolean;
+  };
+}
+
+export interface MealHistoryEntry {
+  id: string;
+  date: string; // YYYY-MM-DD
+  mealTime: MealSlotKey;
+  dishName: string;
+  skippedDishes?: string[];
+  reason?: string;
+}
+
+export interface PendingMealCheckIn {
+  id: string;
+  mealTime: MealSlotKey;
+  dueAt: number; // epoch ms
+  suggestedDishes: string[];
 }
 
 export interface RewardState {
@@ -229,5 +291,8 @@ export interface SanginiStoreState {
   chat: ChatMessage[];
   rewards: RewardState;
   savedFromHomeCooking: number;
+  lastProfileQuestionDate?: string;
+  mealHistory?: MealHistoryEntry[];
+  pendingMealCheckIns?: PendingMealCheckIn[];
   lastUpdated: string;
 }
