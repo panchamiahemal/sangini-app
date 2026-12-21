@@ -316,6 +316,61 @@ Rules:
       return NextResponse.json({ fallback: true, reason: "incomplete_json", vip });
     }
 
+    // Step B: Image-to-Image Makeover using gemini-2.5-flash-image (graceful fallback if unavailable)
+    let organizedImageBase64: string | null = null;
+    let organizedImageMimeType: string = "image/jpeg";
+    try {
+      const imageEndpoint = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-image:generateContent?key=${encodeURIComponent(
+        apiKey
+      )}`;
+      const editPrompt =
+        "Edit this exact photo of an Indian home space to show a neatly organized, decluttered 'After' version. Keep the exact same room walls, tiles, lighting, shelves, and the user's existing containers/dabbas/items, but arrange everything cleanly in straight rows, fold loose items neatly, group spices/jars into tidy trays, and clear all clutter. Realistic mobile phone photography, natural indoor lighting.";
+
+      const imgRes = await fetch(imageEndpoint, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          contents: [
+            {
+              parts: [
+                { text: editPrompt },
+                {
+                  inline_data: {
+                    mime_type: mimeType,
+                    data: imageBase64,
+                  },
+                },
+              ],
+            },
+          ],
+          generationConfig: {
+            responseModalities: ["IMAGE"],
+          },
+        }),
+      });
+
+      if (imgRes.ok) {
+        const imgPayload = await imgRes.json();
+        const parts: Array<{
+          inlineData?: { mimeType?: string; data?: string };
+          inline_data?: { mime_type?: string; data?: string };
+        }> = imgPayload?.candidates?.[0]?.content?.parts || [];
+
+        const imagePart = parts.find(
+          (p) => (p.inlineData && p.inlineData.data) || (p.inline_data && p.inline_data.data)
+        );
+        if (imagePart?.inlineData?.data) {
+          organizedImageBase64 = imagePart.inlineData.data;
+          organizedImageMimeType = imagePart.inlineData.mimeType || "image/jpeg";
+        } else if (imagePart?.inline_data?.data) {
+          organizedImageBase64 = imagePart.inline_data.data;
+          organizedImageMimeType = imagePart.inline_data.mime_type || "image/jpeg";
+        }
+      }
+    } catch {
+      organizedImageBase64 = null;
+    }
+
     let remaining = MAX_DEVICE_SCANS_PER_DAY;
     if (!vip) {
       const [newDeviceCount] = await Promise.all([
@@ -333,6 +388,8 @@ Rules:
       detectedItems,
       steps,
       suggestedProducts,
+      organizedImageBase64,
+      organizedImageMimeType,
     });
   } catch {
     return NextResponse.json({ fallback: true, reason: "network_or_parse_error", vip });

@@ -7,6 +7,7 @@ import {
   Camera,
   CheckCircle2,
   Clock,
+  Download,
   Eye,
   Play,
   ShoppingBag,
@@ -31,6 +32,20 @@ import {
   type SavedOrganizerScan,
 } from "@/lib/organizerLimit";
 import { BottomNav } from "@/components/BottomNav";
+
+import type { LanguageCode } from "@/types/sangini";
+
+const LIMIT_MESSAGES: Record<LanguageCode, string> = {
+  gu: "તમે આજના તમારા ૨ ફ્રી ઓર્ગેનાઈઝર ક્રેડિટ્સ વાપરી લીધા છે. આજનું કામ હવે પૂરું થયું, થોડો આરામ કરો. આવતીકાલે સવારે તમને ફરીથી ૨ નવા ફ્રી ક્રેડિટ્સ મળી જશે, ત્યાં સુધી રાહ જોવા બદલ ખૂબ ખૂબ આભાર.",
+  gujlish:
+    "Tame aajna tamara 2 free organizer credits vapri lidha che. Aavtikale savare tamne farithi 2 nava free credits mali jashe. Tya sudhi rah jova badal khub khub aabhar.",
+  hi: "आपने आज के अपने 2 फ़्री ऑर्गनाइज़र क्रेडिट्स इस्तेमाल कर लिए हैं। आज के लिए इतना काफ़ी है, अब थोड़ा आराम कीजिए। कल सुबह आपको फिर से 2 नए फ़्री क्रेडिट्स मिल जाएंगे, तब तक इंतज़ार करने के लिए बहुत-बहुत धन्यवाद।",
+  hinglish:
+    "Aapne aaj ke apne 2 free organizer credits use kar liye hain. Kal subah aapko phir se 2 naye free credits mil jayenge. Tab tak wait karne ke liye bahut bahut thank you.",
+  mr: "आपने आज के अपने 2 फ़्री ऑर्गनाइज़र क्रेडिट्स इस्तेमाल कर लिए हैं। आज के लिए इतना काफ़ी है, अब थोड़ा आराम कीजिए। कल सुबह आपको फिर से 2 नए फ़्री क्रेडिट्स मिल जाएंगे, तब तक इंतज़ार करने के लिए बहुत-बहुत धन्यवाद।",
+  ta: "You have used both of your free organizer credits for today. You have done wonderful work today, please take some rest. Two fresh free credits will be waiting for you tomorrow morning—thank you so much for your patience.",
+  en: "You have used both of your free organizer credits for today. You have done wonderful work today, please take some rest. Two fresh free credits will be waiting for you tomorrow morning—thank you so much for your patience.",
+};
 
 function cancelSpeech() {
   if (typeof window !== "undefined" && "speechSynthesis" in window) {
@@ -65,6 +80,7 @@ interface OrganizeResult {
   detectedItems: string[];
   steps: string[];
   suggestedProducts: SuggestedProduct[];
+  afterImageUrl?: string | null;
 }
 
 const PRESETS: ShelfPreset[] = [
@@ -208,8 +224,12 @@ export default function OrganizerPage() {
   const [scansUsedToday, setScansUsedToday] = useState(0);
   const [todayScans, setTodayScans] = useState<SavedOrganizerScan[]>([]);
   const [isVip, setIsVip] = useState(false);
-  const [serverLimitMessage, setServerLimitMessage] = useState<string | null>(null);
+  const [showWarmLimitCard, setShowWarmLimitCard] = useState(false);
+  const [isSpeakingLimit, setIsSpeakingLimit] = useState(false);
   const [isSpeaking, setIsSpeaking] = useState(false);
+
+  const warmLimitMessage =
+    LIMIT_MESSAGES[state.profile.language] || LIMIT_MESSAGES.en;
 
   const remainingScans = Math.max(0, MAX_DAILY_REAL_SCANS - scansUsedToday);
   const limitReached = !isVip && remainingScans <= 0;
@@ -253,6 +273,27 @@ export default function OrganizerPage() {
     }, 1800);
   };
 
+  const speakWarmLimitMessage = () => {
+    setIsSpeakingLimit(true);
+    speakText(warmLimitMessage, state.profile.language, {
+      rate:
+        state.profile.voiceRate ??
+        getDefaultRateForLang(state.profile.language),
+      voiceName: state.profile.preferredVoiceName,
+    });
+    setTimeout(
+      () => setIsSpeakingLimit(false),
+      Math.min(18000, Math.max(4000, warmLimitMessage.length * 80))
+    );
+  };
+
+  const triggerWarmLimitNotice = () => {
+    setShowWarmLimitCard(true);
+    if (state.profile.autoSpeak) {
+      speakWarmLimitMessage();
+    }
+  };
+
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = "";
@@ -264,6 +305,7 @@ export default function OrganizerPage() {
     const latestUsage = getDailyOrganizerUsage();
     setScansUsedToday(latestUsage.count);
     if (!vipActive && latestUsage.count >= MAX_DAILY_REAL_SCANS) {
+      triggerWarmLimitNotice();
       return;
     }
 
@@ -275,7 +317,7 @@ export default function OrganizerPage() {
       return;
     }
 
-    setServerLimitMessage(null);
+    setShowWarmLimitCard(false);
     setUploadedBefore(compressed.dataUrl);
     setIsRealAiScanning(true);
     setStage("scanning");
@@ -300,17 +342,13 @@ export default function OrganizerPage() {
       });
 
       if (response.status === 429) {
-        const limitData = await response.json().catch(() => null);
         if (!vipActive) {
           const synced = markDailyLimitReached();
           setScansUsedToday(synced.count);
         }
-        setServerLimitMessage(
-          limitData?.message ||
-            "Daily 2-scan limit reached for this device. Resets tomorrow."
-        );
         setIsRealAiScanning(false);
         setStage("pick");
+        triggerWarmLimitNotice();
         return;
       }
 
@@ -350,12 +388,24 @@ export default function OrganizerPage() {
         };
         setTodayScans(saveTodayOrganizerScan(savedScan));
 
+        const afterImageUrl =
+          typeof data.organizedImageBase64 === "string" &&
+          data.organizedImageBase64.trim().length > 0
+            ? `data:${
+                typeof data.organizedImageMimeType === "string" &&
+                data.organizedImageMimeType.startsWith("image/")
+                  ? data.organizedImageMimeType
+                  : "image/jpeg"
+              };base64,${data.organizedImageBase64}`
+            : null;
+
         setResult({
           isRealAi: true,
           detectedSpace: savedScan.detectedSpace,
           detectedItems: savedScan.detectedItems,
           steps: savedScan.steps,
           suggestedProducts: savedScan.suggestedProducts,
+          afterImageUrl,
         });
         setStage("result");
         setSliderPos(50);
@@ -442,6 +492,18 @@ export default function OrganizerPage() {
   };
 
   const beforeImage = uploadedBefore || selectedPreset.beforeSvg;
+  const afterImage = result?.afterImageUrl || selectedPreset.afterSvg;
+  const hasRealAfterImage = Boolean(result?.afterImageUrl);
+
+  const handleSaveAfterPhoto = () => {
+    if (!result?.afterImageUrl) return;
+    const link = document.createElement("a");
+    link.href = result.afterImageUrl;
+    link.download = `sangini-organized-${Date.now()}.jpg`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+  };
 
   return (
     <div className="flex min-h-screen flex-col bg-background">
@@ -489,10 +551,50 @@ export default function OrganizerPage() {
           </span>
         </div>
 
-        {serverLimitMessage && !isVip && (
-          <div className="rounded-xl border border-secondary/30 bg-saffron-soft px-3.5 py-2 text-xs font-medium text-secondary">
-            {serverLimitMessage}
-          </div>
+        {showWarmLimitCard && !isVip && (
+          <section className="rounded-2xl border border-outline-variant bg-saffron-soft p-4 shadow-card">
+            <div className="flex items-start gap-3">
+              <img
+                src={STITCH_MEDIA.sanginiAvatar}
+                alt="Sangini"
+                className="h-11 w-11 shrink-0 rounded-full border-2 border-white object-cover shadow-sm"
+              />
+              <div className="min-w-0 flex-1">
+                <p className="text-xs font-semibold text-secondary">
+                  Sangini
+                </p>
+                <p className="mt-1 text-sm leading-relaxed text-on-surface">
+                  {warmLimitMessage}
+                </p>
+                <div className="mt-3 flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (isSpeakingLimit) {
+                        cancelSpeech();
+                        setIsSpeakingLimit(false);
+                      } else {
+                        speakWarmLimitMessage();
+                      }
+                    }}
+                    className="inline-flex min-h-[36px] items-center gap-1.5 rounded-full bg-white px-3.5 text-xs font-semibold text-secondary shadow-sm transition active:scale-95"
+                  >
+                    {isSpeakingLimit ? (
+                      <>
+                        <Square className="h-3.5 w-3.5 fill-current" />
+                        Stop
+                      </>
+                    ) : (
+                      <>
+                        <Volume2 className="h-3.5 w-3.5" />
+                        Listen
+                      </>
+                    )}
+                  </button>
+                </div>
+              </div>
+            </div>
+          </section>
         )}
 
         {stage === "pick" && (
@@ -509,19 +611,23 @@ export default function OrganizerPage() {
               </p>
             </section>
 
-            {/* Camera / Upload Control (strictly disabled when 2/2 used) */}
+            {/* Camera / Upload Control (tapping at 2/2 shows warm Sangini message) */}
             {limitReached ? (
-              <div className="flex flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-secondary/40 bg-saffron-soft/60 p-6 text-center">
+              <button
+                type="button"
+                onClick={triggerWarmLimitNotice}
+                className="flex w-full flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-secondary/40 bg-saffron-soft/60 p-6 text-center transition active:scale-[0.99]"
+              >
                 <div className="flex h-12 w-12 items-center justify-center rounded-full bg-white text-secondary shadow-sm">
                   <Clock className="h-6 w-6" />
                 </div>
                 <span className="text-sm font-semibold text-secondary">
-                  Daily Real AI Photo Limit Reached
+                  Snap or Upload Shelf Photo (0 of 2 left)
                 </span>
                 <span className="text-xs text-on-surface-variant">
-                  You have used both free AI scans for today. View your saved scan results below, or test a sample shelf demo.
+                  Tap to hear a note from Sangini, view today&apos;s saved scans below, or try a sample shelf demo.
                 </span>
-              </div>
+              </button>
             ) : (
               <label className="touch-target flex cursor-pointer flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-primary/40 bg-surface-container-lowest p-6 text-center shadow-card transition active:scale-[0.99]">
                 <div className="flex h-12 w-12 items-center justify-center rounded-full bg-mint-soft text-primary">
@@ -632,12 +738,12 @@ export default function OrganizerPage() {
             <span className="mt-4 inline-flex items-center gap-1.5 rounded-full bg-primary/10 px-3 py-1 text-xs font-semibold text-primary">
               <Sparkles className="h-3.5 w-3.5" />
               {isRealAiScanning
-                ? "Real AI Analyzing Your Photo..."
+                ? "Sangini is organizing your space & creating your After photo..."
                 : "Sangini AI Organizing..."}
             </span>
             <p className="mt-2 text-xs text-on-surface-variant">
               {isRealAiScanning
-                ? "Spotting your actual items and preparing 3 custom budget-friendly steps..."
+                ? "This usually takes 6 to 10 seconds while we analyze your items and generate your neat After layout..."
                 : "Preparing a practical layout and affordable storage tips..."}
             </p>
           </div>
@@ -667,9 +773,9 @@ export default function OrganizerPage() {
 
             {/* Interactive Before/After Slider */}
             <section className="overflow-hidden rounded-2xl bg-surface-container-lowest shadow-card">
-              <div className="relative h-56 w-full select-none overflow-hidden">
+              <div className="relative h-60 w-full select-none overflow-hidden">
                 <img
-                  src={selectedPreset.afterSvg}
+                  src={afterImage}
                   alt="After organized"
                   className="absolute inset-0 h-full w-full object-cover"
                 />
@@ -680,7 +786,7 @@ export default function OrganizerPage() {
                   <img
                     src={beforeImage}
                     alt="Before cluttered"
-                    className="h-56 w-[388px] max-w-none object-cover"
+                    className="h-60 w-[388px] max-w-none object-cover"
                   />
                 </div>
                 <div
@@ -688,29 +794,45 @@ export default function OrganizerPage() {
                   style={{ left: `${sliderPos}%` }}
                 >
                   <span className="absolute left-1/2 top-1/2 flex h-8 w-8 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full bg-primary text-xs font-bold text-white shadow-md">
-                    ↔
+                    ⇄
                   </span>
                 </div>
                 <span className="absolute left-2.5 top-2.5 rounded-full bg-black/55 px-2.5 py-0.5 text-[10px] font-semibold text-white">
                   BEFORE
                 </span>
                 <span className="absolute right-2.5 top-2.5 rounded-full bg-primary/90 px-2.5 py-0.5 text-[10px] font-semibold text-white">
-                  AFTER
+                  {hasRealAfterImage
+                    ? "AFTER (AI)"
+                    : result.isRealAi
+                    ? "Organized Layout Preview"
+                    : "AFTER"}
                 </span>
               </div>
 
-              <div className="px-4 py-3">
-                <label className="mb-1 block text-xs font-semibold text-on-surface-variant">
-                  Drag slider to compare Before vs After
-                </label>
-                <input
-                  type="range"
-                  min={5}
-                  max={95}
-                  value={sliderPos}
-                  onChange={(e) => setSliderPos(Number(e.target.value))}
-                  className="w-full accent-primary"
-                />
+              <div className="space-y-2.5 px-4 py-3">
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-on-surface-variant">
+                    Drag slider to compare Before vs After
+                  </label>
+                  <input
+                    type="range"
+                    min={5}
+                    max={95}
+                    value={sliderPos}
+                    onChange={(e) => setSliderPos(Number(e.target.value))}
+                    className="w-full accent-primary"
+                  />
+                </div>
+                {hasRealAfterImage && (
+                  <button
+                    type="button"
+                    onClick={handleSaveAfterPhoto}
+                    className="inline-flex min-h-[40px] w-full items-center justify-center gap-1.5 rounded-full border border-primary/25 bg-mint-soft px-4 text-xs font-semibold text-primary transition active:scale-[0.98]"
+                  >
+                    <Download className="h-4 w-4" />
+                    Save After Photo
+                  </button>
+                )}
               </div>
             </section>
 
