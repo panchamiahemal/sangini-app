@@ -116,6 +116,171 @@ function isVipAuthorized(req: NextRequest): boolean {
   return false;
 }
 
+function getLocalizedDefaults(lang: string): {
+  detectedSpace: string;
+  detectedItems: string[];
+  steps: string[];
+  suggestedProducts: SuggestedProduct[];
+} {
+  switch (lang) {
+    case "gu":
+      return {
+        detectedSpace: "રસોડાની શેલ્ફ",
+        detectedItems: ["સ્ટીલના ડબ્બા", "મસાલાની બરણી", "પ્લાસ્ટિકના ડબ્બા", "બોટલો"],
+        steps: [
+          "રોજ વપરાતા સ્ટીલના ડબ્બા રસોઈની નજીક એક બાજુ સીધી લાઈનમાં ગોઠવો.",
+          "મસાલાની બરણી અને બોટલોને ઊંચાઈ મુજબ ગોઠવો જેથી શેલ્ફમાં વધુ જગ્યા ખુલે.",
+          "નાના પેકેટ, ઢાંકણ અને છૂટી વસ્તુઓ એક ધોઈ શકાય તેવી બાસ્કેટમાં રાખો.",
+        ],
+        suggestedProducts: [
+          {
+            title: "2-Tier Steel Spice Rack",
+            price: 349,
+            reason: "મસાલાની બરણી અને ડબ્બા બે માળ પર સાફ અને દેખાય તેમ ગોઠવવા માટે.",
+          },
+          {
+            title: "Transparent Storage Boxes",
+            price: 249,
+            reason: "નાના પેકેટ અને સૂકો સામાન એકસાથે અલગ રાખવા માટે.",
+          },
+        ],
+      };
+    case "gujlish":
+      return {
+        detectedSpace: "Rasoda ni shelf",
+        detectedItems: ["Steel dabbas", "Masala jaro", "Plastic dabbas", "Bottles"],
+        steps: [
+          "Roz vaprata steel dabbas gas ni najik ek baju seedhi line ma gothvo.",
+          "Masala jars ane bottles ne unchai mujab gothvo jethi shelf ma vadhu jagya khule.",
+          "Nana packets, dhakan ane chhuti vastu ek basket ke tray ma rakho.",
+        ],
+        suggestedProducts: [
+          {
+            title: "2-Tier Steel Spice Rack",
+            price: 349,
+            reason: "Masala jars ane dabbas vertical jagya ma saaf rakhva mate.",
+          },
+          {
+            title: "Transparent Storage Boxes",
+            price: 249,
+            reason: "Packets ane dry saman aasani thi shodhi shakay te mate.",
+          },
+        ],
+      };
+    case "hi":
+      return {
+        detectedSpace: "रसोई की शेल्फ",
+        detectedItems: ["स्टील के डिब्बे", "मसाले के जार", "प्लास्टिक डिब्बे", "बोतलें"],
+        steps: [
+          "रोज़ इस्तेमाल होने वाले स्टील के डिब्बे चूल्हे के पास एक तरफ सीधी लाइन में रखें।",
+          "मसाले के जार और बोतलों को ऊंचाई के हिसाब से सजाएं ताकि ज़्यादा जगह खाली हो।",
+          "छोटे पैकेट, ढक्कन और बिखरा सामान एक बास्केट या ट्रे में इकट्ठा रखें।",
+        ],
+        suggestedProducts: [
+          {
+            title: "2-Tier Steel Spice Rack",
+            price: 349,
+            reason: "मसाले के जार और डिब्बे कम जगह में साफ और दिखने योग्य रखने के लिए।",
+          },
+          {
+            title: "Transparent Storage Boxes",
+            price: 249,
+            reason: "छोटे पैकेट और सूखा सामान एक साथ व्यवस्थित रखने के लिए।",
+          },
+        ],
+      };
+    case "hinglish":
+      return {
+        detectedSpace: "Rasoi ki shelf",
+        detectedItems: ["Steel dabbas", "Masala jars", "Plastic containers", "Bottles"],
+        steps: [
+          "Roz use hone wale steel dabbas gas ke paas ek side seedhi line mein rakhein.",
+          "Masala jars aur bottles ko height ke hisaab se lagayein taaki zyada space khule.",
+          "Chhote packets, dhakan aur loose saman ek washable basket mein rakhein.",
+        ],
+        suggestedProducts: [
+          {
+            title: "2-Tier Steel Spice Rack",
+            price: 349,
+            reason: "Vertical space use karke masala jars aur dabbas neat rakhne ke liye.",
+          },
+          {
+            title: "Transparent Storage Boxes",
+            price: 249,
+            reason: "Packets aur dry items ek saath group karke aasani se mil jaayein.",
+          },
+        ],
+      };
+    case "mr":
+      return {
+        detectedSpace: "स्वयंपाकघरातील शेल्फ",
+        detectedItems: ["स्टीलचे डबे", "मसाल्याच्या बरण्या", "प्लास्टिक डबे", "बाटल्या"],
+        steps: [
+          "दररोज लागणारे स्टीलचे डबे गॅसजवळ एका रांगेत व्यवस्थित ठेवा.",
+          "मसाल्याच्या बरण्या आणि बाटल्या उंचीनुसार लावा म्हणजे शेल्फवर मोकळी जागा मिळेल.",
+          "लहान पॅकेट्स आणि सुटे सामान एका बास्केट किंवा ट्रेमध्ये एकत्र ठेवा.",
+        ],
+        suggestedProducts: [
+          {
+            title: "2-Tier Steel Spice Rack",
+            price: 349,
+            reason: "बरण्या आणि डबे कमी जागेत नीटनेटके ठेवण्यासाठी.",
+          },
+          {
+            title: "Transparent Storage Boxes",
+            price: 249,
+            reason: "सुके सामान आणि पॅकेट्स सहज सापडण्यासाठी.",
+          },
+        ],
+      };
+    case "ta":
+      return {
+        detectedSpace: "சமையலறை அலமாரி",
+        detectedItems: ["எஃகு டப்பாக்கள்", "மசாலா ஜாடிகள்", "பிளாஸ்டிக் டப்பாக்கள்", "பாட்டில்கள்"],
+        steps: [
+          "தினமும் பயன்படுத்தும் டப்பாக்களை அடுப்பின் அருகே நேராக வரிசையில் வைக்கவும்.",
+          "மசாலா ஜாடிகள் மற்றும் பாட்டில்களை உயரத்தின் அடிப்படையில் அடுக்கவும்.",
+          "சிறிய பாக்கெட்டுகள் மற்றும் மூடிகளை ஒரு கூடையிலோ தட்டிலோ சேர்த்து வைக்கவும்.",
+        ],
+        suggestedProducts: [
+          {
+            title: "2-Tier Steel Spice Rack",
+            price: 349,
+            reason: "மசாலா ஜாடிகளை குறைந்த இடத்தில் நேர்த்தியாக அடுக்க.",
+          },
+          {
+            title: "Transparent Storage Boxes",
+            price: 249,
+            reason: "பாக்கெட்டுகளையும் பொருட்களையும் எளிதாக கண்டுபிடிக்க.",
+          },
+        ],
+      };
+    case "en":
+    default:
+      return {
+        detectedSpace: "Kitchen Shelf",
+        detectedItems: ["Steel dabbas", "Spice jars", "Plastic containers", "Bottles"],
+        steps: [
+          "Group daily steel dabbas together on one side near your cooking area for easy reach.",
+          "Arrange glass masala jars and bottles by height in straight rows to open up shelf space.",
+          "Keep smaller packets, lids, and loose items inside one washable basket or tray.",
+        ],
+        suggestedProducts: [
+          {
+            title: "2-Tier Steel Spice Rack",
+            price: 349,
+            reason: "Uses vertical space so spice jars and dabbas stay neat and visible.",
+          },
+          {
+            title: "Transparent Storage Boxes",
+            price: 249,
+            reason: "Keeps packets and dry items grouped and easy to find.",
+          },
+        ],
+      };
+  }
+}
+
 function getLanguageInstruction(lang: string): string {
   switch (lang) {
     case "gu":
@@ -226,35 +391,16 @@ Respond strictly in valid JSON matching this exact schema:
 
 Rules:
 1. Identify ONLY real items actually visible in the photo (e.g., steel dabbas, spice jars, plastic containers, folded clothes, toiletries, utensils, bottles). List 3 to 6 items.
-2. Write detectedSpace, detectedItems, steps, and suggestedProducts reasons in: ${langInstruction}.
-3. Keep product titles concise and searchable on Amazon India, with realistic budget prices in INR integers (between 149 and 799).
+2. CRITICAL LANGUAGE RULE: Write detectedSpace, detectedItems, steps, and suggestedProducts reasons STRICTLY in ${langInstruction}. Do NOT reply in English unless ${langInstruction} is English.
+3. Keep ONLY afterImagePrompt in English (for image generation) and product titles short/searchable on Amazon India, with realistic budget prices in INR integers (between 149 and 799).
 4. Strictly DO NOT use any emojis, icons, asterisks, or markdown symbols in any text field so text-to-speech reads cleanly.
 5. Return ONLY the JSON object.`;
 
-  let detectedSpace = "Kitchen Shelf";
-  let detectedItems: string[] = [
-    "Steel dabbas",
-    "Spice jars",
-    "Plastic containers",
-    "Bottles",
-  ];
-  let steps: string[] = [
-    "Group daily steel dabbas together on one side near your cooking area for easy reach.",
-    "Arrange glass masala jars and bottles by height in straight rows to open up shelf space.",
-    "Keep smaller packets, lids, and loose items inside one washable basket or tray.",
-  ];
-  let suggestedProducts: SuggestedProduct[] = [
-    {
-      title: "2-Tier Steel Spice Rack",
-      price: 349,
-      reason: "Uses vertical space so spice jars and dabbas stay neat and visible.",
-    },
-    {
-      title: "Transparent Storage Boxes",
-      price: 249,
-      reason: "Keeps packets and dry items grouped and easy to find.",
-    },
-  ];
+  const localizedDefaults = getLocalizedDefaults(language);
+  let detectedSpace = localizedDefaults.detectedSpace;
+  let detectedItems: string[] = localizedDefaults.detectedItems;
+  let steps: string[] = localizedDefaults.steps;
+  let suggestedProducts: SuggestedProduct[] = localizedDefaults.suggestedProducts;
   let afterImagePrompt =
     "Realistic smartphone photograph of a neatly organized, decluttered modern Indian kitchen shelf and counter, keeping warm home lighting, tiled backsplash, straight rows of clean steel dabbas, glass spice jars on a 2-tier rack, tidy storage baskets, no clutter, natural indoor lighting.";
   let visionSource = "fallback-smart";

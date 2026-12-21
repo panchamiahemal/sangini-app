@@ -402,6 +402,57 @@ export default function OrganizerPage() {
     });
   };
 
+  const lang = state.profile.language;
+  const isGu = lang === "gu";
+  const isGujlish = lang === "gujlish";
+  const isHi = lang === "hi";
+  const isHinglish = lang === "hinglish";
+  const ui = {
+    spottedTitle: isGu
+      ? "સંગીનીને તમારા ફોટામાં શું દેખાયું"
+      : isGujlish
+      ? "Sangini ne tamara photo ma shu dekhayu"
+      : isHi
+      ? "संगीनी को आपकी फ़ोटो में क्या दिखा"
+      : isHinglish
+      ? "Sangini ko aapki photo mein kya dikha"
+      : "What Sangini Spotted in Your Photo",
+    stepsTitle: isGu
+      ? "ગોઠવવાના ૩ સરળ ઉપાયો"
+      : isGujlish
+      ? "Gothvavana 3 saral upayo"
+      : isHi
+      ? "सजाने के 3 आसान कदम"
+      : isHinglish
+      ? "Sajane ke 3 aasan steps"
+      : "3 Practical Organizing Steps",
+    productsTitle: isGu
+      ? "ઉપયોગી ઓર્ગેનાઈઝર સૂચનો"
+      : isGujlish
+      ? "Upyogi Organizer suchano"
+      : isHi
+      ? "उपयोगी ऑर्गनाइज़र सुझाव"
+      : isHinglish
+      ? "Budget-Friendly Organizers"
+      : "Suggested Indian Organizers",
+    listen: isGu ? "સાંભળો" : isHi ? "सुनें" : "Listen",
+    stop: isGu ? "બંધ કરો" : isHi ? "रुकें" : "Stop",
+    itemsPrefix: isGu
+      ? "દેખાયેલી વસ્તુઓ: "
+      : isGujlish
+      ? "Dekhayeli vastu: "
+      : isHi
+      ? "दिखी चीज़ें: "
+      : isHinglish
+      ? "Dikhi cheezein: "
+      : "Items spotted: ",
+    stepPrefix: isGu
+      ? "ઉપાય "
+      : isHi
+      ? "कदम "
+      : "Step ",
+  };
+
   const handleListenSteps = () => {
     if (!activeResult) return;
     if (isSpeakingSteps) {
@@ -411,10 +462,10 @@ export default function OrganizerPage() {
     }
     const itemsPart =
       activeResult.detectedItems.length > 0
-        ? `Items spotted: ${activeResult.detectedItems.join(", ")}. `
+        ? `${ui.itemsPrefix}${activeResult.detectedItems.join(", ")}. `
         : "";
     const stepsPart = activeResult.steps
-      .map((step, idx) => `Step ${idx + 1}: ${step}`)
+      .map((step, idx) => `${ui.stepPrefix}${idx + 1}: ${step}`)
       .join(" ");
     const spoken = `${activeResult.detectedSpace}. ${itemsPart}${stepsPart}`;
     setIsSpeakingSteps(true);
@@ -766,7 +817,7 @@ export default function OrganizerPage() {
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-1.5 text-xs font-semibold text-primary">
                       <Eye className="h-4 w-4 shrink-0" />
-                      <span>What Sangini Spotted in Your Photo</span>
+                      <span>{ui.spottedTitle}</span>
                     </div>
                     <p className="mt-0.5 text-sm font-semibold text-on-surface">
                       {activeResult.detectedSpace}
@@ -790,7 +841,7 @@ export default function OrganizerPage() {
             <section className="rounded-2xl bg-surface-container-lowest p-4 shadow-card">
               <div className="flex items-center justify-between gap-2">
                 <h3 className="font-heading text-base text-on-surface">
-                  3 Practical Organizing Steps
+                  {ui.stepsTitle}
                 </h3>
                 <button
                   type="button"
@@ -800,12 +851,12 @@ export default function OrganizerPage() {
                   {isSpeakingSteps ? (
                     <>
                       <Square className="h-3.5 w-3.5 fill-current" />
-                      Stop
+                      {ui.stop}
                     </>
                   ) : (
                     <>
                       <Volume2 className="h-3.5 w-3.5" />
-                      Listen
+                      {ui.listen}
                     </>
                   )}
                 </button>
@@ -828,7 +879,7 @@ export default function OrganizerPage() {
             {/* Suggested Products */}
             <section className="space-y-2.5">
               <h3 className="text-sm font-semibold text-on-surface">
-                Suggested Indian Organizers
+                {ui.productsTitle}
               </h3>
               {activeResult.suggestedProducts.map((product, idx) => (
                 <div
