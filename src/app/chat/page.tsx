@@ -194,6 +194,7 @@ export default function ChatHubPage() {
     addExpense,
     updateExpense,
     deleteExpense,
+    addVendor,
     addChatMessage,
     lockApp,
     monthlyTotal,
@@ -206,6 +207,32 @@ export default function ChatHubPage() {
   const [voiceNotice, setVoiceNotice] = useState<string | null>(null);
   const [langSheetOpen, setLangSheetOpen] = useState(false);
   const [alertSheetOpen, setAlertSheetOpen] = useState(false);
+  const [resolvedPickIds, setResolvedPickIds] = useState<string[]>([]);
+  const [newVendorForMsg, setNewVendorForMsg] = useState<string | null>(null);
+  const [newVendorName, setNewVendorName] = useState("");
+
+  const assignPendingExpense = (
+    msgId: string,
+    pending: { title: string; amount: number; source: "voice" | "manual" | "chip" },
+    vendorName: string,
+    category: ExpenseCategory
+  ) => {
+    if (resolvedPickIds.includes(msgId)) return;
+    setResolvedPickIds((prev) => [...prev, msgId]);
+    const exp = addExpense({
+      title: pending.title,
+      amount: pending.amount,
+      category,
+      vendorName,
+      source: pending.source,
+    });
+    addChatMessage({
+      sender: "sangini",
+      kind: "receipt",
+      text: langPack.expenseSaved(pending.amount, category),
+      expenseId: exp.id,
+    });
+  };
   const [timelyAlert, setTimelyAlert] = useState(() => {
     const now = new Date();
     return getTimelyMealAlert(now.getHours(), now.getMinutes());
@@ -327,7 +354,18 @@ export default function ChatHubPage() {
 
     const parsed = parseMultilingualInput(text, state.profile.language);
 
-    if (parsed.kind === "expense" && parsed.amount && parsed.category) {
+    if (parsed.kind === "vendor_pick" && parsed.amount) {
+      addChatMessage({
+        sender: "sangini",
+        kind: "vendor_pick",
+        text: parsed.replyText,
+        pendingExpense: {
+          title: parsed.title,
+          amount: parsed.amount,
+          source,
+        },
+      });
+    } else if (parsed.kind === "expense" && parsed.amount && parsed.category) {
       const exp = addExpense({
         title: parsed.title,
         amount: parsed.amount,
@@ -1016,6 +1054,109 @@ export default function ChatHubPage() {
                     onUpdate={(patch) => updateExpense(expense.id, patch)}
                     onUndo={() => deleteExpense(expense.id)}
                   />
+                </div>
+              );
+            }
+
+            if (msg.kind === "vendor_pick" && msg.pendingExpense) {
+              const pending = msg.pendingExpense;
+              const isResolved = resolvedPickIds.includes(msg.id);
+              return (
+                <div key={msg.id} className="flex justify-start">
+                  <div className="max-w-[95%] rounded-2xl rounded-tl-sm border border-primary/25 bg-bubble-incoming p-3.5 shadow-sm">
+                    <p className="text-sm font-semibold text-on-surface">{msg.text}</p>
+                    {isResolved ? (
+                      <p className="mt-2 text-xs font-medium text-success">
+                        Assigned and saved. See receipt below.
+                      </p>
+                    ) : (
+                      <div className="mt-3 space-y-2.5">
+                        <div className="flex flex-wrap gap-1.5">
+                          {state.vendors.map((v) => (
+                            <button
+                              key={v.id}
+                              type="button"
+                              onClick={() =>
+                                assignPendingExpense(
+                                  msg.id,
+                                  pending,
+                                  v.name,
+                                  v.category === "Milk" ||
+                                    v.category === "Kirana" ||
+                                    v.category === "Maid"
+                                    ? v.category
+                                    : "Other"
+                                )
+                              }
+                              className="min-h-[36px] rounded-full border border-outline-variant bg-surface-container-low px-3 text-xs font-semibold text-on-surface transition active:scale-95"
+                            >
+                              {v.name}
+                            </button>
+                          ))}
+                        </div>
+
+                        <div className="flex flex-wrap gap-2">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              assignPendingExpense(msg.id, pending, "Others", "Other")
+                            }
+                            className="min-h-[40px] flex-1 rounded-full bg-saffron-soft px-3 text-xs font-semibold text-secondary transition active:scale-95"
+                          >
+                            Others (પરચુરણ ખર્ચ)
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setNewVendorForMsg(
+                                newVendorForMsg === msg.id ? null : msg.id
+                              )
+                            }
+                            className="min-h-[40px] rounded-full border border-primary/30 bg-mint-soft px-3 text-xs font-semibold text-primary transition active:scale-95"
+                          >
+                            + Add New Vendor
+                          </button>
+                        </div>
+
+                        {newVendorForMsg === msg.id && (
+                          <form
+                            onSubmit={(e) => {
+                              e.preventDefault();
+                              if (!newVendorName.trim()) return;
+                              const created = addVendor({
+                                name: newVendorName.trim(),
+                                role: "Custom Vendor",
+                                category: "Kirana",
+                                phone: "919898633773",
+                                emoji: "👤",
+                                statusNote: "Added from Chat",
+                                quickMessage: `Namaste ${newVendorName.trim()}, `,
+                              });
+                              setNewVendorName("");
+                              setNewVendorForMsg(null);
+                              assignPendingExpense(msg.id, pending, created.name, "Other");
+                            }}
+                            className="flex gap-2"
+                          >
+                            <input
+                              type="text"
+                              required
+                              value={newVendorName}
+                              onChange={(e) => setNewVendorName(e.target.value)}
+                              placeholder="Vendor name"
+                              className="min-h-[38px] flex-1 rounded-xl border border-outline-variant px-3 text-xs outline-none focus:border-primary"
+                            />
+                            <button
+                              type="submit"
+                              className="min-h-[38px] rounded-xl bg-primary px-3 text-xs font-semibold text-white"
+                            >
+                              Save
+                            </button>
+                          </form>
+                        )}
+                      </div>
+                    )}
+                  </div>
                 </div>
               );
             }

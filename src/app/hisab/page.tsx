@@ -7,6 +7,7 @@ import {
   ChevronRight,
   Clock,
   MessageCircle,
+  Pencil,
   Plus,
   Share2,
   Trash2,
@@ -24,12 +25,16 @@ export default function GharHisabPage() {
   const {
     state,
     addExpense,
+    updateExpense,
     deleteExpense,
     setMaidAttendance,
     addVendor,
     monthlyTotal,
     categoryTotals,
   } = useSangini();
+  const [editingEntryId, setEditingEntryId] = useState<string | null>(null);
+  const [editTitle, setEditTitle] = useState("");
+  const [editAmount, setEditAmount] = useState("");
   const [showAdd, setShowAdd] = useState(false);
   const [title, setTitle] = useState("");
   const [amount, setAmount] = useState("");
@@ -72,9 +77,30 @@ export default function GharHisabPage() {
     setShowAddVendor(false);
   };
 
+  const OTHERS_VENDOR: VendorContact = {
+    id: "v-others",
+    name: "Others (પરચુરણ ખર્ચ)",
+    role: "Misc, Repairs, Bills & Other Expenses",
+    phone: "",
+    category: "Kirana",
+    quickMessage: "",
+    emoji: "📒",
+    statusNote: "All miscellaneous expenses",
+  };
+
   const getVendorEntries = (vendor: VendorContact) => {
+    if (vendor.id === "v-others") {
+      return state.expenses.filter(
+        (exp) =>
+          exp.vendorName === "Others" ||
+          (!exp.vendorName && (exp.category === "Other" || exp.category === "Bills"))
+      );
+    }
     const firstWord = vendor.name.toLowerCase().split(" ")[0];
     return state.expenses.filter((exp) => {
+      if (exp.vendorName) {
+        return exp.vendorName === vendor.name;
+      }
       const expTitle = exp.title.toLowerCase();
       if (expTitle.includes(firstWord)) return true;
       if (vendor.category === "Milk" && exp.category === "Milk") return true;
@@ -526,6 +552,46 @@ export default function GharHisabPage() {
                 </div>
               );
             })}
+
+            {/* Dedicated Clickable "Others (પરચુરણ ખર્ચ)" Card */}
+            {(() => {
+              const otherEntries = getVendorEntries(OTHERS_VENDOR);
+              const otherTotal = otherEntries.reduce((sum, e) => sum + e.amount, 0);
+              return (
+                <div className="flex items-center justify-between gap-3 rounded-2xl border border-secondary/35 bg-saffron-soft/45 p-3.5 shadow-card">
+                  <button
+                    type="button"
+                    onClick={() => setSelectedVendor(OTHERS_VENDOR)}
+                    className="flex min-w-0 flex-1 items-center gap-3 text-left transition active:scale-[0.98]"
+                  >
+                    <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-white text-primary shadow-sm">
+                      <Wallet className="h-5 w-5" />
+                    </div>
+                    <div className="min-w-0">
+                      <h3 className="flex items-center gap-1 truncate text-sm font-semibold text-on-surface hover:text-primary">
+                        <span className="truncate">{OTHERS_VENDOR.name}</span>
+                        <ChevronRight className="h-3.5 w-3.5 shrink-0 text-secondary" />
+                      </h3>
+                      <p className="truncate text-[11px] text-on-surface-variant">
+                        {OTHERS_VENDOR.role}
+                      </p>
+                      <p className="truncate font-mono text-[11px] font-semibold text-secondary tabular-nums">
+                        {otherEntries.length}{" "}
+                        {otherEntries.length === 1 ? "entry" : "entries"} • ₹
+                        {otherTotal.toLocaleString("en-IN")} (Tap to view)
+                      </p>
+                    </div>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedVendor(OTHERS_VENDOR)}
+                    className="inline-flex min-h-[40px] shrink-0 items-center gap-1 rounded-full bg-secondary px-3 text-xs font-semibold text-white shadow-sm transition active:scale-95"
+                  >
+                    View
+                  </button>
+                </div>
+              );
+            })()}
           </div>
         </section>
       </main>
@@ -606,29 +672,106 @@ export default function GharHisabPage() {
                     No entries logged for {selectedVendor.name} yet. Tap &ldquo;+ Add Entry&rdquo; above or log via voice in Chat.
                   </div>
                 ) : (
-                  entries.map((exp) => (
-                    <div
-                      key={exp.id}
-                      className="flex items-start justify-between gap-2 rounded-xl border border-outline-variant/60 bg-background px-3 py-2.5"
-                    >
-                      <div className="min-w-0">
-                        <p className="text-sm font-semibold text-on-surface">{exp.title}</p>
-                        <p className="mt-0.5 flex items-center gap-1 text-[11px] text-on-surface-variant">
-                          <Clock className="h-3 w-3 shrink-0 text-primary" />
-                          <span className="tabular-nums">{formatEntryTimestamp(exp.date)}</span>
-                        </p>
-                        <p className="mt-0.5 text-[10px] font-medium text-secondary">
-                          {exp.source === "voice" || exp.source === "chip"
-                            ? "🎙️ Voice Logged"
-                            : "✍️ Manual Entry"}{" "}
-                          • {exp.category}
-                        </p>
+                  entries.map((exp) => {
+                    const isEditing = editingEntryId === exp.id;
+                    return (
+                      <div
+                        key={exp.id}
+                        className="rounded-xl border border-outline-variant/60 bg-background px-3 py-2.5"
+                      >
+                        {isEditing ? (
+                          <div className="space-y-2">
+                            <input
+                              type="text"
+                              value={editTitle}
+                              onChange={(e) => setEditTitle(e.target.value)}
+                              className="w-full rounded-lg border border-outline-variant bg-white px-2.5 py-1.5 text-xs outline-none focus:border-primary"
+                            />
+                            <div className="flex gap-2">
+                              <input
+                                type="number"
+                                value={editAmount}
+                                onChange={(e) => setEditAmount(e.target.value)}
+                                className="w-24 rounded-lg border border-outline-variant bg-white px-2.5 py-1.5 font-mono text-xs outline-none focus:border-primary"
+                              />
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const num = Number(editAmount);
+                                  if (Number.isFinite(num) && num > 0) {
+                                    updateExpense(exp.id, {
+                                      title: editTitle.trim() || exp.title,
+                                      amount: Math.round(num),
+                                    });
+                                  }
+                                  setEditingEntryId(null);
+                                }}
+                                className="flex-1 rounded-lg bg-primary text-xs font-semibold text-white"
+                              >
+                                Save
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setEditingEntryId(null)}
+                                className="rounded-lg bg-surface-container px-2.5 text-xs text-on-surface-variant"
+                              >
+                                Cancel
+                              </button>
+                            </div>
+                          </div>
+                        ) : (
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="min-w-0">
+                              <p className="text-sm font-semibold text-on-surface">
+                                {exp.title}
+                              </p>
+                              <p className="mt-0.5 flex items-center gap-1 text-[11px] text-on-surface-variant">
+                                <Clock className="h-3 w-3 shrink-0 text-primary" />
+                                <span className="tabular-nums">
+                                  {formatEntryTimestamp(exp.date)}
+                                </span>
+                              </p>
+                              <p className="mt-0.5 text-[10px] font-medium text-secondary">
+                                {exp.source === "voice" || exp.source === "chip"
+                                  ? "Voice Logged"
+                                  : "Manual Entry"}{" "}
+                                • {exp.category}
+                              </p>
+                            </div>
+                            <div className="flex shrink-0 flex-col items-end gap-1.5">
+                              <span className="font-mono text-sm font-bold text-primary tabular-nums">
+                                ₹{exp.amount.toLocaleString("en-IN")}
+                              </span>
+                              <div className="flex items-center gap-1">
+                                <button
+                                  type="button"
+                                  aria-label="Edit entry"
+                                  onClick={() => {
+                                    setEditingEntryId(exp.id);
+                                    setEditTitle(exp.title);
+                                    setEditAmount(String(exp.amount));
+                                  }}
+                                  className="inline-flex h-7 items-center gap-0.5 rounded-lg border border-outline-variant bg-white px-2 text-[10px] font-semibold text-primary"
+                                >
+                                  <Pencil className="h-3 w-3" />
+                                  Edit
+                                </button>
+                                <button
+                                  type="button"
+                                  aria-label="Delete entry"
+                                  onClick={() => deleteExpense(exp.id)}
+                                  className="inline-flex h-7 items-center gap-0.5 rounded-lg bg-error-container px-2 text-[10px] font-semibold text-on-error-container"
+                                >
+                                  <Trash2 className="h-3 w-3" />
+                                  Delete
+                                </button>
+                              </div>
+                            </div>
+                          </div>
+                        )}
                       </div>
-                      <span className="shrink-0 font-mono text-sm font-bold text-primary tabular-nums">
-                        ₹{exp.amount.toLocaleString("en-IN")}
-                      </span>
-                    </div>
-                  ))
+                    );
+                  })
                 )}
 
                 {/* Maid Attendance History inside Sunita Didi's Tally */}

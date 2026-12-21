@@ -11,6 +11,7 @@ export interface LangPack {
   learningStageReply: string;
   voiceHelperReply: string;
   howToSpeakLabel: string;
+  pickVendorReply: (amount: number, title: string) => string;
   voiceChips: string[];
   listeningLabel: string;
   voiceFallback: string;
@@ -31,6 +32,8 @@ export const LANG_PACKS: Record<LanguageCode, LangPack> = {
     voiceHelperReply:
       "મને બરાબર સંભળાયું નહીં 🌸 હિસાબ લખવા માટે આ રીતે બોલી જુઓ (અથવા નીચેના ઉદાહરણ પર ટેપ કરો):",
     howToSpeakLabel: "💡 કેવી રીતે બોલવું? (How to Speak)",
+    pickVendorReply: (amt, title) =>
+      `આ ₹${amt} (${title}) નો હિસાબ કયા ખાતામાં લખવો છે?`,
     voiceChips: ["2L દૂધ 130 રૂપિયા", "કમલાબાઈ આજે રજા પર છે", "શાકભાજી 95 રૂપિયા"],
     listeningLabel: "ગુજરાતીમાં સાંભળી રહી છું...",
     voiceFallback: "માઈક બંધ છે — નીચે આપેલી વોઈસ ચિપ પર ટેપ કરો!",
@@ -50,6 +53,8 @@ export const LANG_PACKS: Record<LanguageCode, LangPack> = {
     voiceHelperReply:
       "Mane amount barabar sambhdayu nahi 🌸 Expense save karva aa rite bolo (athva neeche tap karo):",
     howToSpeakLabel: "💡 Kevi rite bolvu?",
+    pickVendorReply: (amt, title) =>
+      `Aa ₹${amt} (${title}) no hisab kaya account ma lakhvo che?`,
     voiceChips: ["2L Milk ₹130", "Kamlabai aaj leave par che", "Sabzi ₹95"],
     listeningLabel: "Gujlish ma sambhli rahi chhu...",
     voiceFallback: "Mic blocked che — neeche na example chip par tap karo!",
@@ -68,6 +73,8 @@ export const LANG_PACKS: Record<LanguageCode, LangPack> = {
     voiceHelperReply:
       "मुझे ठीक से सुनाई नहीं दिया 🌸 हिसाब लिखने के लिए ऐसे बोलकर देखें (या नीचे दिए उदाहरण पर टैप करें):",
     howToSpeakLabel: "💡 कैसे बोलें? (How to Speak)",
+    pickVendorReply: (amt, title) =>
+      `यह ₹${amt} (${title}) का हिसाब किस खाते में लिखना है?`,
     voiceChips: ["2L दूध 130 रुपये", "कमलाबाई आज छुट्टी पर है", "सब्जी 95 रुपये"],
     listeningLabel: "हिन्दी में सुन रही हूँ...",
     voiceFallback: "माइक अनुमति बंद है — नीचे दी गई चिप पर टैप करें!",
@@ -86,6 +93,8 @@ export const LANG_PACKS: Record<LanguageCode, LangPack> = {
     voiceHelperReply:
       "मला नीट ऐकू आले नाही 🌸 खर्च लिहिण्यासाठी असे बोलून पहा (किंवा खालील उदाहरणावर टॅप करा):",
     howToSpeakLabel: "💡 कसे बोलावे? (How to Speak)",
+    pickVendorReply: (amt, title) =>
+      `हा ₹${amt} (${title}) चा हिशोब कोणत्या खात्यात लिहायचा आहे?`,
     voiceChips: ["2L दूध 130 रुपये", "कमलाबाई आज सुट्टीवर आहेत", "भाजी 95 रुपये"],
     listeningLabel: "मराठीत ऐकत आहे...",
     voiceFallback: "माइक परवानगी नाही — खालील चिपवर टॅप करा!",
@@ -104,6 +113,8 @@ export const LANG_PACKS: Record<LanguageCode, LangPack> = {
     voiceHelperReply:
       "தொகை சரியாகக் கேட்கவில்லை 🌸 கணக்கு எழுத இதுபோல் பேசிப் பாருங்கள் (அல்லது கீழே உள்ளதைத் தட்டவும்):",
     howToSpeakLabel: "💡 எப்படி பேசுவது? (How to Speak)",
+    pickVendorReply: (amt, title) =>
+      `இந்த ₹${amt} (${title}) செலவை எந்த கணக்கில் சேர்க்க வேண்டும்?`,
     voiceChips: ["2L பால் 130 ரூபாய்", "வேலைக்காரி இன்று விடுமுறை", "காய்கறி 95 ரூபாய்"],
     listeningLabel: "தமிழில் கேட்கிறேன்...",
     voiceFallback: "மைக் அனுமதி இல்லை — கீழே உள்ள சிப்பைத் தட்டவும்!",
@@ -123,6 +134,8 @@ export const LANG_PACKS: Record<LanguageCode, LangPack> = {
     voiceHelperReply:
       "Mujhe amount theek se samajh nahi aaya 🌸 Receipt save karne ke liye aise bolein (ya neeche tap karein):",
     howToSpeakLabel: "💡 Kaise Bolein?",
+    pickVendorReply: (amt, title) =>
+      `Yeh ₹${amt} (${title}) ka hisab kis account mein save karein?`,
     voiceChips: ["2L Milk ₹130", "Kamlabai aaj leave par hai", "Sabzi ₹95"],
     listeningLabel: "Sun rahi hoon...",
     voiceFallback: "Mic permission blocked — tap a quick voice chip below!",
@@ -142,6 +155,8 @@ export const LANG_PACKS: Record<LanguageCode, LangPack> = {
     voiceHelperReply:
       "I didn't quite catch the amount 🌸 Try speaking like these examples (or tap one below to test):",
     howToSpeakLabel: "💡 How to Speak",
+    pickVendorReply: (amt, title) =>
+      `Which account should I save ₹${amt} (${title}) under?`,
     voiceChips: ["2L Milk 130 rupees", "Maid on leave today", "Vegetables 95 rupees"],
     listeningLabel: "Listening in English...",
     voiceFallback: "Mic permission blocked — tap a quick voice chip below!",
@@ -153,7 +168,7 @@ export function parseMultilingualInput(
   input: string,
   language: LanguageCode
 ): {
-  kind: "expense" | "note" | "fallback" | "voice_helper";
+  kind: "expense" | "note" | "fallback" | "voice_helper" | "vendor_pick";
   title: string;
   amount?: number;
   category?: ExpenseCategory;
@@ -233,6 +248,16 @@ export function parseMultilingualInput(
 
   if (amount > 0) {
     const rounded = Math.round(amount);
+    // Unmatched expense (doesn't clearly match a core vendor/category) -> Ask user to pick Vendor or Others
+    if (category === "Other" || category === "Bills") {
+      return {
+        kind: "vendor_pick",
+        title: input.trim(),
+        amount: rounded,
+        category: "Other",
+        replyText: pack.pickVendorReply(rounded, input.trim()),
+      };
+    }
     return {
       kind: "expense",
       title: input.trim(),

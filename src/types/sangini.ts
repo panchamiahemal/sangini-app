@@ -70,6 +70,7 @@ export interface ExpenseEntry {
   title: string;
   amount: number;
   category: ExpenseCategory;
+  vendorName?: string;
   date: string; // ISO string
   source: "voice" | "manual" | "chip";
   note?: string;
@@ -148,11 +149,17 @@ export interface ChatMessage {
     | "note"
     | "fallback"
     | "meal_alert"
-    | "voice_helper";
+    | "voice_helper"
+    | "vendor_pick";
   text: string;
   timestamp: string;
   expenseId?: string;
   noteTag?: string;
+  pendingExpense?: {
+    title: string;
+    amount: number;
+    source: "voice" | "manual" | "chip";
+  };
 }
 
 export interface RewardState {

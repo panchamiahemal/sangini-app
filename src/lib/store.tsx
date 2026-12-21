@@ -41,6 +41,7 @@ interface AddExpenseInput {
   title: string;
   amount: number;
   category: ExpenseCategory;
+  vendorName?: string;
   source: "voice" | "manual" | "chip";
   note?: string;
 }
@@ -320,6 +321,7 @@ export function SanginiProvider({ children }: { children: React.ReactNode }) {
       title: entry.title,
       amount: entry.amount,
       category: entry.category,
+      vendorName: entry.vendorName,
       source: entry.source,
       note: entry.note,
       date: new Date().toISOString(),
