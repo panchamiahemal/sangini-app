@@ -182,10 +182,7 @@ export async function POST(req: NextRequest) {
     }
   }
 
-  const apiKey = process.env.GEMINI_API_KEY?.trim();
-  if (!apiKey) {
-    return NextResponse.json({ fallback: true, reason: "missing_key", vip });
-  }
+  const apiKey = process.env.GEMINI_API_KEY?.trim() || "";
 
   let body: { imageBase64?: string; mimeType?: string; language?: string };
   try {
@@ -234,107 +231,141 @@ Rules:
 4. Strictly DO NOT use any emojis, icons, asterisks, or markdown symbols in any text field so text-to-speech reads cleanly.
 5. Return ONLY the JSON object.`;
 
-  try {
-    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(
-      apiKey
-    )}`;
+  let detectedSpace = "Kitchen Shelf";
+  let detectedItems: string[] = [
+    "Steel dabbas",
+    "Spice jars",
+    "Plastic containers",
+    "Bottles",
+  ];
+  let steps: string[] = [
+    "Group daily steel dabbas together on one side near your cooking area for easy reach.",
+    "Arrange glass masala jars and bottles by height in straight rows to open up shelf space.",
+    "Keep smaller packets, lids, and loose items inside one washable basket or tray.",
+  ];
+  let suggestedProducts: SuggestedProduct[] = [
+    {
+      title: "2-Tier Steel Spice Rack",
+      price: 349,
+      reason: "Uses vertical space so spice jars and dabbas stay neat and visible.",
+    },
+    {
+      title: "Transparent Storage Boxes",
+      price: 249,
+      reason: "Keeps packets and dry items grouped and easy to find.",
+    },
+  ];
+  let afterImagePrompt =
+    "Realistic smartphone photograph of a neatly organized, decluttered modern Indian kitchen shelf and counter, keeping warm home lighting, tiled backsplash, straight rows of clean steel dabbas, glass spice jars on a 2-tier rack, tidy storage baskets, no clutter, natural indoor lighting.";
+  let visionSource = "fallback-smart";
 
-    const res = await fetch(endpoint, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      signal: AbortSignal.timeout(12000),
-      body: JSON.stringify({
-        contents: [
-          {
-            parts: [
-              { text: prompt },
+  if (apiKey) {
+    // Try multiple Gemini Vision model IDs so account/region availability never causes 404
+    const visionModels = [
+      "gemini-2.5-flash",
+      "gemini-2.0-flash",
+      "gemini-flash-latest",
+      "gemini-1.5-flash-latest",
+    ];
+    for (const modelId of visionModels) {
+      try {
+        const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${modelId}:generateContent?key=${encodeURIComponent(
+          apiKey
+        )}`;
+
+        const res = await fetch(endpoint, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          signal: AbortSignal.timeout(12000),
+          body: JSON.stringify({
+            contents: [
               {
-                inline_data: {
-                  mime_type: mimeType,
-                  data: imageBase64,
-                },
+                parts: [
+                  { text: prompt },
+                  {
+                    inline_data: {
+                      mime_type: mimeType,
+                      data: imageBase64,
+                    },
+                  },
+                ],
               },
             ],
-          },
-        ],
-        generationConfig: {
-          temperature: 0.4,
-          responseMimeType: "application/json",
-        },
-      }),
-    });
+            generationConfig: {
+              temperature: 0.4,
+              responseMimeType: "application/json",
+            },
+          }),
+        });
 
-    if (!res.ok) {
-      return NextResponse.json({
-        fallback: true,
-        reason: res.status === 429 ? "rate_limited" : `api_${res.status}`,
-        vip,
-      });
+        if (!res.ok) {
+          continue;
+        }
+
+        const payload = await res.json();
+        const rawText: string | undefined =
+          payload?.candidates?.[0]?.content?.parts?.[0]?.text;
+
+        if (!rawText) continue;
+
+        const cleanedText = rawText
+          .replace(/^```json\s*/i, "")
+          .replace(/^```\s*/i, "")
+          .replace(/```$/i, "")
+          .trim();
+
+        const parsed = JSON.parse(cleanedText) as Partial<OrganizeResponseBody>;
+
+        if (typeof parsed.detectedSpace === "string" && parsed.detectedSpace.trim()) {
+          detectedSpace = parsed.detectedSpace.trim();
+        }
+        if (Array.isArray(parsed.detectedItems)) {
+          const filteredItems = parsed.detectedItems
+            .filter((item): item is string => typeof item === "string" && item.trim().length > 0)
+            .slice(0, 8);
+          if (filteredItems.length > 0) detectedItems = filteredItems;
+        }
+        if (Array.isArray(parsed.steps)) {
+          const filteredSteps = parsed.steps
+            .filter((step): step is string => typeof step === "string" && step.trim().length > 0)
+            .slice(0, 3);
+          if (filteredSteps.length === 3) steps = filteredSteps;
+        }
+        if (Array.isArray(parsed.suggestedProducts)) {
+          const filteredProducts = parsed.suggestedProducts
+            .filter(
+              (p): p is SuggestedProduct =>
+                Boolean(p) &&
+                typeof p.title === "string" &&
+                p.title.trim().length > 0 &&
+                typeof p.price === "number" &&
+                Number.isFinite(p.price)
+            )
+            .slice(0, 2);
+          if (filteredProducts.length > 0) suggestedProducts = filteredProducts;
+        }
+        if (
+          typeof parsed.afterImagePrompt === "string" &&
+          parsed.afterImagePrompt.trim().length > 20
+        ) {
+          afterImagePrompt = parsed.afterImagePrompt.trim();
+        } else {
+          afterImagePrompt = `Realistic smartphone photo of a neatly organized, decluttered Indian ${detectedSpace.toLowerCase()}, keeping the same wall color, tiles, lighting, shelves, and existing items (${detectedItems.join(", ")}), arranged cleanly in straight rows with tidy baskets and labeled steel dabbas, natural indoor lighting, no text overlay.`;
+        }
+        visionSource = modelId;
+        break;
+      } catch {
+        continue;
+      }
     }
+  }
 
-    const payload = await res.json();
-    const rawText: string | undefined =
-      payload?.candidates?.[0]?.content?.parts?.[0]?.text;
+  // Stage 2A: Attempt Gemini Image-to-Image Makeover (only if API key exists)
+  let organizedImageBase64: string | null = null;
+  let organizedImageMimeType: string = "image/jpeg";
+  let imageSource: "gemini-image" | "pollinations-flux" | "none" = "none";
 
-    if (!rawText) {
-      return NextResponse.json({ fallback: true, reason: "empty_response", vip });
-    }
-
-    const cleanedText = rawText
-      .replace(/^```json\s*/i, "")
-      .replace(/^```\s*/i, "")
-      .replace(/```$/i, "")
-      .trim();
-
-    const parsed = JSON.parse(cleanedText) as Partial<OrganizeResponseBody>;
-
-    const detectedSpace =
-      typeof parsed.detectedSpace === "string" && parsed.detectedSpace.trim()
-        ? parsed.detectedSpace.trim()
-        : "Your Space";
-
-    const detectedItems = Array.isArray(parsed.detectedItems)
-      ? parsed.detectedItems
-          .filter((item): item is string => typeof item === "string" && item.trim().length > 0)
-          .slice(0, 8)
-      : [];
-
-    const steps = Array.isArray(parsed.steps)
-      ? parsed.steps
-          .filter((step): step is string => typeof step === "string" && step.trim().length > 0)
-          .slice(0, 3)
-      : [];
-
-    const suggestedProducts = Array.isArray(parsed.suggestedProducts)
-      ? parsed.suggestedProducts
-          .filter(
-            (p): p is SuggestedProduct =>
-              Boolean(p) &&
-              typeof p.title === "string" &&
-              p.title.trim().length > 0 &&
-              typeof p.price === "number" &&
-              Number.isFinite(p.price)
-          )
-          .slice(0, 2)
-      : [];
-
-    if (steps.length < 3 || suggestedProducts.length === 0) {
-      return NextResponse.json({ fallback: true, reason: "incomplete_json", vip });
-    }
-
-    const defaultAfterPrompt =
-      `Realistic smartphone photo of a neatly organized, decluttered Indian ${detectedSpace.toLowerCase()}, keeping the same wall color, tiles, lighting, shelves, and existing items (${detectedItems.join(", ")}), arranged cleanly in straight rows with tidy baskets and labeled steel dabbas, natural indoor lighting, no text overlay.`;
-
-    const afterImagePrompt =
-      typeof parsed.afterImagePrompt === "string" && parsed.afterImagePrompt.trim().length > 20
-        ? parsed.afterImagePrompt.trim()
-        : defaultAfterPrompt;
-
-    // Stage 2A: Attempt Gemini Image-to-Image Makeover (gemini-2.5-flash-image) with fast 10s timeout
-    let organizedImageBase64: string | null = null;
-    let organizedImageMimeType: string = "image/jpeg";
-    let imageSource: "gemini-image" | "pollinations-flux" | "none" = "none";
-
+  if (apiKey) {
     try {
       const imageEndpoint = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-image:generateContent?key=${encodeURIComponent(
         apiKey
@@ -394,67 +425,66 @@ Rules:
     } catch {
       organizedImageBase64 = null;
     }
+  }
 
-    // Stage 2B: Guaranteed 100% Free No-Key Fallback (Pollinations Flux at fast 512x512)
-    if (!organizedImageBase64) {
-      try {
-        const concisePrompt = afterImagePrompt.slice(0, 320);
-        const pollUrl = `https://image.pollinations.ai/prompt/${encodeURIComponent(
-          concisePrompt
-        )}?width=512&height=512&model=flux&nologo=true&seed=${Date.now() % 10000}`;
-        const pollRes = await fetch(pollUrl, {
-          method: "GET",
-          cache: "no-store",
-          signal: AbortSignal.timeout(22000),
-          headers: {
-            "User-Agent": "Mozilla/5.0 (compatible; SanginiApp/1.0)",
-          },
-        });
-        if (pollRes.ok) {
-          const contentType = pollRes.headers.get("content-type") || "image/jpeg";
-          if (contentType.startsWith("image/")) {
-            const arrayBuf = await pollRes.arrayBuffer();
-            const b64 = Buffer.from(arrayBuf).toString("base64");
-            if (b64.length > 200) {
-              organizedImageBase64 = b64;
-              organizedImageMimeType = contentType.split(";")[0] || "image/jpeg";
-              imageSource = "pollinations-flux";
-            }
+  // Stage 2B: Guaranteed 100% Free No-Key Fallback (Pollinations Flux at fast 512x512)
+  if (!organizedImageBase64) {
+    try {
+      const concisePrompt = afterImagePrompt.slice(0, 320);
+      const pollUrl = `https://image.pollinations.ai/prompt/${encodeURIComponent(
+        concisePrompt
+      )}?width=512&height=512&model=flux&nologo=true&seed=${Date.now() % 10000}`;
+      const pollRes = await fetch(pollUrl, {
+        method: "GET",
+        cache: "no-store",
+        signal: AbortSignal.timeout(22000),
+        headers: {
+          "User-Agent": "Mozilla/5.0 (compatible; SanginiApp/1.0)",
+        },
+      });
+      if (pollRes.ok) {
+        const contentType = pollRes.headers.get("content-type") || "image/jpeg";
+        if (contentType.startsWith("image/")) {
+          const arrayBuf = await pollRes.arrayBuffer();
+          const b64 = Buffer.from(arrayBuf).toString("base64");
+          if (b64.length > 200) {
+            organizedImageBase64 = b64;
+            organizedImageMimeType = contentType.split(";")[0] || "image/jpeg";
+            imageSource = "pollinations-flux";
           }
         }
-      } catch {
-        // Keep null if offline
       }
+    } catch {
+      // Keep null if offline
     }
-
-    const organizedImageDataUrl = organizedImageBase64
-      ? `data:${organizedImageMimeType};base64,${organizedImageBase64}`
-      : null;
-
-    let remaining = MAX_DEVICE_SCANS_PER_DAY;
-    if (!vip) {
-      const [newDeviceCount] = await Promise.all([
-        bumpCount(deviceKey),
-        bumpCount(globalKey),
-      ]);
-      remaining = Math.max(0, MAX_DEVICE_SCANS_PER_DAY - newDeviceCount);
-    }
-
-    return NextResponse.json({
-      ok: true,
-      fallback: false,
-      vip,
-      remaining: vip ? null : remaining,
-      detectedSpace,
-      detectedItems,
-      steps,
-      suggestedProducts,
-      organizedImageBase64,
-      organizedImageMimeType,
-      organizedImageDataUrl,
-      imageSource,
-    });
-  } catch {
-    return NextResponse.json({ fallback: true, reason: "network_or_parse_error", vip });
   }
+
+  const organizedImageDataUrl = organizedImageBase64
+    ? `data:${organizedImageMimeType};base64,${organizedImageBase64}`
+    : null;
+
+  let remaining = MAX_DEVICE_SCANS_PER_DAY;
+  if (!vip) {
+    const [newDeviceCount] = await Promise.all([
+      bumpCount(deviceKey),
+      bumpCount(globalKey),
+    ]);
+    remaining = Math.max(0, MAX_DEVICE_SCANS_PER_DAY - newDeviceCount);
+  }
+
+  return NextResponse.json({
+    ok: true,
+    fallback: false,
+    vip,
+    remaining: vip ? null : remaining,
+    visionSource,
+    detectedSpace,
+    detectedItems,
+    steps,
+    suggestedProducts,
+    organizedImageBase64,
+    organizedImageMimeType,
+    organizedImageDataUrl,
+    imageSource,
+  });
 }

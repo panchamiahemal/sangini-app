@@ -10,9 +10,11 @@ import {
   Download,
   Eye,
   Play,
+  Share2,
   ShoppingBag,
   Sparkles,
   Square,
+  Trash2,
   Volume2,
   Wand2,
   X,
@@ -22,12 +24,14 @@ import { STITCH_MEDIA } from "@/lib/media";
 import { getDefaultRateForLang, speakText } from "@/lib/speech";
 import {
   MAX_DAILY_REAL_SCANS,
+  deleteOrganizerHistoryItem,
   getDailyOrganizerUsage,
   getOrganizerHistory,
   isVipUnlimited,
   saveOrganizerHistoryItem,
   type OrganizerHistoryItem,
 } from "@/lib/organizerLimit";
+import { openWhatsApp } from "@/lib/whatsapp";
 import { BottomNav } from "@/components/BottomNav";
 import type { LanguageCode } from "@/types/sangini";
 
@@ -445,6 +449,53 @@ export default function OrganizerPage() {
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
+  };
+
+  const handleDownloadHistoryImage = (item: OrganizerHistoryItem) => {
+    const link = document.createElement("a");
+    link.href = item.afterImage;
+    link.download = `sangini-${item.detectedSpace.toLowerCase().replace(/[^a-z0-9]+/g, "-") || "organized"}.png`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+  };
+
+  const handleShareHistoryOnWhatsApp = async (item: OrganizerHistoryItem) => {
+    const shareText = `Look at my organized ${item.detectedSpace} makeover from Sangini!\n\nSteps:\n${item.steps
+      .map((s, i) => `${i + 1}. ${s}`)
+      .join("\n")}\n\nTry Sangini free: https://sangini-app.vercel.app/organizer`;
+
+    try {
+      if (
+        typeof navigator !== "undefined" &&
+        "share" in navigator &&
+        item.afterImage.startsWith("data:image/")
+      ) {
+        const res = await fetch(item.afterImage);
+        const blob = await res.blob();
+        const ext = blob.type.includes("png") ? "png" : "jpg";
+        const file = new File([blob], `sangini-after.${ext}`, { type: blob.type });
+        if (!navigator.canShare || navigator.canShare({ files: [file] })) {
+          await navigator.share({
+            title: `Sangini Makeover: ${item.detectedSpace}`,
+            text: shareText,
+            files: [file],
+          });
+          return;
+        }
+      }
+    } catch {
+      // User cancelled or file share unsupported — fall back to WhatsApp text link
+    }
+    openWhatsApp(shareText);
+  };
+
+  const handleDeleteHistoryItem = (id: string) => {
+    const next = deleteOrganizerHistoryItem(id);
+    setHistory(next);
+    if (activeResult?.id === id) {
+      setActiveResult(null);
+    }
   };
 
   const loadHistoryCard = (item: OrganizerHistoryItem) => {
@@ -868,39 +919,70 @@ export default function OrganizerPage() {
             </h3>
             <div className="grid grid-cols-1 gap-2.5">
               {history.map((item) => (
-                <button
+                <article
                   key={item.id}
-                  type="button"
-                  onClick={() => loadHistoryCard(item)}
-                  className="overflow-hidden rounded-2xl border border-primary/25 bg-surface-container-lowest text-left shadow-card transition active:scale-[0.98]"
+                  className="overflow-hidden rounded-2xl border border-primary/25 bg-surface-container-lowest shadow-card"
                 >
-                  <div className="grid h-32 grid-cols-2 gap-0.5 bg-background">
-                    <img
-                      src={item.beforeImage}
-                      alt="Before"
-                      className="h-full w-full object-cover"
-                    />
-                    <img
-                      src={item.afterImage}
-                      alt="After"
-                      className="h-full w-full object-cover"
-                    />
-                  </div>
-                  <div className="flex items-center justify-between gap-2 px-3.5 py-2.5">
-                    <div className="min-w-0">
-                      <p className="truncate text-sm font-semibold text-on-surface">
-                        {item.detectedSpace}
-                      </p>
-                      <p className="text-[11px] text-on-surface-variant">
-                        {formatDateTime(item.createdAt)}
-                      </p>
+                  <button
+                    type="button"
+                    onClick={() => loadHistoryCard(item)}
+                    className="block w-full text-left transition active:opacity-90"
+                  >
+                    <div className="grid h-32 grid-cols-2 gap-0.5 bg-background">
+                      <img
+                        src={item.beforeImage}
+                        alt="Before"
+                        className="h-full w-full object-cover"
+                      />
+                      <img
+                        src={item.afterImage}
+                        alt="After"
+                        className="h-full w-full object-cover"
+                      />
                     </div>
-                    <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-mint-soft px-2.5 py-1 text-[11px] font-semibold text-primary">
-                      <CheckCircle2 className="h-3.5 w-3.5" />
-                      Completed
-                    </span>
+                    <div className="flex items-center justify-between gap-2 px-3.5 py-2.5">
+                      <div className="min-w-0">
+                        <p className="truncate text-sm font-semibold text-on-surface">
+                          {item.detectedSpace}
+                        </p>
+                        <p className="text-[11px] text-on-surface-variant">
+                          {formatDateTime(item.createdAt)}
+                        </p>
+                      </div>
+                      <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-mint-soft px-2.5 py-1 text-[11px] font-semibold text-primary">
+                        <CheckCircle2 className="h-3.5 w-3.5" />
+                        Completed
+                      </span>
+                    </div>
+                  </button>
+
+                  <div className="grid grid-cols-3 gap-1.5 border-t border-outline-variant/50 bg-background/60 px-3 py-2">
+                    <button
+                      type="button"
+                      onClick={() => handleDownloadHistoryImage(item)}
+                      className="inline-flex min-h-[34px] items-center justify-center gap-1 rounded-lg bg-white px-2 text-[11px] font-semibold text-primary shadow-sm"
+                    >
+                      <Download className="h-3.5 w-3.5" />
+                      Save
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleShareHistoryOnWhatsApp(item)}
+                      className="inline-flex min-h-[34px] items-center justify-center gap-1 rounded-lg bg-mint-soft px-2 text-[11px] font-semibold text-primary"
+                    >
+                      <Share2 className="h-3.5 w-3.5" />
+                      WhatsApp
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteHistoryItem(item.id)}
+                      className="inline-flex min-h-[34px] items-center justify-center gap-1 rounded-lg bg-error-container/40 px-2 text-[11px] font-semibold text-error"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                      Delete
+                    </button>
                   </div>
-                </button>
+                </article>
               ))}
             </div>
           </section>

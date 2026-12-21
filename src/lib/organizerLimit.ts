@@ -205,3 +205,15 @@ export function saveOrganizerHistoryItem(
   }
   return next;
 }
+
+export function deleteOrganizerHistoryItem(id: string): OrganizerHistoryItem[] {
+  const next = getOrganizerHistory().filter((h) => h.id !== id);
+  if (typeof window !== "undefined") {
+    try {
+      window.localStorage.setItem(HISTORY_KEY, JSON.stringify(next));
+    } catch {
+      // ignore
+    }
+  }
+  return next;
+}
