@@ -1,5 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 
+export const runtime = "nodejs";
+export const maxDuration = 60;
+
 interface SuggestedProduct {
   title: string;
   price: number;
@@ -239,6 +242,7 @@ Rules:
     const res = await fetch(endpoint, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
+      signal: AbortSignal.timeout(12000),
       body: JSON.stringify({
         contents: [
           {
@@ -326,9 +330,9 @@ Rules:
         ? parsed.afterImagePrompt.trim()
         : defaultAfterPrompt;
 
-    // Stage 2A: Attempt Gemini Image-to-Image Makeover (gemini-2.5-flash-image)
+    // Stage 2A: Attempt Gemini Image-to-Image Makeover (gemini-2.5-flash-image) with fast 10s timeout
     let organizedImageBase64: string | null = null;
-    let organizedImageMimeType: string = "image/png";
+    let organizedImageMimeType: string = "image/jpeg";
     let imageSource: "gemini-image" | "pollinations-flux" | "none" = "none";
 
     try {
@@ -341,6 +345,7 @@ Rules:
       const imgRes = await fetch(imageEndpoint, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
+        signal: AbortSignal.timeout(10000),
         body: JSON.stringify({
           contents: [
             {
@@ -390,15 +395,20 @@ Rules:
       organizedImageBase64 = null;
     }
 
-    // Stage 2B: Guaranteed 100% Free No-Key Fallback (Pollinations Flux)
+    // Stage 2B: Guaranteed 100% Free No-Key Fallback (Pollinations Flux at fast 512x512)
     if (!organizedImageBase64) {
       try {
+        const concisePrompt = afterImagePrompt.slice(0, 320);
         const pollUrl = `https://image.pollinations.ai/prompt/${encodeURIComponent(
-          afterImagePrompt
-        )}?width=768&height=768&model=flux&nologo=true`;
+          concisePrompt
+        )}?width=512&height=512&model=flux&nologo=true&seed=${Date.now() % 10000}`;
         const pollRes = await fetch(pollUrl, {
           method: "GET",
           cache: "no-store",
+          signal: AbortSignal.timeout(22000),
+          headers: {
+            "User-Agent": "Mozilla/5.0 (compatible; SanginiApp/1.0)",
+          },
         });
         if (pollRes.ok) {
           const contentType = pollRes.headers.get("content-type") || "image/jpeg";
