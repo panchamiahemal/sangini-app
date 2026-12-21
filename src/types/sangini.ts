@@ -4,7 +4,7 @@ export type ToneMode = "saheli" | "didi";
 
 export type ExpenseCategory = "Milk" | "Kirana" | "Maid" | "Veggies" | "Bills" | "Other";
 
-export type DietaryPref = "Veg" | "Jain" | "Swaminarayan" | "Vaishnav";
+export type DietaryPref = "Veg" | "Jain" | "Swaminarayan" | "Non-Veg" | "Vaishnav";
 
 export type HunarTab = "kala" | "gyan" | "kamai";
 
@@ -138,7 +138,7 @@ export interface HunarPost {
 export interface ChatMessage {
   id: string;
   sender: "user" | "sangini";
-  kind: "text" | "tithi" | "dishes" | "receipt" | "note";
+  kind: "text" | "tithi" | "dishes" | "receipt" | "note" | "fallback" | "meal_alert";
   text: string;
   timestamp: string;
   expenseId?: string;

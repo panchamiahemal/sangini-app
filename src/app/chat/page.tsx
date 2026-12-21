@@ -5,6 +5,7 @@ import Link from "next/link";
 import {
   ArrowLeft,
   Award,
+  Bell,
   Camera,
   Check,
   CheckCheck,
@@ -28,6 +29,7 @@ import {
 import { useSangini } from "@/lib/store";
 import { SAMPLE_RECIPES, LANGUAGE_OPTIONS } from "@/lib/seed";
 import { LANG_PACKS, parseMultilingualInput } from "@/lib/i18n";
+import { getTimelyMealAlert, getCurrentSeason, resolvePrimaryFoodType, getRasoiPicks } from "@/lib/rasoiData";
 import { buildFamilyPollText, openWhatsApp } from "@/lib/whatsapp";
 import {
   startVoiceRecognition,
@@ -40,7 +42,7 @@ import { BottomNav } from "@/components/BottomNav";
 import { LanguagePickerSheet } from "@/components/LanguagePickerSheet";
 import type { DietaryPref, ExpenseCategory, ExpenseEntry } from "@/types/sangini";
 
-const DIETARY_CHIPS: DietaryPref[] = ["Veg", "Jain", "Swaminarayan", "Vaishnav"];
+const DIETARY_CHIPS: DietaryPref[] = ["Veg", "Jain", "Swaminarayan", "Non-Veg"];
 
 const EXPENSE_CATEGORIES: ExpenseCategory[] = [
   "Milk",
@@ -201,8 +203,54 @@ export default function ChatHubPage() {
   const [listening, setListening] = useState(false);
   const [voiceNotice, setVoiceNotice] = useState<string | null>(null);
   const [langSheetOpen, setLangSheetOpen] = useState(false);
+  const [alertSheetOpen, setAlertSheetOpen] = useState(false);
+  const [timelyAlert, setTimelyAlert] = useState(() => {
+    const now = new Date();
+    return getTimelyMealAlert(now.getHours(), now.getMinutes());
+  });
   const stopRecRef = useRef<(() => void) | null>(null);
   const bottomRef = useRef<HTMLDivElement | null>(null);
+
+  const season = getCurrentSeason();
+  const foodType = resolvePrimaryFoodType(state.profile.dietary);
+  const topMealPick = getRasoiPicks({
+    mealTime: timelyAlert.targetMeal,
+    dayIndex: new Date().getDay(),
+    foodType,
+    dietaryMode: "regular",
+  })[0];
+
+  const triggerBrowserNotification = (title: string, body: string) => {
+    if (typeof window === "undefined" || !("Notification" in window)) return;
+    if (Notification.permission === "granted") {
+      try {
+        new Notification(title, { body, icon: "/icon-192.svg" });
+      } catch {
+        // ignore restricted environments
+      }
+    } else if (Notification.permission === "default") {
+      Notification.requestPermission().then((perm) => {
+        if (perm === "granted") {
+          try {
+            new Notification(title, { body, icon: "/icon-192.svg" });
+          } catch {
+            // ignore
+          }
+        }
+      });
+    }
+  };
+
+  const handlePreviewAlert = (hour: number, minute: number) => {
+    const next = getTimelyMealAlert(hour, minute);
+    setTimelyAlert(next);
+    setAlertSheetOpen(false);
+    setView("thread");
+    triggerBrowserNotification(`Sangini • ${next.title}`, next.message);
+    if (state.profile.autoSpeak) {
+      speakText(next.message, state.profile.language);
+    }
+  };
 
   const dishes = SAMPLE_RECIPES.slice(0, 2);
   const currentLang =
@@ -266,6 +314,12 @@ export default function ChatHubPage() {
         kind: "receipt",
         text: parsed.replyText,
         expenseId: exp.id,
+      });
+    } else if (parsed.kind === "fallback") {
+      addChatMessage({
+        sender: "sangini",
+        kind: "fallback",
+        text: parsed.replyText,
       });
     } else {
       addChatMessage({
@@ -342,6 +396,15 @@ export default function ChatHubPage() {
           </div>
 
           <div className="flex items-center gap-1">
+            <button
+              type="button"
+              onClick={() => setAlertSheetOpen(true)}
+              aria-label="Preview timely meal alert"
+              title="Preview Timely Meal Alert"
+              className="inline-flex h-10 w-10 items-center justify-center rounded-full bg-primary-container text-white"
+            >
+              <Bell className="h-4 w-4" />
+            </button>
             <button
               type="button"
               onClick={() => setLangSheetOpen(true)}
@@ -599,6 +662,56 @@ export default function ChatHubPage() {
           onSelect={handleLanguageSelect}
           onClose={() => setLangSheetOpen(false)}
         />
+
+        {alertSheetOpen && (
+          <div
+            className="fixed inset-0 z-50 flex items-end justify-center bg-black/45 sm:items-center"
+            onClick={() => setAlertSheetOpen(false)}
+          >
+            <div
+              className="w-full max-w-[400px] rounded-t-3xl bg-surface-container-lowest p-5 shadow-2xl sm:rounded-3xl"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="mb-3 flex items-center justify-between">
+                <div>
+                  <h3 className="font-heading text-lg text-primary">
+                    🔔 Preview Timely Meal Alert
+                  </h3>
+                  <p className="text-xs text-on-surface-variant">
+                    See how Sangini nudges you at each meal time
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setAlertSheetOpen(false)}
+                  className="flex h-9 w-9 items-center justify-center rounded-full bg-surface-container-low"
+                >
+                  <X className="h-5 w-5" />
+                </button>
+              </div>
+              <div className="space-y-2">
+                {[
+                  { label: "Morning (6:00 – 10:30 AM)", h: 8, m: 30, emoji: "🌅" },
+                  { label: "Lunch (10:31 AM – 3:30 PM)", h: 12, m: 0, emoji: "🍽️" },
+                  { label: "Snacks (3:31 – 6:30 PM)", h: 16, m: 30, emoji: "☕" },
+                  { label: "Dinner (6:31 – 10:30 PM)", h: 19, m: 30, emoji: "🌙" },
+                ].map((slot) => (
+                  <button
+                    key={slot.label}
+                    type="button"
+                    onClick={() => handlePreviewAlert(slot.h, slot.m)}
+                    className="flex min-h-[46px] w-full items-center justify-between rounded-xl border border-outline-variant bg-surface-container-low px-3.5 text-left text-xs font-semibold text-on-surface transition active:scale-[0.98]"
+                  >
+                    <span>
+                      {slot.emoji} {slot.label}
+                    </span>
+                    <span className="text-primary">Preview →</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+        )}
       </div>
     );
   }
@@ -635,6 +748,15 @@ export default function ChatHubPage() {
         <div className="flex items-center gap-1">
           <button
             type="button"
+            onClick={() => setAlertSheetOpen(true)}
+            aria-label="Preview timely meal alert"
+            title="Preview Timely Meal Alert"
+            className="inline-flex h-10 w-10 items-center justify-center rounded-full bg-primary-container text-white"
+          >
+            <Bell className="h-4 w-4" />
+          </button>
+          <button
+            type="button"
             onClick={handleToggleAutoSpeak}
             aria-label="Toggle voice"
             className={`inline-flex h-10 w-10 items-center justify-center rounded-full ${
@@ -655,11 +777,42 @@ export default function ChatHubPage() {
       </header>
 
       <main className="flex flex-1 flex-col gap-3 overflow-y-auto px-3 pb-36 pt-4">
-        {/* Date / Tithi Pill */}
-        <div className="flex justify-center">
+        {/* Date / Tithi & Season Pill */}
+        <div className="flex flex-col items-center gap-1">
           <span className="rounded-full bg-surface-container px-3 py-1 text-[11px] font-medium text-on-surface-variant shadow-sm">
-            TODAY • SHRAVANA EKADASHI
+            TODAY • SHRAVANA EKADASHI • {season.emoji} {season.label.split(" • ")[0]}
           </span>
+        </div>
+
+        {/* Timely Sangini Meal-Picker Notification Card (Live Clock + Demo Preview) */}
+        <div className="max-w-[94%] self-start rounded-2xl rounded-tl-sm border border-secondary/35 bg-saffron-soft p-3.5 shadow-sm">
+          <div className="mb-1 flex items-center justify-between gap-2">
+            <span className="inline-flex items-center gap-1 rounded-full bg-secondary px-2 py-0.5 text-[10px] font-semibold text-white">
+              <Bell className="h-3 w-3" />
+              {timelyAlert.title}
+            </span>
+            <button
+              type="button"
+              onClick={() => setAlertSheetOpen(true)}
+              className="text-[10px] font-semibold text-secondary underline"
+            >
+              Preview Timely Meal Alert
+            </button>
+          </div>
+          <p className="text-sm font-semibold leading-snug text-on-surface">
+            {timelyAlert.message}
+          </p>
+          <div className="mt-2.5 flex items-center gap-2">
+            <Link
+              href="/rasoi"
+              className="inline-flex min-h-[34px] items-center rounded-full bg-primary px-3 text-[11px] font-semibold text-white"
+            >
+              🍽️ Open Aaj Ki Rasoi
+            </Link>
+            <span className="text-[11px] font-medium text-secondary">
+              {foodType} mode active
+            </span>
+          </div>
         </div>
 
         {/* Progressive 1-Question Check-In */}
@@ -688,34 +841,38 @@ export default function ChatHubPage() {
           </div>
         </div>
 
-        {/* Photo-backed MealSuggestionCard */}
+        {/* Photo-backed MealSuggestionCard (strictly respects meal type & food preference) */}
         <article className="max-w-[92%] self-start rounded-2xl rounded-tl-sm border border-outline-variant bg-bubble-incoming p-3.5 shadow-sm">
           <div className="mb-2 flex items-center justify-between gap-2">
             <span className="rounded-full bg-saffron-soft px-2.5 py-0.5 text-[11px] font-medium text-secondary">
-              Ekadashi Special
+              {topMealPick.dietBadge} • {season.emoji}
             </span>
             <span className="text-[11px] text-on-surface-variant tabular-nums">
-              20 mins • {state.profile.familySize} servings
+              {topMealPick.meta}
             </span>
           </div>
           <img
-            src={STITCH_MEDIA.sabudanaKhichdi}
-            alt="Sabudana Khichdi with roasted peanuts and curd"
+            src={topMealPick.image}
+            alt={topMealPick.name}
             className="h-36 w-full rounded-xl object-cover"
           />
           <h3 className="mt-2 text-base font-semibold text-on-surface">
-            Sabudana Khichdi &amp; Curd
+            {topMealPick.name}
           </h3>
           <p className="text-xs text-on-surface-variant">
             Home cook cost:{" "}
-            <span className="font-mono font-semibold text-success tabular-nums">₹85</span> •
-            Order-in est:{" "}
-            <span className="font-mono font-semibold text-on-surface tabular-nums">₹420</span>
+            <span className="font-mono font-semibold text-success tabular-nums">
+              ₹{topMealPick.homeCost}
+            </span>{" "}
+            • Order-in est:{" "}
+            <span className="font-mono font-semibold text-on-surface tabular-nums">
+              ₹{topMealPick.orderCost}
+            </span>
           </p>
           <div className="mt-3 flex flex-wrap gap-2">
             <a
               href={`https://www.youtube.com/results?search_query=${encodeURIComponent(
-                dishes[0].youtubeQuery
+                `${topMealPick.name} recipe`
               )}`}
               target="_blank"
               rel="noopener noreferrer"
@@ -788,6 +945,36 @@ export default function ChatHubPage() {
                     onUpdate={(patch) => updateExpense(expense.id, patch)}
                     onUndo={() => deleteExpense(expense.id)}
                   />
+                </div>
+              );
+            }
+
+            if (msg.kind === "fallback") {
+              return (
+                <div key={msg.id} className="flex flex-col items-start gap-2">
+                  <div className="max-w-[90%] rounded-2xl rounded-tl-sm border border-primary/20 bg-bubble-incoming p-3.5 text-sm leading-relaxed text-on-surface shadow-sm">
+                    <p>{msg.text}</p>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    <Link
+                      href="/rasoi"
+                      className="inline-flex min-h-[36px] items-center gap-1 rounded-full border border-primary/25 bg-saffron-soft px-3 text-xs font-semibold text-secondary"
+                    >
+                      🍽️ Aaj Ki Rasoi
+                    </Link>
+                    <Link
+                      href="/hisab"
+                      className="inline-flex min-h-[36px] items-center gap-1 rounded-full border border-primary/25 bg-mint-soft px-3 text-xs font-semibold text-primary"
+                    >
+                      📒 Log Ghar Hisab
+                    </Link>
+                    <Link
+                      href="/hunar"
+                      className="inline-flex min-h-[36px] items-center gap-1 rounded-full border border-tertiary/25 bg-[#FCECE4] px-3 text-xs font-semibold text-tertiary"
+                    >
+                      ✨ Mera Hunar
+                    </Link>
+                  </div>
                 </div>
               );
             }
@@ -895,6 +1082,56 @@ export default function ChatHubPage() {
         onSelect={handleLanguageSelect}
         onClose={() => setLangSheetOpen(false)}
       />
+
+      {alertSheetOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-end justify-center bg-black/45 sm:items-center"
+          onClick={() => setAlertSheetOpen(false)}
+        >
+          <div
+            className="w-full max-w-[400px] rounded-t-3xl bg-surface-container-lowest p-5 shadow-2xl sm:rounded-3xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="mb-3 flex items-center justify-between">
+              <div>
+                <h3 className="font-heading text-lg text-primary">
+                  🔔 Preview Timely Meal Alert
+                </h3>
+                <p className="text-xs text-on-surface-variant">
+                  See how Sangini nudges you at each meal time
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setAlertSheetOpen(false)}
+                className="flex h-9 w-9 items-center justify-center rounded-full bg-surface-container-low"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+            <div className="space-y-2">
+              {[
+                { label: "Morning (6:00 – 10:30 AM)", h: 8, m: 30, emoji: "🌅" },
+                { label: "Lunch (10:31 AM – 3:30 PM)", h: 12, m: 0, emoji: "🍽️" },
+                { label: "Snacks (3:31 – 6:30 PM)", h: 16, m: 30, emoji: "☕" },
+                { label: "Dinner (6:31 – 10:30 PM)", h: 19, m: 30, emoji: "🌙" },
+              ].map((slot) => (
+                <button
+                  key={slot.label}
+                  type="button"
+                  onClick={() => handlePreviewAlert(slot.h, slot.m)}
+                  className="flex min-h-[46px] w-full items-center justify-between rounded-xl border border-outline-variant bg-surface-container-low px-3.5 text-left text-xs font-semibold text-on-surface transition active:scale-[0.98]"
+                >
+                  <span>
+                    {slot.emoji} {slot.label}
+                  </span>
+                  <span className="text-primary">Preview →</span>
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

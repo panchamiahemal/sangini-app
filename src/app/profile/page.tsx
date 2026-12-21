@@ -22,7 +22,7 @@ import { LANGUAGE_OPTIONS } from "@/lib/seed";
 import { LanguagePickerSheet } from "@/components/LanguagePickerSheet";
 import { BottomNav } from "@/components/BottomNav";
 import { FeedbackFab } from "@/components/FeedbackFab";
-import type { FamilyRelation } from "@/types/sangini";
+import type { DietaryPref, FamilyRelation } from "@/types/sangini";
 
 export default function ProfilePage() {
   const router = useRouter();
@@ -187,6 +187,35 @@ export default function ProfilePage() {
               <UserCheck className="h-4 w-4" />
               Didi / Ma&apos;am
             </button>
+          </div>
+
+          <div className="border-t border-outline-variant/60 pt-2.5">
+            <p className="mb-2 text-xs font-semibold text-on-surface">
+              Family Food Preference (Strictly filters 7-day Rasoi)
+            </p>
+            <div className="grid grid-cols-2 gap-2">
+              {(["Veg", "Jain", "Swaminarayan", "Non-Veg"] as DietaryPref[]).map((opt) => {
+                const active = state.profile.dietary.includes(opt);
+                return (
+                  <button
+                    key={opt}
+                    type="button"
+                    onClick={() => {
+                      updateProfile({ dietary: [opt] });
+                      setToast(`Food preference set to ${opt}`);
+                      setTimeout(() => setToast(null), 2200);
+                    }}
+                    className={`min-h-[40px] rounded-xl border text-xs font-semibold transition ${
+                      active
+                        ? "border-primary bg-mint-soft text-primary"
+                        : "border-outline-variant bg-white text-on-surface"
+                    }`}
+                  >
+                    {opt}
+                  </button>
+                );
+              })}
+            </div>
           </div>
         </section>
 

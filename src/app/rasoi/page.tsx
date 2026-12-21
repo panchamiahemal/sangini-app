@@ -18,22 +18,27 @@ import {
 import { useSangini } from "@/lib/store";
 import {
   ENGLISH_DAYS,
-  FASTING_LUNCH_MENUS,
   GUJARATI_DAYS,
-  MEAL_MENUS,
   MEAL_TIME_TABS,
   MONTHS_SHORT,
+  SEVEN_DAY_LABELS,
+  getCurrentSeason,
+  getRasoiPicks,
   getTithiLine,
+  resolvePrimaryFoodType,
   type DietaryMenuMode,
+  type FoodTypeFilter,
   type MealTimeKey,
 } from "@/lib/rasoiData";
 import { openWhatsApp } from "@/lib/whatsapp";
 import { BottomNav } from "@/components/BottomNav";
 
-export default function SmartRasoiPage() {
-  const { state, lockApp } = useSangini();
+const FOOD_TYPES: FoodTypeFilter[] = ["Veg", "Jain", "Swaminarayan", "Non-Veg"];
 
-  const [dayOffset, setDayOffset] = useState<number>(0);
+export default function SmartRasoiPage() {
+  const { state, updateProfile, lockApp } = useSangini();
+
+  const [dayOffset, setDayOffset] = useState<number>(0); // 0 = Today, 1..6 rotating week
   const [activeMealTime, setActiveMealTime] = useState<MealTimeKey>("lunch");
   const [dietaryMode, setDietaryMode] = useState<DietaryMenuMode>("regular");
   const [selectedDishIdx, setSelectedDishIdx] = useState<number>(0);
@@ -42,6 +47,9 @@ export default function SmartRasoiPage() {
   const [selectedRecipient, setSelectedRecipient] = useState<string>("Family Group");
   const [pollSuggestion, setPollSuggestion] = useState<string>("");
   const [toast, setToast] = useState<string | null>(null);
+
+  const foodType = resolvePrimaryFoodType(state.profile.dietary);
+  const season = getCurrentSeason();
 
   const showToast = (msg: string) => {
     setToast(msg);
@@ -56,19 +64,30 @@ export default function SmartRasoiPage() {
   }, [dayOffset]);
 
   const picks = useMemo(() => {
-    if (activeMealTime === "lunch" && dietaryMode === "fasting") {
-      return FASTING_LUNCH_MENUS;
-    }
-    return MEAL_MENUS[activeMealTime];
-  }, [activeMealTime, dietaryMode]);
+    return getRasoiPicks({
+      mealTime: activeMealTime,
+      dayIndex: dayOffset,
+      foodType,
+      dietaryMode,
+    });
+  }, [activeMealTime, dayOffset, foodType, dietaryMode]);
 
   const selectedDish = picks[selectedDishIdx] || picks[0];
+  const activeTabMeta = MEAL_TIME_TABS.find((t) => t.key === activeMealTime);
+
+  const isThaliSlot = activeMealTime === "lunch" || activeMealTime === "dinner";
+  const isSingleBowl = activeMealTime === "dessert";
 
   const handleShiftDay = (delta: number) => {
-    const next = Math.max(-1, Math.min(1, dayOffset + delta));
+    const next = Math.max(-1, Math.min(6, dayOffset + delta));
     setDayOffset(next);
     setSelectedDishIdx(0);
-    setDietaryMode(next === 0 ? dietaryMode : "regular");
+    setDietaryMode("regular");
+  };
+
+  const handleSelectDayIndex = (idx: number) => {
+    setDayOffset(idx);
+    setSelectedDishIdx(0);
   };
 
   const handleMealTab = (key: MealTimeKey) => {
@@ -77,9 +96,13 @@ export default function SmartRasoiPage() {
     setShowMore(false);
   };
 
-  const handleDietaryMode = (mode: DietaryMenuMode) => {
-    setDietaryMode(mode);
+  const handleFoodTypeChange = (next: FoodTypeFilter) => {
+    updateProfile({ dietary: [next] });
     setSelectedDishIdx(0);
+    if (next !== "Veg" && dietaryMode === "fasting") {
+      setDietaryMode("regular");
+    }
+    showToast(`Menu filtered strictly for ${next}`);
   };
 
   const handleSendPoll = () => {
@@ -87,7 +110,7 @@ export default function SmartRasoiPage() {
     const extra = pollSuggestion.trim() ? `\n➕ Suggestion: ${pollSuggestion.trim()}` : "";
     const msg = [
       `🍽️ *Aaj Ki Rasoi Poll (${selectedRecipient})*`,
-      `${formattedDateLine}`,
+      `${formattedDateLine} • ${foodType}`,
       `${getTithiLine(dayOffset, dietaryMode)}`,
       ``,
       `What should we prepare today?`,
@@ -109,8 +132,6 @@ export default function SmartRasoiPage() {
       .map((m) => m.name.split(" ")[0]),
   ];
 
-  const dietaryLabel = state.profile.dietary.join(" / ") || "Veg";
-
   return (
     <div className="flex min-h-screen flex-col bg-background">
       {/* Contextual Header */}
@@ -126,7 +147,7 @@ export default function SmartRasoiPage() {
           <div>
             <h1 className="font-heading text-lg leading-tight">Aaj Ki Rasoi</h1>
             <p className="text-[11px] text-on-primary-container">
-              Family of {state.profile.familySize} • {dietaryLabel} • {state.profile.city}
+              Family of {state.profile.familySize} • {foodType} • {state.profile.city}
             </p>
           </div>
         </div>
@@ -141,7 +162,7 @@ export default function SmartRasoiPage() {
       </header>
 
       <main className="flex flex-1 flex-col gap-3 px-3 pb-28 pt-3">
-        {/* 1. Live Date, Day & Hindu Tithi Calendar Strip */}
+        {/* 1. Live Date, Day, Hindu Tithi & Season Strip */}
         <section className="flex flex-col gap-2 rounded-2xl border border-outline-variant bg-saffron-soft p-3 shadow-sm">
           <div className="flex items-center justify-between gap-2">
             <button
@@ -175,6 +196,56 @@ export default function SmartRasoiPage() {
               Tithi
             </span>
           </div>
+
+          {/* Season tag */}
+          <div className="flex items-center justify-between rounded-xl bg-white/75 px-2.5 py-1.5 text-[11px]">
+            <span className="font-semibold text-primary">
+              {season.emoji} {season.label}
+            </span>
+            <span className="text-[10px] text-on-surface-variant">7-Day Rotation</span>
+          </div>
+
+          {/* Day 1 – Day 7 Non-Repeating Cycle Pills */}
+          <div className="flex gap-1.5 overflow-x-auto pt-0.5">
+            {SEVEN_DAY_LABELS.map((label, idx) => {
+              const active = dayOffset === idx;
+              return (
+                <button
+                  key={label}
+                  type="button"
+                  onClick={() => handleSelectDayIndex(idx)}
+                  className={`min-h-[30px] shrink-0 rounded-full px-3 text-[11px] font-semibold transition ${
+                    active
+                      ? "bg-primary text-white shadow-sm"
+                      : "border border-outline-variant bg-white text-on-surface"
+                  }`}
+                >
+                  {idx === 0 ? "Today" : label}
+                </button>
+              );
+            })}
+          </div>
+        </section>
+
+        {/* Strict Food-Type Filter (Veg / Jain / Swaminarayan / Non-Veg) */}
+        <section className="flex items-center gap-1.5 overflow-x-auto">
+          {FOOD_TYPES.map((ft) => {
+            const active = foodType === ft;
+            return (
+              <button
+                key={ft}
+                type="button"
+                onClick={() => handleFoodTypeChange(ft)}
+                className={`min-h-[36px] shrink-0 rounded-full border px-3.5 text-xs font-semibold transition active:scale-95 ${
+                  active
+                    ? "border-primary bg-primary text-white"
+                    : "border-outline-variant bg-surface-container-lowest text-on-surface"
+                }`}
+              >
+                {ft}
+              </button>
+            );
+          })}
         </section>
 
         {/* 2. 6 Vertical 2-Column Meal-Time Tabs */}
@@ -202,51 +273,64 @@ export default function SmartRasoiPage() {
           </div>
         </section>
 
-        {/* 3. Today's Picks Card + Fasting/Regular Toggle + Complete Thali Menu */}
+        {/* 3. Today's Picks Card + Fasting/Regular Toggle + Meal-Type Specific Menu */}
         <section className="flex flex-col gap-3 rounded-2xl border border-outline-variant bg-surface-container-lowest p-3 shadow-sm">
           <div className="flex items-center justify-between gap-2">
-            <h2 className="flex items-center gap-1.5 text-sm font-semibold text-on-surface">
-              <UtensilsCrossed className="h-4 w-4 text-primary" />
-              Today&apos;s Picks
-            </h2>
-            <div
-              className="inline-flex items-center rounded-full border border-outline-variant bg-surface-container p-0.5"
-              role="group"
-              aria-label="Menu dietary mode"
-            >
-              <button
-                type="button"
-                aria-pressed={dietaryMode === "fasting"}
-                onClick={() => handleDietaryMode("fasting")}
-                className={`rounded-full px-3 py-1 text-[11px] font-semibold transition ${
-                  dietaryMode === "fasting"
-                    ? "bg-primary text-white"
-                    : "text-on-surface-variant"
-                }`}
-              >
-                Fasting
-              </button>
-              <button
-                type="button"
-                aria-pressed={dietaryMode === "regular"}
-                onClick={() => handleDietaryMode("regular")}
-                className={`rounded-full px-3 py-1 text-[11px] font-semibold transition ${
-                  dietaryMode === "regular"
-                    ? "bg-primary text-white"
-                    : "text-on-surface-variant"
-                }`}
-              >
-                Regular
-              </button>
+            <div>
+              <h2 className="flex items-center gap-1.5 text-sm font-semibold text-on-surface">
+                <UtensilsCrossed className="h-4 w-4 text-primary" />
+                Today&apos;s Picks
+              </h2>
+              <p className="text-[10px] text-on-surface-variant">
+                {activeTabMeta?.formatHint} • Strictly {foodType}
+              </p>
             </div>
+            {activeMealTime === "lunch" && (
+              <div
+                className="inline-flex items-center rounded-full border border-outline-variant bg-surface-container p-0.5"
+                role="group"
+                aria-label="Menu dietary mode"
+              >
+                <button
+                  type="button"
+                  aria-pressed={dietaryMode === "fasting"}
+                  onClick={() => {
+                    setDietaryMode("fasting");
+                    setSelectedDishIdx(0);
+                  }}
+                  className={`rounded-full px-3 py-1 text-[11px] font-semibold transition ${
+                    dietaryMode === "fasting"
+                      ? "bg-primary text-white"
+                      : "text-on-surface-variant"
+                  }`}
+                >
+                  Fasting
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={dietaryMode === "regular"}
+                  onClick={() => {
+                    setDietaryMode("regular");
+                    setSelectedDishIdx(0);
+                  }}
+                  className={`rounded-full px-3 py-1 text-[11px] font-semibold transition ${
+                    dietaryMode === "regular"
+                      ? "bg-primary text-white"
+                      : "text-on-surface-variant"
+                  }`}
+                >
+                  Regular
+                </button>
+              </div>
+            )}
           </div>
 
           {/* 3 Dual-Line Selectable Dish Cards */}
           <div className="grid grid-cols-3 gap-1.5" role="radiogroup">
             {picks.map((pick, idx) => {
               const active = idx === selectedDishIdx;
-              const sabziName = pick.items[0]?.name || pick.shortName;
-              const rotiName = pick.items[1]?.name || "";
+              const line1 = pick.items[0]?.name || pick.shortName;
+              const line2 = pick.items[1]?.name || (isSingleBowl ? "Single Bowl" : "");
               return (
                 <button
                   key={pick.id}
@@ -260,32 +344,37 @@ export default function SmartRasoiPage() {
                 >
                   <img
                     src={pick.image}
-                    alt={sabziName}
+                    alt={line1}
                     className="h-14 w-full rounded-lg object-cover"
                   />
                   <span className="w-full break-words text-[11px] font-semibold leading-tight text-on-surface">
-                    {sabziName}
+                    {line1}
                   </span>
                   <span className="w-full break-words text-[10px] leading-tight text-on-surface-variant">
-                    {rotiName}
+                    {line2}
                   </span>
                 </button>
               );
             })}
           </div>
 
-          {/* 4. Visible Complete Thali Menu Grid */}
+          {/* 4. Strict Meal-Type Menu Card (NO Thali for Breakfast/Snacks/Dessert) */}
           <div className="flex flex-col gap-2.5 rounded-xl border border-outline-variant bg-surface-container-low p-3">
             <div className="flex items-start justify-between gap-2">
               <h3 className="text-sm font-semibold leading-snug text-on-surface">
-                Complete Menu: {selectedDish.name}
+                {isThaliSlot ? "Complete Thali: " : ""}
+                {selectedDish.name}
               </h3>
               <span className="shrink-0 text-[11px] text-on-surface-variant tabular-nums">
                 {selectedDish.meta}
               </span>
             </div>
 
-            <div className="grid grid-cols-2 gap-1.5">
+            <div
+              className={`grid gap-1.5 ${
+                isSingleBowl ? "grid-cols-1" : "grid-cols-2"
+              }`}
+            >
               {selectedDish.items.map((item, idx) => (
                 <div
                   key={`${item.role}-${idx}`}
@@ -335,7 +424,7 @@ export default function SmartRasoiPage() {
           {/* Primary Recipe Button */}
           <a
             href={`https://www.youtube.com/results?search_query=${encodeURIComponent(
-              `${selectedDish.name} gujarati recipe`
+              `${selectedDish.name} ${foodType} recipe`
             )}`}
             target="_blank"
             rel="noopener noreferrer"

@@ -16,7 +16,7 @@ import {
 import { useSangini } from "@/lib/store";
 import { LANGUAGE_OPTIONS } from "@/lib/seed";
 import { STITCH_MEDIA } from "@/lib/media";
-import type { LanguageCode, ToneMode } from "@/types/sangini";
+import type { DietaryPref, LanguageCode, ToneMode } from "@/types/sangini";
 
 const GREETING_PREVIEW: Record<LanguageCode, string> = {
   gu: "Namaste! Hu tamari Sangini chhu.",
@@ -29,11 +29,12 @@ const GREETING_PREVIEW: Record<LanguageCode, string> = {
 
 export default function WelcomeOnboardingPage() {
   const router = useRouter();
-  const { state, hydrated, completeOnboarding } = useSangini();
+  const { state, hydrated, completeOnboarding, updateProfile } = useSangini();
 
   const [step, setStep] = useState<"welcome" | "setup">("welcome");
   const [language, setLanguage] = useState<LanguageCode>("gu");
   const [tone, setTone] = useState<ToneMode>("saheli");
+  const [foodType, setFoodType] = useState<DietaryPref>("Veg");
   const [name, setName] = useState("Meera Patel");
   const [city, setCity] = useState("Jetpur");
 
@@ -43,6 +44,9 @@ export default function WelcomeOnboardingPage() {
       setTone(state.profile.tone);
       setName(state.profile.name);
       setCity(state.profile.city);
+      if (state.profile.dietary[0]) {
+        setFoodType(state.profile.dietary[0]);
+      }
     }
   }, [hydrated, state.profile]);
 
@@ -54,6 +58,7 @@ export default function WelcomeOnboardingPage() {
       language,
       tone,
     });
+    updateProfile({ dietary: [foodType] });
     router.push("/chat");
   };
 
@@ -317,6 +322,32 @@ export default function WelcomeOnboardingPage() {
                 className="min-h-[48px] w-full rounded-xl border border-outline-variant bg-surface-container-lowest px-3 text-sm text-on-surface outline-none focus:border-primary"
               />
             </label>
+          </div>
+        </section>
+
+        {/* Step 4: Food Preference (Strict Filter for Rasoi) */}
+        <section className="space-y-2">
+          <h2 className="text-sm font-semibold text-on-surface">
+            4. Family food preference
+          </h2>
+          <div className="grid grid-cols-2 gap-2">
+            {(["Veg", "Jain", "Swaminarayan", "Non-Veg"] as DietaryPref[]).map((opt) => {
+              const active = foodType === opt;
+              return (
+                <button
+                  key={opt}
+                  type="button"
+                  onClick={() => setFoodType(opt)}
+                  className={`min-h-[42px] rounded-xl px-3 text-xs font-semibold transition ${
+                    active
+                      ? "border-2 border-primary bg-mint-soft text-primary"
+                      : "border border-outline-variant bg-surface-container-lowest text-on-surface"
+                  }`}
+                >
+                  {opt}
+                </button>
+              );
+            })}
           </div>
         </section>
 

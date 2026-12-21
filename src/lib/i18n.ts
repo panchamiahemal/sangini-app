@@ -8,6 +8,7 @@ export interface LangPack {
   maidNoteReply: string;
   noteTag: string;
   noteReply: (text: string) => string;
+  learningStageReply: string;
   voiceChips: string[];
   listeningLabel: string;
   voiceFallback: string;
@@ -23,6 +24,8 @@ export const LANG_PACKS: Record<LanguageCode, LangPack> = {
     maidNoteReply: "નોંધાઈ ગયું! આ રજા તમારા માસિક હિસાબમાં સાચવી લીધી છે.",
     noteTag: "ઘરની નોંધ",
     noteReply: (text) => `બરાબર! મેં "${text}" તમારી સંગીની ડાયરીમાં નોંધી લીધું છે.`,
+    learningStageReply:
+      "માફ કરજો, હું હજુ શીખી રહી છું 🌸 અત્યારે હું ફક્ત આજની રસોઈ, ઘરનો હિસાબ, રૂમ ઓર્ગેનાઈઝર અને મેરા હુનર માં જ તમારી મદદ કરી શકું છું. નવા ફીચર્સ આવશે એટલે હું તમને સૌથી પહેલા જણાવીશ!",
     voiceChips: ["2L દૂધ 130 રૂપિયા", "કમલાબાઈ આજે રજા પર છે", "શાકભાજી 95 રૂપિયા"],
     listeningLabel: "ગુજરાતીમાં સાંભળી રહી છું...",
     voiceFallback: "માઈક બંધ છે — નીચે આપેલી વોઈસ ચિપ પર ટેપ કરો!",
@@ -36,9 +39,11 @@ export const LANG_PACKS: Record<LanguageCode, LangPack> = {
     maidNoteReply: "नोट कर लिया! यह छुट्टी मैंने आपके मासिक रिकॉर्ड में सेव कर दी है।",
     noteTag: "घर की डायरी",
     noteReply: (text) => `ठीक है! मैंने "${text}" आपकी संगीनी डायरी में लिख लिया है।`,
+    learningStageReply:
+      "माफ़ कीजिए, मैं अभी सीख रही हूँ 🌸 अभी मैं सिर्फ़ आज की रसोई, घर का हिसाब, रूम ऑर्गनाइज़र और मेरा हुनर में ही आपकी मदद कर सकती हूँ। नए अपडेट्स आते ही मैं आपको ज़रूर बताऊँगी!",
     voiceChips: ["2L दूध 130 रुपये", "कमलाबाई आज छुट्टी पर है", "सब्जी 95 रुपये"],
     listeningLabel: "हिन्दी में सुन रही हूँ...",
-    voiceFallback: "माइक अनुमति बंद है — नीचे दी गई चॉप/चिप पर टैप करें!",
+    voiceFallback: "माइक अनुमति बंद है — नीचे दी गई चिप पर टैप करें!",
   },
   mr: {
     greeting: (name) => `नमस्कार ${name}! मी तुमची संगीनी आहे. मी तुम्हाला कशी मदत करू?`,
@@ -49,6 +54,8 @@ export const LANG_PACKS: Record<LanguageCode, LangPack> = {
     maidNoteReply: "नोंद झाले! ही सुट्टी तुमच्या मासिक हिशोबात जतन केली आहे.",
     noteTag: "घरातील नोंद",
     noteReply: (text) => `छान! मी "${text}" तुमच्या संगीनी डायरीत नोंदवले आहे.`,
+    learningStageReply:
+      "माफ करा, मी अजून शिकत आहे 🌸 सध्या मी फक्त आजची रसोई, घराचा हिशोब, रूम ऑर्गनायझर आणि मेरा हुनर यातच मदत करू शकते. नवीन फीचर्स येताच मी तुम्हाला नक्की सांगेन!",
     voiceChips: ["2L दूध 130 रुपये", "कमलाबाई आज सुट्टीवर आहेत", "भाजी 95 रुपये"],
     listeningLabel: "मराठीत ऐकत आहे...",
     voiceFallback: "माइक परवानगी नाही — खालील चिपवर टॅप करा!",
@@ -62,6 +69,8 @@ export const LANG_PACKS: Record<LanguageCode, LangPack> = {
     maidNoteReply: "குறித்துக்கொண்டேன்! இந்த விடுமுறை மாத கணக்கில் சேமிக்கப்பட்டுள்ளது.",
     noteTag: "வீட்டுக் குறிப்பு",
     noteReply: (text) => `சரி! "${text}" என்பதை உங்கள் சங்கீனி குறிப்பேட்டில் சேமித்துவிட்டேன்.`,
+    learningStageReply:
+      "மன்னிக்கவும், நான் இன்னும் கற்றுக்கொண்டு இருக்கிறேன் 🌸 இப்போது சமையல், வீட்டு கணக்கு, அறை ஒழுங்கமைப்பு மற்றும் மேரா ஹுனர் ஆகியவற்றில் மட்டுமே உதவ முடியும்!",
     voiceChips: ["2L பால் 130 ரூபாய்", "வேலைக்காரி இன்று விடுமுறை", "காய்கறி 95 ரூபாய்"],
     listeningLabel: "தமிழில் கேட்கிறேன்...",
     voiceFallback: "மைக் அனுமதி இல்லை — கீழே உள்ள சிப்பைத் தட்டவும்!",
@@ -75,6 +84,8 @@ export const LANG_PACKS: Record<LanguageCode, LangPack> = {
     maidNoteReply: "Noted! Ye chhutti maine aapke monthly record mein save kar li hai.",
     noteTag: "Household Note",
     noteReply: (text) => `Got it! Maine "${text}" aapki Sangini diary mein likh liya.`,
+    learningStageReply:
+      "Maaf kijiye, main abhi seekh rahi hoon 🌸 Abhi main sirf Aaj Ki Rasoi, Ghar Hisab, Room Organizer aur Mera Hunar mein hi madad kar sakti hoon. Naye features aate hi aapko sabse pehle bataungi!",
     voiceChips: ["2L Doodh 130 rupiya", "Kamlabai aaj rja par che", "Shakbhaji 95 rupiya"],
     listeningLabel: "Sun rahi hoon...",
     voiceFallback: "Mic permission blocked — tap a quick voice chip below!",
@@ -89,18 +100,20 @@ export const LANG_PACKS: Record<LanguageCode, LangPack> = {
       "Noted! I saved this maid leave in your monthly record so you remember at salary time.",
     noteTag: "Household Note",
     noteReply: (text) => `Got it! I noted "${text}" in your Sangini diary.`,
+    learningStageReply:
+      "I'm still in my learning stage 🌸 Right now I can only help you with daily meals, Ghar Hisab, room organizing, and Mera Hunar—but I will notify you as soon as I learn new skills!",
     voiceChips: ["2L Milk 130 rupees", "Maid on leave today", "Vegetables 95 rupees"],
     listeningLabel: "Listening in English...",
     voiceFallback: "Mic permission blocked — tap a quick voice chip below!",
   },
 };
 
-/** Offline multilingual parser supporting Gujarati, Hindi, Marathi, Tamil, Hinglish & English */
+/** Offline multilingual parser supporting core modules + graceful "Learning Stage" fallback */
 export function parseMultilingualInput(
   input: string,
   language: LanguageCode
 ): {
-  kind: "expense" | "note";
+  kind: "expense" | "note" | "fallback";
   title: string;
   amount?: number;
   category?: ExpenseCategory;
@@ -108,9 +121,9 @@ export function parseMultilingualInput(
   replyText: string;
 } {
   const pack = LANG_PACKS[language] || LANG_PACKS.en;
-  const lower = input.toLowerCase();
+  const lower = input.toLowerCase().trim();
 
-  // Maid / leave keywords across languages
+  // 1. Maid / leave keywords across languages
   const leaveKeywords = [
     "rja",
     "raja",
@@ -120,6 +133,7 @@ export function parseMultilingualInput(
     "absent",
     "kamlabai",
     "sunita",
+    "maid",
     "રજા",
     "કામવાળી",
     "કમલાબાઈ",
@@ -139,7 +153,7 @@ export function parseMultilingualInput(
     };
   }
 
-  // Extract amount number
+  // 2. Extract amount number (expense entry)
   const matches = input.match(/\d+(?:\.\d+)?/g) || [];
   let amount = 0;
   if (matches.length >= 2) {
@@ -180,10 +194,55 @@ export function parseMultilingualInput(
     };
   }
 
+  // 3. Recognized core module topic (note / diary save)
+  const coreKeywords = [
+    "rasoi",
+    "khana",
+    "lunch",
+    "dinner",
+    "breakfast",
+    "tiffin",
+    "recipe",
+    "thali",
+    "sabzi",
+    "shak",
+    "hisab",
+    "expense",
+    "budget",
+    "vendor",
+    "organizer",
+    "clean",
+    "shelf",
+    "kitchen",
+    "hunar",
+    "story",
+    "reward",
+    "coin",
+    "period",
+    "wellness",
+    "reminder",
+    "note",
+    "list",
+    "રસોઈ",
+    "હિસાબ",
+    "હુનર",
+    "रसोई",
+    "हिसाब",
+    "हुनर",
+  ];
+  if (coreKeywords.some((k) => lower.includes(k))) {
+    return {
+      kind: "note",
+      title: input.trim(),
+      noteTag: pack.noteTag,
+      replyText: pack.noteReply(input.trim()),
+    };
+  }
+
+  // 4. Open-ended / out-of-scope query -> Graceful "Learning Stage" fallback
   return {
-    kind: "note",
+    kind: "fallback",
     title: input.trim(),
-    noteTag: pack.noteTag,
-    replyText: pack.noteReply(input.trim()),
+    replyText: pack.learningStageReply,
   };
 }
