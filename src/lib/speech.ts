@@ -25,20 +25,23 @@ export function getDefaultRateForLang(lang: LanguageCode): number {
   return 1.05;
 }
 
-/** Strip emojis, markdown syntax, bullets, and slashes before sending to SpeechSynthesis */
-export function cleanTextForSpeech(text: string): string {
+/** Strip emojis, pictographs, dingbats, arrows & markdown; localize currency symbol before TTS */
+export function cleanTextForSpeech(text: string, lang: LanguageCode = "gu"): string {
+  const rupeeWord = lang === "en" ? " rupees " : " rupiya ";
   return text
-    // Remove emojis & pictographs
+    // Replace ₹ currency symbol with natural spoken word
+    .replace(/₹\s*/g, rupeeWord)
+    // Remove emojis, pictographs, dingbats, variation selectors, ZWJ
     .replace(
-      /[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\u{FE00}-\u{FE0F}\u{1F1E6}-\u{1F1FF}]/gu,
+      /[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{2300}-\u{23FF}\u{2B00}-\u{2BFF}\u{FE00}-\u{FE0F}\u{200D}\u{1F1E6}-\u{1F1FF}]/gu,
       " "
     )
     // Remove markdown headings, bold, italics, code ticks, quotes
     .replace(/[#*_`~>]+/g, " ")
-    // Replace slashes & pipes with pauses instead of speaking "slash"
+    // Replace slashes & pipes with natural pauses
     .replace(/\s*[\/|]\s*/g, ", ")
-    // Replace bullets & decorative arrows
-    .replace(/[•·→←✓✔▸►]/g, " ")
+    // Replace bullets & arrows
+    .replace(/[•·→←↔↑↓✓✔✕✖▸►▪■●]/g, " ")
     // Collapse whitespace
     .replace(/\s+/g, " ")
     .trim();
@@ -193,7 +196,7 @@ export interface SpeakOptions {
 }
 
 function performSpeak(text: string, lang: LanguageCode, options?: SpeakOptions): void {
-  const cleaned = cleanTextForSpeech(text);
+  const cleaned = cleanTextForSpeech(text, lang);
   if (!cleaned) return;
   try {
     window.speechSynthesis.cancel();
