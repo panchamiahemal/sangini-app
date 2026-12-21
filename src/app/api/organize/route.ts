@@ -1,0 +1,340 @@
+import { NextRequest, NextResponse } from "next/server";
+
+interface SuggestedProduct {
+  title: string;
+  price: number;
+  reason?: string;
+}
+
+interface OrganizeResponseBody {
+  detectedSpace: string;
+  detectedItems: string[];
+  steps: string[];
+  suggestedProducts: SuggestedProduct[];
+}
+
+const MAX_DEVICE_SCANS_PER_DAY = 2;
+const MAX_GLOBAL_SCANS_PER_DAY = 150;
+
+// In-memory server-side Map (fallback when Upstash Redis is not configured)
+const dailyCountsMap = new Map<string, number>();
+
+function getTodayKey(): string {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, "0");
+  const d = String(now.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
+
+function hashUserAgent(ua: string): string {
+  let hash = 0;
+  for (let i = 0; i < ua.length; i += 1) {
+    hash = (hash * 31 + ua.charCodeAt(i)) >>> 0;
+  }
+  return hash.toString(36);
+}
+
+function pruneOldKeys(today: string): void {
+  if (dailyCountsMap.size < 500) return;
+  for (const key of dailyCountsMap.keys()) {
+    if (!key.startsWith(today) && !key.startsWith(`global_${today}`)) {
+      dailyCountsMap.delete(key);
+    }
+  }
+}
+
+async function getRedisCount(key: string): Promise<number | null> {
+  const url = process.env.UPSTASH_REDIS_REST_URL?.trim();
+  const token = process.env.UPSTASH_REDIS_REST_TOKEN?.trim();
+  if (!url || !token) return null;
+  try {
+    const res = await fetch(`${url}/get/${encodeURIComponent(key)}`, {
+      headers: { Authorization: `Bearer ${token}` },
+      cache: "no-store",
+    });
+    if (!res.ok) return null;
+    const json = await res.json();
+    const num = Number(json?.result ?? 0);
+    return Number.isFinite(num) ? num : 0;
+  } catch {
+    return null;
+  }
+}
+
+async function incrementRedisCount(key: string): Promise<number | null> {
+  const url = process.env.UPSTASH_REDIS_REST_URL?.trim();
+  const token = process.env.UPSTASH_REDIS_REST_TOKEN?.trim();
+  if (!url || !token) return null;
+  try {
+    const res = await fetch(`${url}/incr/${encodeURIComponent(key)}`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}` },
+      cache: "no-store",
+    });
+    if (!res.ok) return null;
+    const json = await res.json();
+    const count = Number(json?.result ?? 1);
+    if (count === 1) {
+      // Set 26-hour TTL so keys expire automatically
+      await fetch(`${url}/expire/${encodeURIComponent(key)}/93600`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${token}` },
+        cache: "no-store",
+      }).catch(() => undefined);
+    }
+    return Number.isFinite(count) ? count : 1;
+  } catch {
+    return null;
+  }
+}
+
+async function readCount(key: string): Promise<number> {
+  const redisVal = await getRedisCount(key);
+  if (redisVal !== null) return redisVal;
+  return dailyCountsMap.get(key) ?? 0;
+}
+
+async function bumpCount(key: string): Promise<number> {
+  const nextLocal = (dailyCountsMap.get(key) ?? 0) + 1;
+  dailyCountsMap.set(key, nextLocal);
+  const redisVal = await incrementRedisCount(key);
+  return redisVal !== null ? redisVal : nextLocal;
+}
+
+function isVipAuthorized(req: NextRequest): boolean {
+  const vipCode = (process.env.FOUNDER_VIP_CODE || "SANGINI2026").trim();
+  const headerCode = req.headers.get("x-sangini-vip")?.trim();
+  const cookieVal = req.cookies.get("sangini_vip")?.value?.trim();
+
+  if (headerCode && headerCode === vipCode) return true;
+  if (cookieVal && (cookieVal === vipCode || cookieVal === "1")) return true;
+  return false;
+}
+
+function getLanguageInstruction(lang: string): string {
+  switch (lang) {
+    case "gu":
+      return "Gujarati (using simple everyday Gujarati script)";
+    case "gujlish":
+      return "Gujlish (conversational Gujarati written in English letters, keeping common words like rack, box, shelf, dabba, spice jar in simple English)";
+    case "hi":
+      return "Hindi (using simple everyday Devanagari script)";
+    case "hinglish":
+      return "Hinglish (conversational Hindi written in English letters, keeping common words like rack, box, shelf, dabba, spice jar in simple English)";
+    case "mr":
+      return "Marathi (using simple everyday Devanagari script)";
+    case "ta":
+      return "Tamil (using simple everyday Tamil script)";
+    case "en":
+    default:
+      return "Simple Indian English";
+  }
+}
+
+function extractBase64Payload(raw: string): string {
+  const commaIdx = raw.indexOf(",");
+  return commaIdx >= 0 ? raw.slice(commaIdx + 1) : raw;
+}
+
+export async function POST(req: NextRequest) {
+  const vip = isVipAuthorized(req);
+  const today = getTodayKey();
+  pruneOldKeys(today);
+
+  const forwardedFor = req.headers.get("x-forwarded-for") || "";
+  const clientIp = forwardedFor.split(",")[0]?.trim() || "unknown";
+  const userAgent = req.headers.get("user-agent") || "unknown";
+  const uaHash = hashUserAgent(userAgent);
+  const deviceKey = `${today}_${clientIp}_${uaHash}`;
+  const globalKey = `global_${today}`;
+
+  if (!vip) {
+    const [deviceCount, globalCount] = await Promise.all([
+      readCount(deviceKey),
+      readCount(globalKey),
+    ]);
+
+    if (deviceCount >= MAX_DEVICE_SCANS_PER_DAY) {
+      return NextResponse.json(
+        {
+          limitReached: true,
+          remaining: 0,
+          message: "Daily 2-scan limit reached for this device. Resets tomorrow.",
+        },
+        { status: 429 }
+      );
+    }
+
+    if (globalCount >= MAX_GLOBAL_SCANS_PER_DAY) {
+      return NextResponse.json(
+        {
+          limitReached: true,
+          remaining: 0,
+          message: "Daily community AI scan cap reached. Please try again tomorrow.",
+        },
+        { status: 429 }
+      );
+    }
+  }
+
+  const apiKey = process.env.GEMINI_API_KEY?.trim();
+  if (!apiKey) {
+    return NextResponse.json({ fallback: true, reason: "missing_key", vip });
+  }
+
+  let body: { imageBase64?: string; mimeType?: string; language?: string };
+  try {
+    body = await req.json();
+  } catch {
+    return NextResponse.json({ fallback: true, reason: "invalid_body", vip });
+  }
+
+  const rawBase64 = typeof body.imageBase64 === "string" ? body.imageBase64 : "";
+  const imageBase64 = extractBase64Payload(rawBase64).trim();
+  const mimeType =
+    typeof body.mimeType === "string" && body.mimeType.startsWith("image/")
+      ? body.mimeType
+      : "image/jpeg";
+  const language = typeof body.language === "string" ? body.language : "en";
+
+  if (!imageBase64) {
+    return NextResponse.json({ fallback: true, reason: "missing_image", vip });
+  }
+
+  const langInstruction = getLanguageInstruction(language);
+
+  const prompt = `You are Sangini, a warm, practical Indian homemaker companion.
+Carefully inspect this uploaded photo of a home, kitchen, fridge, cupboard, shelf, or room space.
+
+Respond strictly in valid JSON matching this exact schema:
+{
+  "detectedSpace": "Short name of the space visible in the photo",
+  "detectedItems": ["specific visible item 1", "specific visible item 2", "specific visible item 3"],
+  "steps": [
+    "Practical budget-friendly step 1 tailored to the exact items seen",
+    "Practical budget-friendly step 2 tailored to the exact items seen",
+    "Practical budget-friendly step 3 tailored to the exact items seen"
+  ],
+  "suggestedProducts": [
+    { "title": "Short Indian product name (e.g. 2-Tier Steel Spice Rack)", "price": 349, "reason": "One short line on how it helps this photo" },
+    { "title": "Short Indian product name (e.g. Transparent Fridge Storage Boxes)", "price": 249, "reason": "One short line on how it helps this photo" }
+  ]
+}
+
+Rules:
+1. Identify ONLY real items actually visible in the photo (e.g., steel dabbas, spice jars, plastic containers, folded clothes, toiletries, utensils, bottles). List 3 to 6 items.
+2. Write detectedSpace, detectedItems, steps, and suggestedProducts reasons in: ${langInstruction}.
+3. Keep product titles concise and searchable on Amazon India, with realistic budget prices in INR integers (between 149 and 799).
+4. Strictly DO NOT use any emojis, icons, asterisks, or markdown symbols in any text field so text-to-speech reads cleanly.
+5. Return ONLY the JSON object.`;
+
+  try {
+    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(
+      apiKey
+    )}`;
+
+    const res = await fetch(endpoint, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        contents: [
+          {
+            parts: [
+              { text: prompt },
+              {
+                inline_data: {
+                  mime_type: mimeType,
+                  data: imageBase64,
+                },
+              },
+            ],
+          },
+        ],
+        generationConfig: {
+          temperature: 0.4,
+          responseMimeType: "application/json",
+        },
+      }),
+    });
+
+    if (!res.ok) {
+      return NextResponse.json({
+        fallback: true,
+        reason: res.status === 429 ? "rate_limited" : `api_${res.status}`,
+        vip,
+      });
+    }
+
+    const payload = await res.json();
+    const rawText: string | undefined =
+      payload?.candidates?.[0]?.content?.parts?.[0]?.text;
+
+    if (!rawText) {
+      return NextResponse.json({ fallback: true, reason: "empty_response", vip });
+    }
+
+    const cleanedText = rawText
+      .replace(/^```json\s*/i, "")
+      .replace(/^```\s*/i, "")
+      .replace(/```$/i, "")
+      .trim();
+
+    const parsed = JSON.parse(cleanedText) as Partial<OrganizeResponseBody>;
+
+    const detectedSpace =
+      typeof parsed.detectedSpace === "string" && parsed.detectedSpace.trim()
+        ? parsed.detectedSpace.trim()
+        : "Your Space";
+
+    const detectedItems = Array.isArray(parsed.detectedItems)
+      ? parsed.detectedItems
+          .filter((item): item is string => typeof item === "string" && item.trim().length > 0)
+          .slice(0, 8)
+      : [];
+
+    const steps = Array.isArray(parsed.steps)
+      ? parsed.steps
+          .filter((step): step is string => typeof step === "string" && step.trim().length > 0)
+          .slice(0, 3)
+      : [];
+
+    const suggestedProducts = Array.isArray(parsed.suggestedProducts)
+      ? parsed.suggestedProducts
+          .filter(
+            (p): p is SuggestedProduct =>
+              Boolean(p) &&
+              typeof p.title === "string" &&
+              p.title.trim().length > 0 &&
+              typeof p.price === "number" &&
+              Number.isFinite(p.price)
+          )
+          .slice(0, 2)
+      : [];
+
+    if (steps.length < 3 || suggestedProducts.length === 0) {
+      return NextResponse.json({ fallback: true, reason: "incomplete_json", vip });
+    }
+
+    let remaining = MAX_DEVICE_SCANS_PER_DAY;
+    if (!vip) {
+      const [newDeviceCount] = await Promise.all([
+        bumpCount(deviceKey),
+        bumpCount(globalKey),
+      ]);
+      remaining = Math.max(0, MAX_DEVICE_SCANS_PER_DAY - newDeviceCount);
+    }
+
+    return NextResponse.json({
+      fallback: false,
+      vip,
+      remaining: vip ? null : remaining,
+      detectedSpace,
+      detectedItems,
+      steps,
+      suggestedProducts,
+    });
+  } catch {
+    return NextResponse.json({ fallback: true, reason: "network_or_parse_error", vip });
+  }
+}

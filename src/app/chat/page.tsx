@@ -22,6 +22,7 @@ import {
   Search,
   Send,
   Share2,
+  Trash2,
   Undo2,
   Volume2,
   VolumeX,
@@ -42,7 +43,8 @@ import {
 import { STITCH_MEDIA } from "@/lib/media";
 import { BottomNav } from "@/components/BottomNav";
 import { LanguagePickerSheet } from "@/components/LanguagePickerSheet";
-import type { DietaryPref, ExpenseCategory, ExpenseEntry } from "@/types/sangini";
+import { MealReminderChatCard } from "@/components/MealReminderChatCard";
+import type { DietaryPref, ExpenseCategory, ExpenseEntry, MealSlotKey } from "@/types/sangini";
 
 const DIETARY_CHIPS: DietaryPref[] = ["Veg", "Jain", "Swaminarayan", "Non-Veg"];
 
@@ -195,6 +197,8 @@ export default function ChatHubPage() {
     updateExpense,
     deleteExpense,
     addVendor,
+    clearChat,
+    postMealReminderCard,
     addChatMessage,
     lockApp,
     monthlyTotal,
@@ -240,6 +244,60 @@ export default function ChatHubPage() {
   const stopRecRef = useRef<(() => void) | null>(null);
   const bottomRef = useRef<HTMLDivElement | null>(null);
 
+  // Check scheduled custom meal reminders on load and every 30s (posts within 60-min window, deduped)
+  useEffect(() => {
+    const checkDueReminders = () => {
+      const now = new Date();
+      const dateStr = now.toISOString().slice(0, 10);
+      const nowMins = now.getHours() * 60 + now.getMinutes();
+      const slots: MealSlotKey[] = [
+        "breakfast",
+        "tiffin",
+        "lunch",
+        "snacks",
+        "dinner",
+        "dessert",
+      ];
+      slots.forEach((slot) => {
+        const cfg = state.mealReminders?.[slot];
+        if (!cfg?.enabled || !cfg.time) return;
+        const [hh, mm] = cfg.time.split(":").map(Number);
+        if (!Number.isFinite(hh) || !Number.isFinite(mm)) return;
+        const schedMins = hh * 60 + mm;
+        const diff = nowMins - schedMins;
+        if (diff >= 0 && diff <= 60) {
+          const key = `${slot}_${dateStr}_${cfg.time}`;
+          if (!state.lastPostedReminderKeys?.[key]) {
+            postMealReminderCard(slot, key);
+          }
+        }
+      });
+    };
+
+    checkDueReminders();
+    const id = setInterval(checkDueReminders, 30000);
+    return () => clearInterval(id);
+  }, [state.mealReminders, state.lastPostedReminderKeys, postMealReminderCard]);
+
+  // Live interval check so the timely meal nudge stays in sync while /chat is open
+  useEffect(() => {
+    const id = setInterval(() => {
+      const now = new Date();
+      setTimelyAlert(getTimelyMealAlert(now.getHours(), now.getMinutes()));
+    }, 60000);
+    return () => clearInterval(id);
+  }, []);
+
+  const handleClearChat = () => {
+    if (
+      window.confirm(
+        "Clear chat messages? Your Ghar Hisab and Mera Hunar data will stay completely safe."
+      )
+    ) {
+      clearChat();
+    }
+  };
+
   const season = getCurrentSeason();
   const foodType = resolvePrimaryFoodType(state.profile.dietary);
   const topMealPick = getRasoiPicks({
@@ -272,17 +330,6 @@ export default function ChatHubPage() {
 
   const activeRate =
     state.profile.voiceRate ?? getDefaultRateForLang(state.profile.language);
-
-  const cycleSpeed = () => {
-    const next = activeRate < 1.0 ? 1.1 : activeRate < 1.2 ? 1.25 : 0.85;
-    updateProfile({ voiceRate: next });
-    if (state.profile.autoSpeak) {
-      speakText(langPack.greeting(firstName), state.profile.language, {
-        rate: next,
-        voiceName: state.profile.preferredVoiceName,
-      });
-    }
-  };
 
   const handlePreviewAlert = (hour: number, minute: number) => {
     const next = getTimelyMealAlert(hour, minute);
@@ -838,6 +885,15 @@ export default function ChatHubPage() {
         </div>
 
         <div className="flex items-center gap-1">
+          <button
+            type="button"
+            onClick={handleClearChat}
+            aria-label="Clear chat"
+            title="Clear Chat (ચેટ સાફ કરો)"
+            className="inline-flex h-10 w-10 items-center justify-center rounded-full bg-primary-container text-white"
+          >
+            <Trash2 className="h-4 w-4" />
+          </button>
           <Link
             href="/guide"
             aria-label="How to use Sangini guide"
@@ -854,15 +910,6 @@ export default function ChatHubPage() {
             className="inline-flex h-10 w-10 items-center justify-center rounded-full bg-primary-container text-white"
           >
             <Bell className="h-4 w-4" />
-          </button>
-          <button
-            type="button"
-            onClick={cycleSpeed}
-            aria-label="Change voice speed"
-            title="Speaking Speed"
-            className="inline-flex h-8 items-center rounded-full bg-primary-container px-2 font-mono text-[10px] font-bold text-on-primary-container tabular-nums transition active:scale-95"
-          >
-            {activeRate.toFixed(1)}x
           </button>
           <button
             type="button"
@@ -911,15 +958,23 @@ export default function ChatHubPage() {
           <p className="text-sm font-semibold leading-snug text-on-surface">
             {timelyAlert.message}
           </p>
-          <div className="mt-2.5 flex items-center gap-2">
+          <div className="mt-2.5 flex flex-wrap items-center gap-2">
             <Link
               href="/rasoi"
-              className="inline-flex min-h-[34px] items-center rounded-full bg-primary px-3 text-[11px] font-semibold text-white"
+              className="inline-flex min-h-[36px] items-center rounded-full bg-primary px-3.5 text-[11px] font-semibold text-white"
             >
-              🍽️ Open Aaj Ki Rasoi
+              View Full Thali
             </Link>
-            <span className="text-[11px] font-medium text-secondary">
-              {foodType} mode active
+            <button
+              type="button"
+              onClick={handleFamilyPoll}
+              className="inline-flex min-h-[36px] items-center gap-1 rounded-full border border-primary/25 bg-white px-3 text-[11px] font-semibold text-primary"
+            >
+              <Share2 className="h-3.5 w-3.5" />
+              Send Family Poll
+            </button>
+            <span className="text-[10px] font-medium text-secondary">
+              {foodType} mode
             </span>
           </div>
         </div>
@@ -1053,6 +1108,18 @@ export default function ChatHubPage() {
                     monthlyTotal={monthlyTotal}
                     onUpdate={(patch) => updateExpense(expense.id, patch)}
                     onUndo={() => deleteExpense(expense.id)}
+                  />
+                </div>
+              );
+            }
+
+            if (msg.kind === "meal_reminder_card" && msg.mealReminder) {
+              return (
+                <div key={msg.id} className="flex justify-start">
+                  <MealReminderChatCard
+                    mealTime={msg.mealReminder.mealTime}
+                    forTomorrow={msg.mealReminder.forTomorrow}
+                    dayIndex={msg.mealReminder.dayIndex}
                   />
                 </div>
               );

@@ -76,20 +76,33 @@ export interface ExpenseEntry {
   note?: string;
 }
 
+export type VendorGroupIcon =
+  | "milk"
+  | "maid"
+  | "kirana"
+  | "laundry"
+  | "plumber"
+  | "tailor"
+  | "parlor"
+  | "electrician"
+  | "book"
+  | "heart"
+  | "droplet"
+  | "wallet";
+
+export interface VendorGroup {
+  id: string;
+  name: string;
+  icon: VendorGroupIcon;
+  isSystem?: boolean;
+}
+
 export interface VendorContact {
   id: string;
   name: string;
   role: string;
-  phone: string;
-  category:
-    | "Milk"
-    | "Maid"
-    | "Kirana"
-    | "Laundry"
-    | "Plumber"
-    | "Tailor"
-    | "Parlor"
-    | "Electrician";
+  phone: string; // empty string initially until user adds 10-digit WhatsApp number
+  category: string; // matches a VendorGroup.name dynamically
   quickMessage: string;
   emoji: string;
   statusNote: string;
@@ -138,6 +151,21 @@ export interface HunarPost {
   whatsappPhone?: string;
 }
 
+export type MealSlotKey =
+  | "breakfast"
+  | "tiffin"
+  | "lunch"
+  | "snacks"
+  | "dinner"
+  | "dessert";
+
+export interface MealReminderSetting {
+  enabled: boolean;
+  time: string; // "HH:MM" 24-hour format
+}
+
+export type MealRemindersMap = Record<MealSlotKey, MealReminderSetting>;
+
 export interface ChatMessage {
   id: string;
   sender: "user" | "sangini";
@@ -150,7 +178,8 @@ export interface ChatMessage {
     | "fallback"
     | "meal_alert"
     | "voice_helper"
-    | "vendor_pick";
+    | "vendor_pick"
+    | "meal_reminder_card";
   text: string;
   timestamp: string;
   expenseId?: string;
@@ -159,6 +188,11 @@ export interface ChatMessage {
     title: string;
     amount: number;
     source: "voice" | "manual" | "chip";
+  };
+  mealReminder?: {
+    mealTime: MealSlotKey;
+    forTomorrow: boolean;
+    dayIndex: number;
   };
 }
 
@@ -173,10 +207,13 @@ export interface RewardState {
 
 export interface SanginiStoreState {
   profile: UserProfile;
+  mealReminders: MealRemindersMap;
+  lastPostedReminderKeys: Record<string, string>;
   familyMembers: FamilyMember[];
   wellnessCycle: WellnessCycle;
   maidAttendance: MaidAttendanceLog[];
   expenses: ExpenseEntry[];
+  vendorGroups: VendorGroup[];
   vendors: VendorContact[];
   hunarPosts: HunarPost[];
   hunarOrders: HunarOrder[];

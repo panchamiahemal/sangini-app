@@ -11,14 +11,22 @@ import type {
   HunarOrder,
   HunarPost,
   LanguageCode,
+  MealReminderSetting,
+  MealSlotKey,
   SanginiStoreState,
   ToneMode,
   UserProfile,
   VendorContact,
+  VendorGroup,
+  VendorGroupIcon,
   WellnessCycle,
 } from "@/types/sangini";
 import { createSeedState } from "@/lib/seed";
 import { speakText } from "@/lib/speech";
+import {
+  getRasoiPicks,
+  resolvePrimaryFoodType,
+} from "@/lib/rasoiData";
 
 const STORAGE_KEY = "sangini_pwa_state_v1";
 const FIRST_VISIT_KEY = "sangini_first_visit_ts";
@@ -65,13 +73,31 @@ interface SanginiContextValue {
   addFamilyMember: (member: Omit<FamilyMember, "id">) => void;
   deleteFamilyMember: (id: string) => void;
   setMaidAttendance: (maidName: string, date: string, status: AttendanceStatus) => void;
+  addVendorGroup: (name: string, icon: VendorGroupIcon) => VendorGroup;
+  updateVendorGroup: (id: string, patch: { name?: string; icon?: VendorGroupIcon }) => void;
+  deleteVendorGroup: (id: string) => void;
   addVendor: (vendor: Omit<VendorContact, "id">) => VendorContact;
-  deleteVendor: (id: string) => void;
+  updateVendor: (
+    id: string,
+    patch: Partial<Pick<VendorContact, "name" | "category" | "phone" | "statusNote" | "role">>
+  ) => void;
+  updateVendorPhone: (id: string, phone: string) => void;
+  deleteVendor: (id: string, mode?: "move_to_others" | "delete_all") => void;
+  clearChat: () => void;
+  updateMealReminder: (slot: MealSlotKey, patch: Partial<MealReminderSetting>) => void;
+  postMealReminderCard: (slot: MealSlotKey, dedupeKey?: string) => void;
+  splitExpense: (
+    expenseId: string,
+    splits: { vendorName: string; category: ExpenseCategory; amount: number }[]
+  ) => void;
   addHunarOrder: (order: Omit<HunarOrder, "id">) => void;
   toggleHunarOrderPaid: (id: string) => void;
   deleteHunarOrder: (id: string) => void;
   addExpense: (entry: AddExpenseInput) => ExpenseEntry;
-  updateExpense: (id: string, patch: Partial<Pick<ExpenseEntry, "title" | "amount" | "category">>) => void;
+  updateExpense: (
+    id: string,
+    patch: Partial<Pick<ExpenseEntry, "title" | "amount" | "category" | "vendorName">>
+  ) => void;
   deleteExpense: (id: string) => void;
   addChatMessage: (msg: Omit<ChatMessage, "id" | "timestamp">) => ChatMessage;
   addHunarPost: (post: Omit<HunarPost, "id" | "createdAt" | "expiresAt" | "likes">) => HunarPost;
@@ -107,6 +133,10 @@ export function SanginiProvider({ children }: { children: React.ReactNode }) {
             ...seed,
             ...parsed,
             profile: { ...seed.profile, ...parsed.profile },
+            mealReminders: parsed.mealReminders
+              ? { ...seed.mealReminders, ...parsed.mealReminders }
+              : seed.mealReminders,
+            lastPostedReminderKeys: parsed.lastPostedReminderKeys || {},
             familyMembers: Array.isArray(parsed.familyMembers)
               ? parsed.familyMembers
               : seed.familyMembers,
@@ -120,9 +150,13 @@ export function SanginiProvider({ children }: { children: React.ReactNode }) {
               ? parsed.hunarOrders
               : seed.hunarOrders,
             vendors:
-              Array.isArray(parsed.vendors) && parsed.vendors.length >= 8
+              Array.isArray(parsed.vendors) && parsed.vendors.length >= 1
                 ? parsed.vendors
                 : seed.vendors,
+            vendorGroups:
+              Array.isArray(parsed.vendorGroups) && parsed.vendorGroups.length >= 1
+                ? parsed.vendorGroups
+                : seed.vendorGroups,
           };
           setState(merged);
           if (merged.profile.pinEnabled) {
@@ -279,13 +313,307 @@ export function SanginiProvider({ children }: { children: React.ReactNode }) {
     return created;
   }, []);
 
-  const deleteVendor = useCallback((id: string) => {
+  const updateVendorPhone = useCallback((id: string, phone: string) => {
+    const clean = phone.replace(/[^\d]/g, "");
+    const normalized = clean.length === 10 ? `91${clean}` : clean;
     setState((prev) => ({
       ...prev,
-      vendors: prev.vendors.filter((v) => v.id !== id),
+      vendors: prev.vendors.map((v) =>
+        v.id === id ? { ...v, phone: normalized } : v
+      ),
       lastUpdated: new Date().toISOString(),
     }));
   }, []);
+
+  const addVendorGroup = useCallback(
+    (name: string, icon: VendorGroupIcon): VendorGroup => {
+      const created: VendorGroup = {
+        id: `grp-${Date.now()}`,
+        name: name.trim(),
+        icon,
+      };
+      setState((prev) => ({
+        ...prev,
+        vendorGroups: [created, ...prev.vendorGroups],
+        lastUpdated: new Date().toISOString(),
+      }));
+      return created;
+    },
+    []
+  );
+
+  const updateVendorGroup = useCallback(
+    (id: string, patch: { name?: string; icon?: VendorGroupIcon }) => {
+      setState((prev) => {
+        const target = prev.vendorGroups.find((g) => g.id === id);
+        if (!target) return prev;
+        const oldName = target.name;
+        const newName = patch.name?.trim() || oldName;
+        return {
+          ...prev,
+          vendorGroups: prev.vendorGroups.map((g) =>
+            g.id === id ? { ...g, ...patch, name: newName } : g
+          ),
+          vendors:
+            newName !== oldName
+              ? prev.vendors.map((v) =>
+                  v.category === oldName ? { ...v, category: newName } : v
+                )
+              : prev.vendors,
+          lastUpdated: new Date().toISOString(),
+        };
+      });
+    },
+    []
+  );
+
+  const deleteVendorGroup = useCallback((id: string) => {
+    setState((prev) => {
+      const target = prev.vendorGroups.find((g) => g.id === id);
+      if (!target || target.isSystem) return prev;
+      const oldName = target.name;
+      return {
+        ...prev,
+        vendorGroups: prev.vendorGroups.filter((g) => g.id !== id),
+        vendors: prev.vendors.map((v) =>
+          v.category === oldName ? { ...v, category: "Others" } : v
+        ),
+        expenses: prev.expenses.map((e) =>
+          e.category === oldName ? { ...e, category: "Other" } : e
+        ),
+        lastUpdated: new Date().toISOString(),
+      };
+    });
+  }, []);
+
+  const updateVendor = useCallback(
+    (
+      id: string,
+      patch: Partial<
+        Pick<VendorContact, "name" | "category" | "phone" | "statusNote" | "role">
+      >
+    ) => {
+      setState((prev) => {
+        const target = prev.vendors.find((v) => v.id === id);
+        if (!target) return prev;
+        const oldName = target.name;
+        const newName = patch.name?.trim() || oldName;
+        const cleanPhone =
+          patch.phone !== undefined
+            ? (() => {
+                const digits = patch.phone.replace(/[^\d]/g, "");
+                return digits.length === 10 ? `91${digits}` : digits;
+              })()
+            : target.phone;
+        return {
+          ...prev,
+          vendors: prev.vendors.map((v) =>
+            v.id === id
+              ? {
+                  ...v,
+                  ...patch,
+                  name: newName,
+                  phone: cleanPhone,
+                }
+              : v
+          ),
+          expenses:
+            newName !== oldName
+              ? prev.expenses.map((e) =>
+                  e.vendorName === oldName ? { ...e, vendorName: newName } : e
+                )
+              : prev.expenses,
+          lastUpdated: new Date().toISOString(),
+        };
+      });
+    },
+    []
+  );
+
+  const deleteVendor = useCallback(
+    (id: string, mode: "move_to_others" | "delete_all" = "move_to_others") => {
+      setState((prev) => {
+        const target = prev.vendors.find((v) => v.id === id);
+        if (!target) return prev;
+        const oldName = target.name;
+        const nextExpenses =
+          mode === "delete_all"
+            ? prev.expenses.filter((e) => {
+                if (e.vendorName) return e.vendorName !== oldName;
+                if (target.category === "Milk" && e.category === "Milk") return false;
+                if (target.category === "Kirana" && e.category === "Kirana") return false;
+                if (target.category === "Maid" && e.category === "Maid") return false;
+                return true;
+              })
+            : prev.expenses.map((e) => {
+                const matchExplicit = e.vendorName === oldName;
+                const matchImplicit =
+                  !e.vendorName &&
+                  ((target.category === "Milk" && e.category === "Milk") ||
+                    (target.category === "Kirana" && e.category === "Kirana") ||
+                    (target.category === "Maid" && e.category === "Maid"));
+                if (matchExplicit || matchImplicit) {
+                  return { ...e, vendorName: "Others", category: "Other" as ExpenseCategory };
+                }
+                return e;
+              });
+
+        return {
+          ...prev,
+          vendors: prev.vendors.filter((v) => v.id !== id),
+          expenses: nextExpenses,
+          lastUpdated: new Date().toISOString(),
+        };
+      });
+    },
+    []
+  );
+
+  const updateMealReminder = useCallback(
+    (slot: MealSlotKey, patch: Partial<MealReminderSetting>) => {
+      setState((prev) => ({
+        ...prev,
+        mealReminders: {
+          ...prev.mealReminders,
+          [slot]: { ...prev.mealReminders[slot], ...patch },
+        },
+        lastUpdated: new Date().toISOString(),
+      }));
+    },
+    []
+  );
+
+  const postMealReminderCard = useCallback((slot: MealSlotKey, dedupeKey?: string) => {
+    setState((prev) => {
+      if (dedupeKey && prev.lastPostedReminderKeys[dedupeKey]) {
+        return prev;
+      }
+
+      const setting = prev.mealReminders[slot];
+      const [hh] = (setting?.time || "08:00").split(":").map(Number);
+      const isNightBefore =
+        (slot === "breakfast" || slot === "tiffin") && hh >= 18 && hh <= 23;
+      const dayIndex = isNightBefore ? 1 : 0;
+      const foodType = resolvePrimaryFoodType(prev.profile.dietary);
+      const picks = getRasoiPicks({
+        mealTime: slot,
+        dayIndex,
+        foodType,
+        dietaryMode: "regular",
+      });
+      const names = picks.map((p) => p.name).join(", ");
+      const slotLabel =
+        slot === "breakfast"
+          ? "Morning Breakfast"
+          : slot === "tiffin"
+          ? "Tiffin Box"
+          : slot === "lunch"
+          ? "Lunch Thali"
+          : slot === "snacks"
+          ? "Evening Chai Snacks"
+          : slot === "dinner"
+          ? "Dinner"
+          : "Dessert";
+      const timingPrefix = isNightBefore ? "For tomorrow morning, " : "For today, ";
+      const spokenLine = `${timingPrefix}here are 3 ${slotLabel} ideas: ${names}.`;
+
+      if (typeof window !== "undefined" && "Notification" in window && Notification.permission === "granted") {
+        try {
+          new Notification(`Sangini ${slotLabel}`, {
+            body: spokenLine,
+            icon: "/icon-192.svg",
+          });
+        } catch {
+          // ignore
+        }
+      }
+
+      if (prev.profile.autoSpeak) {
+        speakText(spokenLine, prev.profile.language, {
+          rate: prev.profile.voiceRate,
+          voiceName: prev.profile.preferredVoiceName,
+        });
+      }
+
+      const cardMsg: ChatMessage = {
+        id: `msg-rem-${slot}-${Date.now()}`,
+        sender: "sangini",
+        kind: "meal_reminder_card",
+        text: spokenLine,
+        timestamp: new Date().toISOString(),
+        mealReminder: {
+          mealTime: slot,
+          forTomorrow: isNightBefore,
+          dayIndex,
+        },
+      };
+
+      return {
+        ...prev,
+        chat: [...prev.chat, cardMsg],
+        lastPostedReminderKeys: dedupeKey
+          ? { ...prev.lastPostedReminderKeys, [dedupeKey]: "1" }
+          : prev.lastPostedReminderKeys,
+        lastUpdated: new Date().toISOString(),
+      };
+    });
+  }, []);
+
+  const clearChat = useCallback(() => {
+    setState((prev) => ({
+      ...prev,
+      chat: [
+        {
+          id: `msg-welcome-${Date.now()}`,
+          sender: "sangini",
+          kind: "text",
+          text: "Chat cleared. Your Ghar Hisab and Mera Hunar data are completely safe.",
+          timestamp: new Date().toISOString(),
+        },
+      ],
+      lastUpdated: new Date().toISOString(),
+    }));
+  }, []);
+
+  const splitExpense = useCallback(
+    (
+      expenseId: string,
+      splits: { vendorName: string; category: ExpenseCategory; amount: number }[]
+    ) => {
+      setState((prev) => {
+        const target = prev.expenses.find((e) => e.id === expenseId);
+        if (!target) return prev;
+        const validSplits = splits.filter((s) => s.amount > 0);
+        const totalSplit = validSplits.reduce((sum, s) => sum + s.amount, 0);
+        if (totalSplit <= 0 || totalSplit > target.amount) return prev;
+
+        const remaining = target.amount - totalSplit;
+        const created: ExpenseEntry[] = validSplits.map((s, idx) => ({
+          id: `exp-split-${Date.now()}-${idx}`,
+          title: `${target.title} (Split)`,
+          amount: Math.round(s.amount),
+          category: s.category,
+          vendorName: s.vendorName,
+          date: target.date,
+          source: target.source,
+        }));
+
+        const updatedList =
+          remaining > 0
+            ? prev.expenses.map((e) =>
+                e.id === expenseId ? { ...e, amount: Math.round(remaining) } : e
+              )
+            : prev.expenses.filter((e) => e.id !== expenseId);
+
+        return {
+          ...prev,
+          expenses: [...created, ...updatedList],
+          lastUpdated: new Date().toISOString(),
+        };
+      });
+    },
+    []
+  );
 
   const addHunarOrder = useCallback((order: Omit<HunarOrder, "id">) => {
     setState((prev) => ({
@@ -340,7 +668,10 @@ export function SanginiProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const updateExpense = useCallback(
-    (id: string, patch: Partial<Pick<ExpenseEntry, "title" | "amount" | "category">>) => {
+    (
+      id: string,
+      patch: Partial<Pick<ExpenseEntry, "title" | "amount" | "category" | "vendorName">>
+    ) => {
       setState((prev) => ({
         ...prev,
         expenses: prev.expenses.map((item) => (item.id === id ? { ...item, ...patch } : item)),
@@ -519,8 +850,17 @@ export function SanginiProvider({ children }: { children: React.ReactNode }) {
         addFamilyMember,
         deleteFamilyMember,
         setMaidAttendance,
+        addVendorGroup,
+        updateVendorGroup,
+        deleteVendorGroup,
         addVendor,
+        updateVendor,
+        updateVendorPhone,
         deleteVendor,
+        clearChat,
+        updateMealReminder,
+        postMealReminderCard,
+        splitExpense,
         addHunarOrder,
         toggleHunarOrderPaid,
         deleteHunarOrder,

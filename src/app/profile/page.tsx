@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   ArrowLeft,
+  Bell,
   BookOpen,
   Globe,
   Heart,
@@ -31,13 +32,21 @@ import { LanguagePickerSheet } from "@/components/LanguagePickerSheet";
 import { BottomNav } from "@/components/BottomNav";
 import { FeedbackFab } from "@/components/FeedbackFab";
 import { InstallAppHelper } from "@/components/InstallAppHelper";
-import type { DietaryPref, FamilyRelation } from "@/types/sangini";
+import {
+  clearVipStatus,
+  isVipUnlimited,
+  resetRealScanLimit,
+  setVipStatus,
+} from "@/lib/organizerLimit";
+import type { DietaryPref, FamilyRelation, MealSlotKey } from "@/types/sangini";
 
 export default function ProfilePage() {
   const router = useRouter();
   const {
     state,
     updateProfile,
+    updateMealReminder,
+    postMealReminderCard,
     toggleWellnessMode,
     updateWellnessCycle,
     addFamilyMember,
@@ -56,6 +65,52 @@ export default function ProfilePage() {
   const [famDislike, setFamDislike] = useState("");
   const [famSweet, setFamSweet] = useState("");
   const [voices, setVoices] = useState<SpeechSynthesisVoice[]>([]);
+  const [vipPasscode, setVipPasscode] = useState("");
+  const [vipActive, setVipActive] = useState(false);
+  const [vipBusy, setVipBusy] = useState(false);
+
+  useEffect(() => {
+    setVipActive(isVipUnlimited());
+  }, []);
+
+  const handleActivateVip = async () => {
+    const trimmed = vipPasscode.trim();
+    if (!trimmed) {
+      setToast("Enter Founder VIP Passcode first.");
+      setTimeout(() => setToast(null), 2500);
+      return;
+    }
+    setVipBusy(true);
+    try {
+      const res = await fetch("/api/vip/verify", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ passcode: trimmed }),
+      });
+      if (!res.ok) {
+        setToast("Invalid passcode. Please try again.");
+        setTimeout(() => setToast(null), 2800);
+        return;
+      }
+      setVipStatus(trimmed);
+      setVipActive(true);
+      setVipPasscode("");
+      setToast("VIP Unlimited Scans Active on this device.");
+      setTimeout(() => setToast(null), 3000);
+    } catch {
+      setToast("Could not verify passcode right now.");
+      setTimeout(() => setToast(null), 2800);
+    } finally {
+      setVipBusy(false);
+    }
+  };
+
+  const handleClearVip = () => {
+    clearVipStatus();
+    setVipActive(false);
+    setToast("VIP mode removed on this device.");
+    setTimeout(() => setToast(null), 2500);
+  };
 
   const activeRate =
     state.profile.voiceRate ?? getDefaultRateForLang(state.profile.language);
@@ -338,6 +393,101 @@ export default function ProfilePage() {
               onChange={(e) => updateProfile({ voiceRate: Number(e.target.value) })}
               className="w-full accent-primary"
             />
+          </div>
+        </section>
+
+        {/* Custom Meal Reminder Timings (રસોઈ રિમાઇન્ડર સમય) */}
+        <section
+          id="meal-reminders"
+          className="space-y-3 rounded-2xl border border-outline-variant bg-surface-container-lowest p-4 shadow-sm"
+        >
+          <div className="flex items-center gap-2">
+            <Bell className="h-4 w-4 text-primary" />
+            <div>
+              <h3 className="text-sm font-semibold text-on-surface">
+                Meal Reminder Timings (રસોઈ રિમાઇન્ડર સમય)
+              </h3>
+              <p className="text-[11px] text-on-surface-variant">
+                Set custom times to receive interactive meal cards in Chat
+              </p>
+            </div>
+          </div>
+
+          <div className="space-y-2.5">
+            {(
+              [
+                { key: "breakfast", label: "Morning Breakfast (સવારનો નાસ્તો)" },
+                { key: "tiffin", label: "School / Office Tiffin (ટિફિન બોક્સ)" },
+                { key: "lunch", label: "Lunch Thali (બપોરની થાળી)" },
+                { key: "snacks", label: "Afternoon Chai-Snacks (સાંજની ચા-નાસ્તો)" },
+                { key: "dinner", label: "Dinner (રાતનું ભોજન)" },
+                { key: "dessert", label: "After-Dinner Dessert (મીઠું મોઢું)" },
+              ] as { key: MealSlotKey; label: string }[]
+            ).map((slot) => {
+              const cfg = state.mealReminders[slot.key];
+              const [hh] = (cfg?.time || "08:00").split(":").map(Number);
+              const isNightBefore =
+                (slot.key === "breakfast" || slot.key === "tiffin") &&
+                hh >= 18 &&
+                hh <= 23;
+              return (
+                <div
+                  key={slot.key}
+                  className="space-y-2 rounded-xl border border-outline-variant/60 bg-background p-3"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-semibold text-on-surface">
+                      {slot.label}
+                    </span>
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={cfg.enabled}
+                      onClick={() =>
+                        updateMealReminder(slot.key, { enabled: !cfg.enabled })
+                      }
+                      className={`relative h-7 w-12 shrink-0 rounded-full transition ${
+                        cfg.enabled ? "bg-primary" : "bg-outline-variant"
+                      }`}
+                    >
+                      <span
+                        className={`absolute top-0.5 h-6 w-6 rounded-full bg-white shadow transition-all ${
+                          cfg.enabled ? "left-5" : "left-0.5"
+                        }`}
+                      />
+                    </button>
+                  </div>
+
+                  {isNightBefore && (
+                    <p className="rounded-lg bg-saffron-soft px-2 py-1 text-[10px] font-semibold text-secondary">
+                      For Tomorrow Morning / આવતીકાલ સવાર માટે
+                    </p>
+                  )}
+
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="time"
+                      value={cfg.time}
+                      onChange={(e) =>
+                        updateMealReminder(slot.key, { time: e.target.value })
+                      }
+                      className="min-h-[38px] flex-1 rounded-xl border border-outline-variant bg-white px-3 font-mono text-xs outline-none focus:border-primary"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        postMealReminderCard(slot.key);
+                        setToast(`Posted ${slot.label} card into Chat`);
+                        router.push("/chat");
+                      }}
+                      className="min-h-[38px] shrink-0 rounded-full bg-mint-soft px-3 text-[11px] font-semibold text-primary transition active:scale-95"
+                    >
+                      Test Now (અત્યારે જ ચકાસો)
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
           </div>
         </section>
 
@@ -655,6 +805,66 @@ export default function ProfilePage() {
             </span>
             <span>→</span>
           </Link>
+
+          {/* Tester & Founder Tools */}
+          <div className="space-y-2.5 rounded-2xl border border-outline-variant/60 bg-surface-container-lowest p-4 shadow-card">
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="text-xs font-semibold uppercase tracking-wide text-on-surface-variant">
+                Tester &amp; Founder Tools
+              </h3>
+              {vipActive && (
+                <span className="rounded-full bg-primary px-2.5 py-0.5 text-[10px] font-semibold text-white">
+                  VIP Unlimited Scans Active
+                </span>
+              )}
+            </div>
+
+            {!vipActive ? (
+              <div className="flex gap-2">
+                <input
+                  type="password"
+                  value={vipPasscode}
+                  onChange={(e) => setVipPasscode(e.target.value)}
+                  placeholder="Founder VIP Passcode"
+                  className="touch-target flex-1 rounded-xl border border-outline-variant px-3 text-xs outline-none focus:border-primary"
+                />
+                <button
+                  type="button"
+                  disabled={vipBusy}
+                  onClick={handleActivateVip}
+                  className="touch-target shrink-0 rounded-xl bg-primary px-3.5 text-xs font-semibold text-white disabled:opacity-60"
+                >
+                  {vipBusy ? "Checking..." : "Unlock VIP"}
+                </button>
+              </div>
+            ) : (
+              <div className="flex items-center justify-between gap-2 rounded-xl bg-mint-soft px-3 py-2 text-xs text-primary">
+                <span className="font-medium">
+                  Unlimited AI Organizer scans enabled on this device.
+                </span>
+                <button
+                  type="button"
+                  onClick={handleClearVip}
+                  className="shrink-0 font-semibold underline"
+                >
+                  Remove
+                </button>
+              </div>
+            )}
+
+            <button
+              type="button"
+              onClick={() => {
+                resetRealScanLimit();
+                setToast("Daily AI Organizer limit reset (2 of 2 scans ready).");
+                setTimeout(() => setToast(null), 2800);
+              }}
+              className="touch-target flex w-full items-center justify-center gap-2 rounded-xl border border-primary/30 bg-mint-soft/70 px-4 text-xs font-semibold text-primary"
+            >
+              <RotateCcw className="h-3.5 w-3.5" />
+              Reset Daily Limit (Tester Mode)
+            </button>
+          </div>
 
           <button
             type="button"

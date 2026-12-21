@@ -1,10 +1,11 @@
 "use client";
 
-import React, { useState, useMemo } from "react";
+import React, { useState, useMemo, useEffect } from "react";
 import Link from "next/link";
 import {
   ArrowLeft,
   BarChart2,
+  Bell,
   BookOpen,
   CalendarDays,
   ChevronDown,
@@ -40,6 +41,25 @@ export default function SmartRasoiPage() {
 
   const [dayOffset, setDayOffset] = useState<number>(0); // 0 = Today, 1..6 rotating week
   const [activeMealTime, setActiveMealTime] = useState<MealTimeKey>("lunch");
+
+  // Support deep linking from Chat Meal Reminder Card (/rasoi?meal=breakfast&day=1)
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const params = new URLSearchParams(window.location.search);
+    const mealParam = params.get("meal") as MealTimeKey | null;
+    const dayParam = params.get("day");
+    if (
+      mealParam &&
+      ["breakfast", "tiffin", "lunch", "snacks", "dinner", "dessert"].includes(
+        mealParam
+      )
+    ) {
+      setActiveMealTime(mealParam);
+    }
+    if (dayParam !== null && Number.isFinite(Number(dayParam))) {
+      setDayOffset(Math.max(-1, Math.min(6, Number(dayParam))));
+    }
+  }, []);
   const [dietaryMode, setDietaryMode] = useState<DietaryMenuMode>("regular");
   const [selectedDishIdx, setSelectedDishIdx] = useState<number>(0);
   const [openPanel, setOpenPanel] = useState<"poll" | "order" | null>(null);
@@ -152,14 +172,24 @@ export default function SmartRasoiPage() {
             </p>
           </div>
         </div>
-        <button
-          type="button"
-          onClick={lockApp}
-          aria-label="PIN privacy lock"
-          className="inline-flex h-9 w-9 items-center justify-center rounded-full bg-primary-container text-white"
-        >
-          <Lock className="h-4 w-4" />
-        </button>
+        <div className="flex items-center gap-1.5">
+          <Link
+            href="/profile#meal-reminders"
+            aria-label="Change reminder time"
+            className="inline-flex h-9 items-center gap-1 rounded-full bg-primary-container px-2.5 text-[10px] font-semibold text-white"
+          >
+            <Bell className="h-3.5 w-3.5" />
+            <span>Reminder</span>
+          </Link>
+          <button
+            type="button"
+            onClick={lockApp}
+            aria-label="PIN privacy lock"
+            className="inline-flex h-9 w-9 items-center justify-center rounded-full bg-primary-container text-white"
+          >
+            <Lock className="h-4 w-4" />
+          </button>
+        </div>
       </header>
 
       <main className="flex flex-1 flex-col gap-3 px-3 pb-28 pt-3">
