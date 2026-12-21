@@ -318,7 +318,7 @@ Rules:
 
     // Step B: Image-to-Image Makeover using gemini-2.5-flash-image (graceful fallback if unavailable)
     let organizedImageBase64: string | null = null;
-    let organizedImageMimeType: string = "image/jpeg";
+    let organizedImageMimeType: string = "image/png";
     try {
       const imageEndpoint = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-image:generateContent?key=${encodeURIComponent(
         apiKey
@@ -359,12 +359,19 @@ Rules:
         const imagePart = parts.find(
           (p) => (p.inlineData && p.inlineData.data) || (p.inline_data && p.inline_data.data)
         );
-        if (imagePart?.inlineData?.data) {
-          organizedImageBase64 = imagePart.inlineData.data;
-          organizedImageMimeType = imagePart.inlineData.mimeType || "image/jpeg";
-        } else if (imagePart?.inline_data?.data) {
-          organizedImageBase64 = imagePart.inline_data.data;
-          organizedImageMimeType = imagePart.inline_data.mime_type || "image/jpeg";
+        const rawOut =
+          imagePart?.inlineData?.data || imagePart?.inline_data?.data || "";
+        const rawMime =
+          imagePart?.inlineData?.mimeType ||
+          imagePart?.inline_data?.mime_type ||
+          "image/png";
+
+        if (rawOut.trim().length > 0) {
+          // Strip any accidental data:image/...;base64, prefix to prevent double prefixes
+          organizedImageBase64 = extractBase64Payload(rawOut).trim();
+          organizedImageMimeType = rawMime.startsWith("image/")
+            ? rawMime
+            : "image/png";
         }
       }
     } catch {

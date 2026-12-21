@@ -1194,7 +1194,7 @@ export default function ChatHubPage() {
                                 name: newVendorName.trim(),
                                 role: "Custom Vendor",
                                 category: "Kirana",
-                                phone: "919898633773",
+                                phone: "",
                                 emoji: "👤",
                                 statusNote: "Added from Chat",
                                 quickMessage: `Namaste ${newVendorName.trim()}, `,
@@ -1223,6 +1223,72 @@ export default function ChatHubPage() {
                         )}
                       </div>
                     )}
+                  </div>
+                </div>
+              );
+            }
+
+            if (msg.kind === "organizer_result" && msg.organizerResult) {
+              const org = msg.organizerResult;
+              return (
+                <div key={msg.id} className="flex justify-start">
+                  <div className="w-full max-w-[95%] overflow-hidden rounded-2xl rounded-tl-sm border border-primary/20 bg-bubble-incoming shadow-sm">
+                    <div className="flex items-center justify-between gap-2 bg-mint-soft px-3.5 py-2">
+                      <div className="min-w-0">
+                        <p className="text-[10px] font-semibold uppercase tracking-wide text-primary">
+                          Completed Makeover
+                        </p>
+                        <p className="truncate text-sm font-semibold text-on-surface">
+                          {org.detectedSpace}
+                        </p>
+                      </div>
+                      <span className="shrink-0 rounded-full bg-primary px-2.5 py-1 text-[10px] font-semibold text-white">
+                        +{org.coinsEarned} Organizer Coins Earned
+                      </span>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-1.5 p-2.5">
+                      <div className="relative h-28 overflow-hidden rounded-xl bg-background">
+                        <img
+                          src={org.beforeThumb}
+                          alt="Before"
+                          className="h-full w-full object-cover"
+                        />
+                        <span className="absolute left-1.5 top-1.5 rounded-full bg-black/60 px-2 py-0.5 text-[9px] font-semibold text-white">
+                          BEFORE
+                        </span>
+                      </div>
+                      <div className="relative h-28 overflow-hidden rounded-xl bg-background">
+                        <img
+                          src={org.afterThumb}
+                          alt="After"
+                          className="h-full w-full object-cover"
+                        />
+                        <span className="absolute left-1.5 top-1.5 rounded-full bg-primary/90 px-2 py-0.5 text-[9px] font-semibold text-white">
+                          {org.isRealAi ? "AFTER (AI)" : "AFTER"}
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="space-y-2 px-3.5 pb-3.5">
+                      <ol className="space-y-1 text-xs leading-snug text-on-surface">
+                        {org.steps.slice(0, 3).map((step, i) => (
+                          <li key={i} className="flex items-start gap-1.5">
+                            <span className="mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-mint-soft text-[10px] font-bold text-primary">
+                              {i + 1}
+                            </span>
+                            <span>{step}</span>
+                          </li>
+                        ))}
+                      </ol>
+
+                      <Link
+                        href="/organizer"
+                        className="inline-flex min-h-[38px] w-full items-center justify-center rounded-full bg-primary px-4 text-xs font-semibold text-white"
+                      >
+                        View in Organizer
+                      </Link>
+                    </div>
                   </div>
                 </div>
               );

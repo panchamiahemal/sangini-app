@@ -179,7 +179,8 @@ export interface ChatMessage {
     | "meal_alert"
     | "voice_helper"
     | "vendor_pick"
-    | "meal_reminder_card";
+    | "meal_reminder_card"
+    | "organizer_result";
   text: string;
   timestamp: string;
   expenseId?: string;
@@ -193,6 +194,14 @@ export interface ChatMessage {
     mealTime: MealSlotKey;
     forTomorrow: boolean;
     dayIndex: number;
+  };
+  organizerResult?: {
+    detectedSpace: string;
+    beforeThumb: string;
+    afterThumb: string;
+    steps: string[];
+    coinsEarned: number;
+    isRealAi: boolean;
   };
 }
 

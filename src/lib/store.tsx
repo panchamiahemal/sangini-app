@@ -104,6 +104,7 @@ interface SanginiContextValue {
   repostHunar: (id: string) => HunarPost | null;
   likeHunar: (id: string) => void;
   addCoins: (amount: number) => void;
+  unlockBadge: (badge: string) => void;
   redeemReward: (rewardId: string, cost: number) => boolean;
   resetDemoData: () => void;
   monthlyTotal: number;
@@ -151,7 +152,13 @@ export function SanginiProvider({ children }: { children: React.ReactNode }) {
               : seed.hunarOrders,
             vendors:
               Array.isArray(parsed.vendors) && parsed.vendors.length >= 1
-                ? parsed.vendors
+                ? parsed.vendors.map((v) => {
+                    const digits = (v.phone || "").replace(/[^\d]/g, "");
+                    const isFakeDummy =
+                      /^91?98000\d{5}$/.test(digits) ||
+                      /^91?9876543210$/.test(digits);
+                    return isFakeDummy ? { ...v, phone: "" } : v;
+                  })
                 : seed.vendors,
             vendorGroups:
               Array.isArray(parsed.vendorGroups) && parsed.vendorGroups.length >= 1
@@ -776,6 +783,20 @@ export function SanginiProvider({ children }: { children: React.ReactNode }) {
     }));
   }, []);
 
+  const unlockBadge = useCallback((badge: string) => {
+    setState((prev) => {
+      if (prev.rewards.unlockedBadges.includes(badge)) return prev;
+      return {
+        ...prev,
+        rewards: {
+          ...prev.rewards,
+          unlockedBadges: [...prev.rewards.unlockedBadges, badge],
+        },
+        lastUpdated: new Date().toISOString(),
+      };
+    });
+  }, []);
+
   const redeemReward = useCallback((rewardId: string, cost: number): boolean => {
     let ok = false;
     setState((prev) => {
@@ -872,6 +893,7 @@ export function SanginiProvider({ children }: { children: React.ReactNode }) {
         repostHunar,
         likeHunar,
         addCoins,
+        unlockBadge,
         redeemReward,
         resetDemoData,
         monthlyTotal,

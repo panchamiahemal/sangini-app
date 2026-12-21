@@ -1664,7 +1664,7 @@ export default function GharHisabPage() {
                 type="tel"
                 inputMode="numeric"
                 maxLength={10}
-                placeholder="9876543210"
+                placeholder="Enter 10-digit WhatsApp number"
                 value={evPhone}
                 onChange={(e) =>
                   setEvPhone(e.target.value.replace(/[^\d]/g, "").slice(0, 10))
@@ -1798,7 +1798,7 @@ export default function GharHisabPage() {
                 inputMode="numeric"
                 required
                 maxLength={10}
-                placeholder="9876543210"
+                placeholder="Enter 10-digit WhatsApp number"
                 value={phoneDraft}
                 onChange={(e) =>
                   setPhoneDraft(e.target.value.replace(/[^\d]/g, "").slice(0, 10))

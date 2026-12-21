@@ -212,13 +212,15 @@ function compressImageFile(
 }
 
 export default function OrganizerPage() {
-  const { state, addCoins } = useSangini();
+  const { state, addCoins, unlockBadge, addChatMessage } = useSangini();
   const [selectedPreset, setSelectedPreset] = useState<ShelfPreset>(PRESETS[0]);
   const [uploadedBefore, setUploadedBefore] = useState<string | null>(null);
   const [stage, setStage] = useState<"pick" | "scanning" | "result">("pick");
   const [isRealAiScanning, setIsRealAiScanning] = useState(false);
   const [result, setResult] = useState<OrganizeResult | null>(null);
   const [sliderPos, setSliderPos] = useState(50);
+  const [viewMode, setViewMode] = useState<"before" | "split" | "after">("split");
+  const [afterImgError, setAfterImgError] = useState(false);
   const [showAdModal, setShowAdModal] = useState(false);
   const [adSeconds, setAdSeconds] = useState(15);
   const [scansUsedToday, setScansUsedToday] = useState(0);
@@ -250,16 +252,49 @@ export default function OrganizerPage() {
     return () => clearTimeout(t);
   }, [showAdModal, adSeconds]);
 
+  const recordCompletedMakeover = (params: {
+    detectedSpace: string;
+    steps: string[];
+    beforeThumb: string;
+    afterThumb: string;
+    isRealAi: boolean;
+  }) => {
+    addCoins(25);
+    unlockBadge("Super Organizer");
+    const lang = state.profile.language;
+    const summaryText =
+      lang === "gu" || lang === "gujlish"
+        ? `Tamaro ${params.detectedSpace} makeover taiyar che. +25 coins malya.`
+        : lang === "hi" || lang === "hinglish"
+        ? `Aapka ${params.detectedSpace} makeover taiyar hai. +25 coins mile.`
+        : `Your ${params.detectedSpace} makeover is ready. You earned 25 coins.`;
+    addChatMessage({
+      sender: "sangini",
+      kind: "organizer_result",
+      text: summaryText,
+      organizerResult: {
+        detectedSpace: params.detectedSpace,
+        beforeThumb: params.beforeThumb,
+        afterThumb: params.afterThumb,
+        steps: params.steps.slice(0, 3),
+        coinsEarned: 25,
+        isRealAi: params.isRealAi,
+      },
+    });
+  };
+
   const runSimulatedOrganize = (
     preset: ShelfPreset,
     customImg?: string | null
   ) => {
     setIsRealAiScanning(false);
+    setAfterImgError(false);
     if (customImg !== undefined) {
       setUploadedBefore(customImg);
     }
     setStage("scanning");
     setTimeout(() => {
+      const beforeSrc = customImg || preset.beforeSvg;
       setResult({
         isRealAi: false,
         detectedSpace: preset.detectedSpace,
@@ -268,8 +303,15 @@ export default function OrganizerPage() {
         suggestedProducts: preset.suggestedProducts,
       });
       setStage("result");
+      setViewMode("split");
       setSliderPos(50);
-      addCoins(10);
+      recordCompletedMakeover({
+        detectedSpace: preset.detectedSpace,
+        steps: preset.steps,
+        beforeThumb: beforeSrc,
+        afterThumb: preset.afterSvg,
+        isRealAi: false,
+      });
     }, 1800);
   };
 
@@ -388,17 +430,21 @@ export default function OrganizerPage() {
         };
         setTodayScans(saveTodayOrganizerScan(savedScan));
 
+        const cleanBase64 =
+          typeof data.organizedImageBase64 === "string"
+            ? data.organizedImageBase64.replace(/^data:image\/[^;]+;base64,/i, "").trim()
+            : "";
+        const cleanMime =
+          typeof data.organizedImageMimeType === "string" &&
+          data.organizedImageMimeType.startsWith("image/")
+            ? data.organizedImageMimeType
+            : "image/png";
         const afterImageUrl =
-          typeof data.organizedImageBase64 === "string" &&
-          data.organizedImageBase64.trim().length > 0
-            ? `data:${
-                typeof data.organizedImageMimeType === "string" &&
-                data.organizedImageMimeType.startsWith("image/")
-                  ? data.organizedImageMimeType
-                  : "image/jpeg"
-              };base64,${data.organizedImageBase64}`
+          cleanBase64.length > 0
+            ? `data:${cleanMime};base64,${cleanBase64}`
             : null;
 
+        setAfterImgError(false);
         setResult({
           isRealAi: true,
           detectedSpace: savedScan.detectedSpace,
@@ -408,14 +454,22 @@ export default function OrganizerPage() {
           afterImageUrl,
         });
         setStage("result");
+        setViewMode("split");
         setSliderPos(50);
-        addCoins(10);
+        recordCompletedMakeover({
+          detectedSpace: savedScan.detectedSpace,
+          steps: savedScan.steps,
+          beforeThumb: compressed.dataUrl,
+          afterThumb: afterImageUrl || selectedPreset.afterSvg,
+          isRealAi: true,
+        });
         return;
       }
     } catch {
       // Seamless fallback below without incrementing count or showing error
     }
 
+    setAfterImgError(false);
     setResult({
       isRealAi: false,
       detectedSpace: selectedPreset.detectedSpace,
@@ -424,8 +478,15 @@ export default function OrganizerPage() {
       suggestedProducts: selectedPreset.suggestedProducts,
     });
     setStage("result");
+    setViewMode("split");
     setSliderPos(50);
-    addCoins(10);
+    recordCompletedMakeover({
+      detectedSpace: selectedPreset.detectedSpace,
+      steps: selectedPreset.steps,
+      beforeThumb: compressed.dataUrl,
+      afterThumb: selectedPreset.afterSvg,
+      isRealAi: false,
+    });
   };
 
   const viewSavedScan = (scan: SavedOrganizerScan) => {
@@ -492,14 +553,16 @@ export default function OrganizerPage() {
   };
 
   const beforeImage = uploadedBefore || selectedPreset.beforeSvg;
-  const afterImage = result?.afterImageUrl || selectedPreset.afterSvg;
-  const hasRealAfterImage = Boolean(result?.afterImageUrl);
+  const afterImage =
+    !afterImgError && result?.afterImageUrl
+      ? result.afterImageUrl
+      : selectedPreset.afterSvg;
+  const hasRealAfterImage = Boolean(!afterImgError && result?.afterImageUrl);
 
   const handleSaveAfterPhoto = () => {
-    if (!result?.afterImageUrl) return;
     const link = document.createElement("a");
-    link.href = result.afterImageUrl;
-    link.download = `sangini-organized-${Date.now()}.jpg`;
+    link.href = afterImage;
+    link.download = "sangini-organized-space.png";
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
@@ -757,7 +820,9 @@ export default function OrganizerPage() {
                 {result.isRealAi ? (
                   <>
                     <Sparkles className="h-4 w-4 text-secondary" />
-                    Real AI Vision Analysis Complete
+                    {hasRealAfterImage
+                      ? "Real AI Makeover Complete"
+                      : "Organized Layout Preview"}
                   </>
                 ) : (
                   <>
@@ -767,72 +832,116 @@ export default function OrganizerPage() {
                 )}
               </span>
               <span className="rounded-full bg-mint-soft px-2 py-0.5 text-[10px] font-semibold text-primary">
-                +10 Coins
+                +25 Coins
               </span>
             </div>
 
-            {/* Interactive Before/After Slider */}
+            {/* Interactive Before/After Slider + Quick Mode Toggles */}
             <section className="overflow-hidden rounded-2xl bg-surface-container-lowest shadow-card">
-              <div className="relative h-60 w-full select-none overflow-hidden">
+              <div className="grid grid-cols-3 gap-1.5 bg-background p-2">
+                {(
+                  [
+                    { key: "before", label: "Before" },
+                    { key: "split", label: "Split Slider" },
+                    { key: "after", label: "After Full View" },
+                  ] as const
+                ).map((mode) => (
+                  <button
+                    key={mode.key}
+                    type="button"
+                    onClick={() => setViewMode(mode.key)}
+                    className={`min-h-[34px] rounded-xl text-[11px] font-semibold transition ${
+                      viewMode === mode.key
+                        ? "bg-primary text-white shadow-sm"
+                        : "bg-white text-on-surface-variant"
+                    }`}
+                  >
+                    {mode.label}
+                  </button>
+                ))}
+              </div>
+
+              <div className="relative h-64 w-full select-none overflow-hidden bg-surface-container-low">
+                {/* Base AFTER Image */}
                 <img
                   src={afterImage}
                   alt="After organized"
-                  className="absolute inset-0 h-full w-full object-cover"
+                  onError={() => setAfterImgError(true)}
+                  className={`absolute inset-0 h-full w-full object-cover ${
+                    viewMode === "before" ? "hidden" : "block"
+                  }`}
                 />
+
+                {/* Clipped BEFORE Overlay */}
                 <div
-                  className="absolute inset-0 overflow-hidden"
-                  style={{ width: `${sliderPos}%` }}
+                  className={`absolute inset-0 overflow-hidden ${
+                    viewMode === "after" ? "hidden" : "block"
+                  }`}
+                  style={
+                    viewMode === "split"
+                      ? { clipPath: `inset(0 ${100 - sliderPos}% 0 0)` }
+                      : undefined
+                  }
                 >
                   <img
                     src={beforeImage}
                     alt="Before cluttered"
-                    className="h-60 w-[388px] max-w-none object-cover"
+                    className="h-full w-full object-cover"
                   />
                 </div>
-                <div
-                  className="absolute bottom-0 top-0 w-0.5 bg-white shadow"
-                  style={{ left: `${sliderPos}%` }}
-                >
-                  <span className="absolute left-1/2 top-1/2 flex h-8 w-8 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full bg-primary text-xs font-bold text-white shadow-md">
-                    ⇄
+
+                {viewMode === "split" && (
+                  <div
+                    className="pointer-events-none absolute bottom-0 top-0 w-0.5 bg-white shadow"
+                    style={{ left: `${sliderPos}%` }}
+                  >
+                    <span className="absolute left-1/2 top-1/2 flex h-8 w-8 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full bg-primary text-xs font-bold text-white shadow-md">
+                      ⇄
+                    </span>
+                  </div>
+                )}
+
+                {viewMode !== "after" && (
+                  <span className="absolute left-2.5 top-2.5 rounded-full bg-black/60 px-2.5 py-0.5 text-[10px] font-semibold text-white">
+                    BEFORE
                   </span>
-                </div>
-                <span className="absolute left-2.5 top-2.5 rounded-full bg-black/55 px-2.5 py-0.5 text-[10px] font-semibold text-white">
-                  BEFORE
-                </span>
-                <span className="absolute right-2.5 top-2.5 rounded-full bg-primary/90 px-2.5 py-0.5 text-[10px] font-semibold text-white">
-                  {hasRealAfterImage
-                    ? "AFTER (AI)"
-                    : result.isRealAi
-                    ? "Organized Layout Preview"
-                    : "AFTER"}
-                </span>
+                )}
+                {viewMode !== "before" && (
+                  <span className="absolute right-2.5 top-2.5 rounded-full bg-primary/90 px-2.5 py-0.5 text-[10px] font-semibold text-white">
+                    {hasRealAfterImage
+                      ? "AFTER (AI)"
+                      : result.isRealAi
+                      ? "Organized Layout Preview"
+                      : "AFTER"}
+                  </span>
+                )}
               </div>
 
               <div className="space-y-2.5 px-4 py-3">
-                <div>
-                  <label className="mb-1 block text-xs font-semibold text-on-surface-variant">
-                    Drag slider to compare Before vs After
-                  </label>
-                  <input
-                    type="range"
-                    min={5}
-                    max={95}
-                    value={sliderPos}
-                    onChange={(e) => setSliderPos(Number(e.target.value))}
-                    className="w-full accent-primary"
-                  />
-                </div>
-                {hasRealAfterImage && (
-                  <button
-                    type="button"
-                    onClick={handleSaveAfterPhoto}
-                    className="inline-flex min-h-[40px] w-full items-center justify-center gap-1.5 rounded-full border border-primary/25 bg-mint-soft px-4 text-xs font-semibold text-primary transition active:scale-[0.98]"
-                  >
-                    <Download className="h-4 w-4" />
-                    Save After Photo
-                  </button>
+                {viewMode === "split" && (
+                  <div>
+                    <label className="mb-1 block text-xs font-semibold text-on-surface-variant">
+                      Drag slider to compare Before vs After
+                    </label>
+                    <input
+                      type="range"
+                      min={5}
+                      max={95}
+                      value={sliderPos}
+                      onChange={(e) => setSliderPos(Number(e.target.value))}
+                      className="w-full accent-primary"
+                    />
+                  </div>
                 )}
+
+                <button
+                  type="button"
+                  onClick={handleSaveAfterPhoto}
+                  className="inline-flex min-h-[42px] w-full items-center justify-center gap-1.5 rounded-full border border-primary/25 bg-mint-soft px-4 text-xs font-semibold text-primary transition active:scale-[0.98]"
+                >
+                  <Download className="h-4 w-4" />
+                  Download After Photo (ફોટો સેવ કરો)
+                </button>
               </div>
             </section>
 
