@@ -33,6 +33,15 @@ import {
   buildNextMemoryPrompt,
   getTodayIsoDate,
 } from "@/lib/memoryProfiler";
+import {
+  getStoredVipCode,
+  incrementDailyOrganizerUsage,
+  isVipUnlimited,
+  markDailyLimitReached,
+  saveOrganizerHistoryItem,
+  saveTodayOrganizerScan,
+  type OrganizerHistoryItem,
+} from "@/lib/organizerLimit";
 
 const STORAGE_KEY = "sangini_pwa_state_v1";
 const FIRST_VISIT_KEY = "sangini_first_visit_ts";
@@ -48,6 +57,30 @@ export function incrementUserAction(): number {
     return next;
   } catch {
     return 0;
+  }
+}
+
+function notifyAndNavigateToChat(title: string, body: string): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.dispatchEvent(new CustomEvent("sangini-goto-chat"));
+  } catch {
+    // ignore
+  }
+  if ("Notification" in window && Notification.permission === "granted") {
+    try {
+      const notif = new Notification(title, {
+        body,
+        icon: "/images/welcome-hero.png",
+      });
+      notif.onclick = () => {
+        window.focus();
+        window.location.href = "/chat";
+        notif.close();
+      };
+    } catch {
+      // ignore
+    }
   }
 }
 
@@ -87,6 +120,17 @@ interface SanginiContextValue {
   recordMealHistory: (entry: Omit<MealHistoryEntry, "id" | "date">) => void;
   resolveMealCheckIn: (msgId: string, chosenDish: string) => void;
   resolveMealReason: (msgId: string) => void;
+  organizerProcessing: boolean;
+  startOrganizerBackgroundJob: (input: {
+    dataUrl: string;
+    base64: string;
+    mimeType: string;
+    fallbackSpace: string;
+    fallbackItems: string[];
+    fallbackSteps: string[];
+    fallbackProducts: { title: string; price: number; reason?: string }[];
+    fallbackAfterSvg: string;
+  }) => Promise<void>;
   setMaidAttendance: (maidName: string, date: string, status: AttendanceStatus) => void;
   addVendorGroup: (name: string, icon: VendorGroupIcon) => VendorGroup;
   updateVendorGroup: (id: string, patch: { name?: string; icon?: VendorGroupIcon }) => void;
@@ -132,6 +176,7 @@ export function SanginiProvider({ children }: { children: React.ReactNode }) {
   const [state, setState] = useState<SanginiStoreState>(() => createSeedState());
   const [hydrated, setHydrated] = useState(false);
   const [isLocked, setIsLocked] = useState(false);
+  const [organizerProcessing, setOrganizerProcessing] = useState(false);
 
   // Load persisted state from localStorage once on mount
   useEffect(() => {
@@ -338,11 +383,12 @@ export function SanginiProvider({ children }: { children: React.ReactNode }) {
           },
         };
         if (prev.profile.autoSpeak) {
-          speakText(nextPrompt.promptText, prev.profile.language, {
+          speakText(nextPrompt.spokenFullText, prev.profile.language, {
             rate: prev.profile.voiceRate,
             voiceName: prev.profile.preferredVoiceName,
           });
         }
+        notifyAndNavigateToChat("Sangini", nextPrompt.promptText);
         return {
           ...prev,
           chat: [...prev.chat, msg],
@@ -414,6 +460,7 @@ export function SanginiProvider({ children }: { children: React.ReactNode }) {
           voiceName: prev.profile.preferredVoiceName,
         });
       }
+      notifyAndNavigateToChat("Sangini Meal Check-In", questionLine);
       return {
         ...prev,
         chat: [...prev.chat, msg],
@@ -448,6 +495,7 @@ export function SanginiProvider({ children }: { children: React.ReactNode }) {
           suggestedDishes: item.suggestedDishes,
         },
       }));
+      notifyAndNavigateToChat("Sangini Meal Check-In", questionLine);
       return {
         ...prev,
         chat: [...prev.chat, ...newMsgs],
@@ -754,16 +802,7 @@ export function SanginiProvider({ children }: { children: React.ReactNode }) {
       const timingPrefix = isNightBefore ? "For tomorrow morning, " : "For today, ";
       const spokenLine = `${timingPrefix}here are 3 ${slotLabel} ideas: ${names}.`;
 
-      if (typeof window !== "undefined" && "Notification" in window && Notification.permission === "granted") {
-        try {
-          new Notification(`Sangini ${slotLabel}`, {
-            body: spokenLine,
-            icon: "/icon-192.svg",
-          });
-        } catch {
-          // ignore
-        }
-      }
+      notifyAndNavigateToChat(`Sangini ${slotLabel}`, spokenLine);
 
       if (prev.profile.autoSpeak) {
         speakText(spokenLine, prev.profile.language, {
@@ -808,19 +847,28 @@ export function SanginiProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const clearChat = useCallback(() => {
-    setState((prev) => ({
-      ...prev,
-      chat: [
-        {
-          id: `msg-welcome-${Date.now()}`,
-          sender: "sangini",
-          kind: "text",
-          text: "Chat cleared. Your Ghar Hisab and Mera Hunar data are completely safe.",
-          timestamp: new Date().toISOString(),
-        },
-      ],
-      lastUpdated: new Date().toISOString(),
-    }));
+    setState((prev) => {
+      const lang = prev.profile.language;
+      const freshGreeting =
+        lang === "gu" || lang === "gujlish"
+          ? "નમસ્તે! નવી શરૂઆત માટે તૈયાર છું. આજે રસોઈ કે ઘર હિસાબમાં શું મદદ કરું?"
+          : lang === "hi" || lang === "hinglish"
+          ? "नमस्ते! नई शुरुआत के लिए तैयार हूँ। आज रसोई या घर हिसाब में क्या मदद करूँ?"
+          : "Hello! Fresh start ready. How can I help you with meals or Ghar Hisab today?";
+      return {
+        ...prev,
+        chat: [
+          {
+            id: `msg-welcome-${Date.now()}`,
+            sender: "sangini",
+            kind: "text",
+            text: freshGreeting,
+            timestamp: new Date().toISOString(),
+          },
+        ],
+        lastUpdated: new Date().toISOString(),
+      };
+    });
   }, []);
 
   const splitExpense = useCallback(
@@ -1058,6 +1106,212 @@ export function SanginiProvider({ children }: { children: React.ReactNode }) {
     return ok;
   }, []);
 
+  const startOrganizerBackgroundJob = useCallback(
+    async (input: {
+      dataUrl: string;
+      base64: string;
+      mimeType: string;
+      fallbackSpace: string;
+      fallbackItems: string[];
+      fallbackSteps: string[];
+      fallbackProducts: { title: string; price: number; reason?: string }[];
+      fallbackAfterSvg: string;
+    }) => {
+      setOrganizerProcessing(true);
+      const vipActive = isVipUnlimited();
+      const lang = state.profile.language;
+
+      const finishAndNotify = (item: OrganizerHistoryItem, is429?: boolean) => {
+        setOrganizerProcessing(false);
+        if (is429) {
+          if (typeof window !== "undefined") {
+            window.dispatchEvent(new CustomEvent("sangini-organizer-limit"));
+          }
+          return;
+        }
+        saveOrganizerHistoryItem(item);
+
+        setState((prev) => {
+          const readySpeech =
+            prev.profile.language === "gu" || prev.profile.language === "gujlish"
+              ? "તમારો After ફોટો તૈયાર થઈ ગયો છે!"
+              : prev.profile.language === "hi" || prev.profile.language === "hinglish"
+              ? "आपका After फ़ोटो तैयार हो गया है!"
+              : "Your organized After photo is ready!";
+          const chatText = `${readySpeech} ${item.detectedSpace} makeover complete. +25 Organizer Coins Earned.`;
+          const msg: ChatMessage = {
+            id: `msg-org-${Date.now()}`,
+            sender: "sangini",
+            kind: "organizer_result",
+            text: chatText,
+            timestamp: new Date().toISOString(),
+            organizerResult: {
+              detectedSpace: item.detectedSpace,
+              beforeThumb: item.beforeImage,
+              afterThumb: item.afterImage,
+              steps: item.steps.slice(0, 3),
+              coinsEarned: 25,
+              isRealAi: item.isRealAi,
+            },
+          };
+
+          if (prev.profile.autoSpeak) {
+            speakText(readySpeech, prev.profile.language, {
+              rate: prev.profile.voiceRate,
+              voiceName: prev.profile.preferredVoiceName,
+            });
+          }
+
+          notifyAndNavigateToChat(
+            `Sangini: ${item.detectedSpace}`,
+            `Your organized After photo for ${item.detectedSpace} is ready! Tap to view.`
+          );
+
+          const nextBadges = prev.rewards.unlockedBadges.includes("Super Organizer")
+            ? prev.rewards.unlockedBadges
+            : [...prev.rewards.unlockedBadges, "Super Organizer"];
+
+          return {
+            ...prev,
+            chat: [...prev.chat, msg],
+            rewards: {
+              ...prev.rewards,
+              coins: prev.rewards.coins + 25,
+              unlockedBadges: nextBadges,
+            },
+            lastUpdated: new Date().toISOString(),
+          };
+        });
+
+        if (typeof window !== "undefined") {
+          window.dispatchEvent(
+            new CustomEvent("sangini-organizer-done", { detail: item })
+          );
+        }
+      };
+
+      try {
+        const headers: Record<string, string> = {
+          "Content-Type": "application/json",
+        };
+        const vipCode = getStoredVipCode();
+        if (vipActive && vipCode) {
+          headers["x-sangini-vip"] = vipCode;
+        }
+
+        const res = await fetch("/api/organize", {
+          method: "POST",
+          headers,
+          body: JSON.stringify({
+            imageBase64: input.base64,
+            mimeType: input.mimeType,
+            language: lang,
+          }),
+        });
+
+        if (res.status === 429) {
+          if (!vipActive) {
+            markDailyLimitReached();
+          }
+          finishAndNotify(
+            {
+              id: `org-${Date.now()}`,
+              createdAt: new Date().toISOString(),
+              beforeImage: input.dataUrl,
+              afterImage: input.fallbackAfterSvg,
+              detectedSpace: input.fallbackSpace,
+              detectedItems: input.fallbackItems,
+              steps: input.fallbackSteps,
+              suggestedProducts: input.fallbackProducts,
+              isRealAi: false,
+              imageSource: "none",
+            },
+            true
+          );
+          return;
+        }
+
+        const data = await res.json().catch(() => null);
+        if (
+          res.ok &&
+          data &&
+          data.fallback === false &&
+          Array.isArray(data.steps) &&
+          data.steps.length > 0
+        ) {
+          if (!vipActive) {
+            incrementDailyOrganizerUsage();
+          }
+          const cleanDataUrl =
+            typeof data.organizedImageDataUrl === "string" &&
+            data.organizedImageDataUrl.startsWith("data:image/")
+              ? data.organizedImageDataUrl
+              : typeof data.organizedImageBase64 === "string" &&
+                data.organizedImageBase64.trim().length > 0
+              ? `data:${
+                  typeof data.organizedImageMimeType === "string" &&
+                  data.organizedImageMimeType.startsWith("image/")
+                    ? data.organizedImageMimeType
+                    : "image/jpeg"
+                };base64,${data.organizedImageBase64
+                  .replace(/^data:image\/[^;]+;base64,/i, "")
+                  .trim()}`
+              : input.fallbackAfterSvg;
+
+          const products =
+            Array.isArray(data.suggestedProducts) &&
+            data.suggestedProducts.length > 0
+              ? data.suggestedProducts.slice(0, 2)
+              : input.fallbackProducts;
+
+          const historyItem: OrganizerHistoryItem = {
+            id: `org-${Date.now()}`,
+            createdAt: new Date().toISOString(),
+            beforeImage: input.dataUrl,
+            afterImage: cleanDataUrl,
+            detectedSpace: data.detectedSpace || input.fallbackSpace,
+            detectedItems: Array.isArray(data.detectedItems)
+              ? data.detectedItems
+              : input.fallbackItems,
+            steps: data.steps.slice(0, 3),
+            suggestedProducts: products,
+            isRealAi: true,
+            imageSource: data.imageSource || "pollinations-flux",
+          };
+
+          saveTodayOrganizerScan({
+            id: historyItem.id,
+            createdAt: historyItem.createdAt,
+            photoDataUrl: input.dataUrl,
+            detectedSpace: historyItem.detectedSpace,
+            detectedItems: historyItem.detectedItems,
+            steps: historyItem.steps,
+            suggestedProducts: historyItem.suggestedProducts,
+          });
+
+          finishAndNotify(historyItem);
+          return;
+        }
+      } catch {
+        // Fallback below
+      }
+
+      finishAndNotify({
+        id: `org-${Date.now()}`,
+        createdAt: new Date().toISOString(),
+        beforeImage: input.dataUrl,
+        afterImage: input.fallbackAfterSvg,
+        detectedSpace: input.fallbackSpace,
+        detectedItems: input.fallbackItems,
+        steps: input.fallbackSteps,
+        suggestedProducts: input.fallbackProducts,
+        isRealAi: false,
+        imageSource: "sample",
+      });
+    },
+    [state.profile.language]
+  );
+
   const resetDemoData = useCallback(() => {
     const fresh = createSeedState();
     setState(fresh);
@@ -1120,6 +1374,8 @@ export function SanginiProvider({ children }: { children: React.ReactNode }) {
         recordMealHistory,
         resolveMealCheckIn,
         resolveMealReason,
+        organizerProcessing,
+        startOrganizerBackgroundJob,
         setMaidAttendance,
         addVendorGroup,
         updateVendorGroup,

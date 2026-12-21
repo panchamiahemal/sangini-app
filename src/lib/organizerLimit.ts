@@ -157,3 +157,51 @@ export function resetRealScanLimit(): void {
     // ignore storage errors
   }
 }
+
+const HISTORY_KEY = "sangini_organizer_history";
+export const MAX_ORGANIZER_HISTORY = 10;
+
+export interface OrganizerHistoryItem {
+  id: string;
+  createdAt: string;
+  beforeImage: string;
+  afterImage: string;
+  detectedSpace: string;
+  detectedItems: string[];
+  steps: string[];
+  suggestedProducts: { title: string; price: number; reason?: string }[];
+  isRealAi: boolean;
+  imageSource?: "gemini-image" | "pollinations-flux" | "sample" | "none";
+}
+
+export function getOrganizerHistory(): OrganizerHistoryItem[] {
+  if (typeof window === "undefined") return [];
+  try {
+    const raw = window.localStorage.getItem(HISTORY_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+export function saveOrganizerHistoryItem(
+  item: OrganizerHistoryItem
+): OrganizerHistoryItem[] {
+  const existing = getOrganizerHistory().filter((h) => h.id !== item.id);
+  const next = [item, ...existing].slice(0, MAX_ORGANIZER_HISTORY);
+  if (typeof window !== "undefined") {
+    try {
+      window.localStorage.setItem(HISTORY_KEY, JSON.stringify(next));
+    } catch {
+      // If quota tight, retry keeping only the latest 3
+      try {
+        window.localStorage.setItem(HISTORY_KEY, JSON.stringify(next.slice(0, 3)));
+      } catch {
+        // ignore
+      }
+    }
+  }
+  return next;
+}

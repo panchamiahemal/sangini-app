@@ -3,6 +3,7 @@ import { Alata, Instrument_Sans, Source_Code_Pro } from "next/font/google";
 import { SanginiProvider } from "@/lib/store";
 import { PinLockOverlay } from "@/components/PinLockOverlay";
 import { DelayedFeedbackBanner } from "@/components/DelayedFeedbackBanner";
+import { ChatRedirectListener } from "@/components/ChatRedirectListener";
 import "./globals.css";
 
 const alata = Alata({
@@ -79,6 +80,7 @@ export default function RootLayout({
       <body className="font-sans antialiased bg-[#DDE4E0]">
         <SanginiProvider>
           <div className="relative mx-auto min-h-screen w-full max-w-[420px] overflow-x-clip bg-background shadow-xl">
+            <ChatRedirectListener />
             <PinLockOverlay />
             {children}
             <DelayedFeedbackBanner />

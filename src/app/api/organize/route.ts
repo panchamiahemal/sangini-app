@@ -11,6 +11,7 @@ interface OrganizeResponseBody {
   detectedItems: string[];
   steps: string[];
   suggestedProducts: SuggestedProduct[];
+  afterImagePrompt?: string;
 }
 
 const MAX_DEVICE_SCANS_PER_DAY = 2;
@@ -219,7 +220,8 @@ Respond strictly in valid JSON matching this exact schema:
   "suggestedProducts": [
     { "title": "Short Indian product name (e.g. 2-Tier Steel Spice Rack)", "price": 349, "reason": "One short line on how it helps this photo" },
     { "title": "Short Indian product name (e.g. Transparent Fridge Storage Boxes)", "price": 249, "reason": "One short line on how it helps this photo" }
-  ]
+  ],
+  "afterImagePrompt": "Detailed English visual prompt describing THIS exact Indian home space (same wall color, tiles, lighting, shelves, and containers) neatly decluttered and arranged in straight rows, labeled steel dabbas, and tidy baskets, realistic smartphone photography"
 }
 
 Rules:
@@ -316,9 +318,19 @@ Rules:
       return NextResponse.json({ fallback: true, reason: "incomplete_json", vip });
     }
 
-    // Step B: Image-to-Image Makeover using gemini-2.5-flash-image (graceful fallback if unavailable)
+    const defaultAfterPrompt =
+      `Realistic smartphone photo of a neatly organized, decluttered Indian ${detectedSpace.toLowerCase()}, keeping the same wall color, tiles, lighting, shelves, and existing items (${detectedItems.join(", ")}), arranged cleanly in straight rows with tidy baskets and labeled steel dabbas, natural indoor lighting, no text overlay.`;
+
+    const afterImagePrompt =
+      typeof parsed.afterImagePrompt === "string" && parsed.afterImagePrompt.trim().length > 20
+        ? parsed.afterImagePrompt.trim()
+        : defaultAfterPrompt;
+
+    // Stage 2A: Attempt Gemini Image-to-Image Makeover (gemini-2.5-flash-image)
     let organizedImageBase64: string | null = null;
     let organizedImageMimeType: string = "image/png";
+    let imageSource: "gemini-image" | "pollinations-flux" | "none" = "none";
+
     try {
       const imageEndpoint = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-image:generateContent?key=${encodeURIComponent(
         apiKey
@@ -367,16 +379,47 @@ Rules:
           "image/png";
 
         if (rawOut.trim().length > 0) {
-          // Strip any accidental data:image/...;base64, prefix to prevent double prefixes
           organizedImageBase64 = extractBase64Payload(rawOut).trim();
           organizedImageMimeType = rawMime.startsWith("image/")
             ? rawMime
             : "image/png";
+          imageSource = "gemini-image";
         }
       }
     } catch {
       organizedImageBase64 = null;
     }
+
+    // Stage 2B: Guaranteed 100% Free No-Key Fallback (Pollinations Flux)
+    if (!organizedImageBase64) {
+      try {
+        const pollUrl = `https://image.pollinations.ai/prompt/${encodeURIComponent(
+          afterImagePrompt
+        )}?width=768&height=768&model=flux&nologo=true`;
+        const pollRes = await fetch(pollUrl, {
+          method: "GET",
+          cache: "no-store",
+        });
+        if (pollRes.ok) {
+          const contentType = pollRes.headers.get("content-type") || "image/jpeg";
+          if (contentType.startsWith("image/")) {
+            const arrayBuf = await pollRes.arrayBuffer();
+            const b64 = Buffer.from(arrayBuf).toString("base64");
+            if (b64.length > 200) {
+              organizedImageBase64 = b64;
+              organizedImageMimeType = contentType.split(";")[0] || "image/jpeg";
+              imageSource = "pollinations-flux";
+            }
+          }
+        }
+      } catch {
+        // Keep null if offline
+      }
+    }
+
+    const organizedImageDataUrl = organizedImageBase64
+      ? `data:${organizedImageMimeType};base64,${organizedImageBase64}`
+      : null;
 
     let remaining = MAX_DEVICE_SCANS_PER_DAY;
     if (!vip) {
@@ -388,6 +431,7 @@ Rules:
     }
 
     return NextResponse.json({
+      ok: true,
       fallback: false,
       vip,
       remaining: vip ? null : remaining,
@@ -397,6 +441,8 @@ Rules:
       suggestedProducts,
       organizedImageBase64,
       organizedImageMimeType,
+      organizedImageDataUrl,
+      imageSource,
     });
   } catch {
     return NextResponse.json({ fallback: true, reason: "network_or_parse_error", vip });

@@ -2,6 +2,7 @@
 
 import React, { useState, useRef, useEffect } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import {
   ArrowLeft,
   Award,
@@ -9,12 +10,14 @@ import {
   Camera,
   Check,
   CheckCheck,
+  Download,
   Globe,
   HelpCircle,
   Lock,
   MessageSquare,
   Mic,
   MicOff,
+  MoreVertical,
   Pencil,
   Pin,
   Play,
@@ -22,6 +25,7 @@ import {
   Search,
   Send,
   Share2,
+  Smartphone,
   Trash2,
   Undo2,
   Volume2,
@@ -44,6 +48,7 @@ import { STITCH_MEDIA } from "@/lib/media";
 import { BottomNav } from "@/components/BottomNav";
 import { LanguagePickerSheet } from "@/components/LanguagePickerSheet";
 import { MealReminderChatCard } from "@/components/MealReminderChatCard";
+import { InstallAppHelper } from "@/components/InstallAppHelper";
 import { formatRelationLabel } from "@/lib/memoryProfiler";
 import type {
   DietaryPref,
@@ -220,7 +225,8 @@ export default function ChatHubPage() {
     monthlyTotal,
   } = useSangini();
 
-  const [view, setView] = useState<"list" | "thread">("list");
+  const router = useRouter();
+  const [view, setView] = useState<"list" | "thread">("thread");
   const [search, setSearch] = useState("");
   const [inputText, setInputText] = useState("");
   const [listening, setListening] = useState(false);
@@ -239,6 +245,12 @@ export default function ChatHubPage() {
   const [otherDishDraft, setOtherDishDraft] = useState("");
   const [dislikePickerMsgId, setDislikePickerMsgId] = useState<string | null>(null);
   const [skippedVeggieChoice, setSkippedVeggieChoice] = useState<Record<string, string>>({});
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [threadSearch, setThreadSearch] = useState("");
+  const [aboutSanginiOpen, setAboutSanginiOpen] = useState(false);
+  const [installOpen, setInstallOpen] = useState(false);
+  const inputRef = useRef<HTMLInputElement | null>(null);
 
   const assignPendingExpense = (
     msgId: string,
@@ -320,13 +332,38 @@ export default function ChatHubPage() {
     return () => clearInterval(id);
   }, []);
 
+  const handleExportChat = () => {
+    setMenuOpen(false);
+    const lines = state.chat.map((m) => {
+      const sender = m.sender === "user" ? state.profile.name : "Sangini";
+      const time = formatTime(m.timestamp);
+      return `[${time}] ${sender}: ${m.text}`;
+    });
+    const content = `Sangini Chat Export (${new Date().toLocaleDateString("en-IN")})\n\n${lines.join("\n")}`;
+    const blob = new Blob([content], { type: "text/plain;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `sangini-chat-${new Date().toISOString().slice(0, 10)}.txt`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+    setVoiceNotice("Chat exported as .txt file.");
+    setTimeout(() => setVoiceNotice(null), 2600);
+  };
+
   const handleClearChat = () => {
+    setMenuOpen(false);
     if (
       window.confirm(
-        "Clear chat messages? Your Ghar Hisab and Mera Hunar data will stay completely safe."
+        "Clear ALL chat messages? Your Ghar Hisab and Mera Hunar data will stay completely safe."
       )
     ) {
       clearChat();
+      setActiveMemoryQuestionId(null);
+      setThreadSearch("");
+      setSearchOpen(false);
     }
   };
 
@@ -343,7 +380,15 @@ export default function ChatHubPage() {
     if (typeof window === "undefined" || !("Notification" in window)) return;
     if (Notification.permission === "granted") {
       try {
-        new Notification(title, { body, icon: "/icon-192.svg" });
+        const notif = new Notification(title, {
+          body,
+          icon: "/images/welcome-hero.png",
+        });
+        notif.onclick = () => {
+          window.focus();
+          router.push("/chat");
+          notif.close();
+        };
       } catch {
         // ignore restricted environments
       }
@@ -351,7 +396,15 @@ export default function ChatHubPage() {
       Notification.requestPermission().then((perm) => {
         if (perm === "granted") {
           try {
-            new Notification(title, { body, icon: "/icon-192.svg" });
+            const notif = new Notification(title, {
+              body,
+              icon: "/images/welcome-hero.png",
+            });
+            notif.onclick = () => {
+              window.focus();
+              router.push("/chat");
+              notif.close();
+            };
           } catch {
             // ignore
           }
@@ -867,7 +920,109 @@ export default function ChatHubPage() {
 
         <BottomNav />
 
-        <LanguagePickerSheet
+        {/* About Sangini Profile Sheet */}
+      {aboutSanginiOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 sm:items-center"
+          onClick={() => setAboutSanginiOpen(false)}
+        >
+          <div
+            className="w-full max-w-[400px] rounded-t-3xl bg-surface-container-lowest p-5 shadow-2xl sm:rounded-3xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="mb-3 flex items-center justify-between">
+              <span className="text-xs font-bold uppercase tracking-wide text-primary">
+                About Sangini (સંગીની પરિચય)
+              </span>
+              <button
+                type="button"
+                onClick={() => setAboutSanginiOpen(false)}
+                className="flex h-8 w-8 items-center justify-center rounded-full bg-background text-on-surface-variant"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="flex flex-col items-center text-center">
+              <div className="h-24 w-24 overflow-hidden rounded-full border-2 border-primary bg-white shadow-md">
+                <img
+                  src={STITCH_MEDIA.sanginiAvatar}
+                  alt="Sangini"
+                  className="h-full w-full scale-125 rounded-full object-cover object-[50%_22%]"
+                />
+              </div>
+              <h3 className="mt-3 font-heading text-xl text-on-surface">
+                Sangini — તમારી ઘરની સાચી સહેલી
+              </h3>
+              <p className="mt-0.5 text-xs font-semibold text-primary">
+                AI Home, Kitchen &amp; Hunar Companion
+              </p>
+              <p className="mt-3 rounded-2xl bg-mint-soft/60 p-3.5 text-xs leading-relaxed text-on-surface">
+                A supportive, non-judgmental digital friend built to reduce daily kitchen stress, simplify household accounts (Ghar Hisab), protect personal wellness, and celebrate every homemaker&apos;s hidden talents (Mera Hunar). All your personal data stays 100 percent private on your own phone.
+              </p>
+            </div>
+
+            <div className="mt-4 grid grid-cols-3 gap-2">
+              <Link
+                href="/guide"
+                onClick={() => setAboutSanginiOpen(false)}
+                className="flex min-h-[40px] items-center justify-center rounded-xl bg-mint-soft px-2 text-center text-[11px] font-semibold text-primary"
+              >
+                Open App Guide
+              </Link>
+              <button
+                type="button"
+                onClick={() => {
+                  setAboutSanginiOpen(false);
+                  setSearchOpen(true);
+                }}
+                className="flex min-h-[40px] items-center justify-center rounded-xl bg-background px-2 text-[11px] font-semibold text-on-surface"
+              >
+                Search Chat
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setAboutSanginiOpen(false);
+                  handleClearChat();
+                }}
+                className="flex min-h-[40px] items-center justify-center rounded-xl bg-error-container/40 px-2 text-[11px] font-semibold text-error"
+              >
+                Clear Chat
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Add Shortcut to Homescreen Modal */}
+      {installOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 sm:items-center"
+          onClick={() => setInstallOpen(false)}
+        >
+          <div
+            className="w-full max-w-[400px] space-y-3 rounded-t-3xl bg-surface-container-lowest p-5 shadow-2xl sm:rounded-3xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between">
+              <h3 className="font-heading text-lg text-primary">
+                Add Shortcut to Homescreen
+              </h3>
+              <button
+                type="button"
+                onClick={() => setInstallOpen(false)}
+                className="flex h-8 w-8 items-center justify-center rounded-full bg-background text-on-surface-variant"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <InstallAppHelper language={state.profile.language} />
+          </div>
+        </div>
+      )}
+
+      <LanguagePickerSheet
           open={langSheetOpen}
           selected={state.profile.language}
           onSelect={handleLanguageSelect}
@@ -927,84 +1082,214 @@ export default function ChatHubPage() {
     );
   }
 
+  const startMemoryReplyWithMic = (msgId: string, questionLabel: string) => {
+    setActiveMemoryQuestionId(msgId);
+    inputRef.current?.focus();
+
+    if (!isSpeechRecognitionSupported()) {
+      setVoiceNotice(`Type your answer for ${questionLabel} below.`);
+      setTimeout(() => setVoiceNotice(null), 3500);
+      return;
+    }
+
+    if (listening) {
+      stopRecRef.current?.();
+      setListening(false);
+    }
+
+    setListening(true);
+    setVoiceNotice("Listening now — speak your answer...");
+    stopRecRef.current = startVoiceRecognition({
+      lang: state.profile.language,
+      onResult: (transcript) => {
+        setListening(false);
+        setVoiceNotice(null);
+        if (!transcript || transcript.trim().length < 1) {
+          setVoiceNotice("Could not hear clearly. Please type or tap mic again.");
+          setTimeout(() => setVoiceNotice(null), 3200);
+          return;
+        }
+        submitMessage(transcript, "voice");
+      },
+      onError: () => {
+        setListening(false);
+        setVoiceNotice("Mic permission blocked. Please type your answer below.");
+        setTimeout(() => setVoiceNotice(null), 3500);
+      },
+      onEnd: () => {
+        setListening(false);
+      },
+    });
+  };
+
   // ==================== VIEW 2: SANGINI LIVE CHAT THREAD ====================
   return (
     <div className="flex min-h-screen flex-col chat-wallpaper">
-      <header className="sticky top-0 z-30 flex items-center justify-between gap-2 bg-primary px-3 py-2.5 text-on-primary shadow-sm">
-        <div className="flex items-center gap-2">
+      <header className="sticky top-0 z-30 flex items-center justify-between gap-2 bg-primary px-2.5 py-2.5 text-on-primary shadow-sm">
+        <div className="flex min-w-0 flex-1 items-center gap-2">
           <button
             type="button"
-            onClick={() => setView("list")}
-            aria-label="Back to Sangini Chats"
-            className="inline-flex h-10 w-10 items-center justify-center rounded-full bg-primary-container text-white"
+            onClick={() => {
+              setMenuOpen(false);
+              router.push("/chats");
+            }}
+            aria-label="Back to All Chats"
+            className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-white transition active:bg-primary-container"
           >
             <ArrowLeft className="h-5 w-5" />
           </button>
-          <div className="relative shrink-0">
-            <div className="h-10 w-10 overflow-hidden rounded-full border border-on-primary-container bg-white">
-              <img
-                src={STITCH_MEDIA.sanginiAvatar}
-                alt="Sangini"
-                className="h-full w-full scale-125 rounded-full object-cover object-[50%_22%]"
-              />
+
+          <button
+            type="button"
+            onClick={() => {
+              setMenuOpen(false);
+              setAboutSanginiOpen(true);
+            }}
+            className="flex min-w-0 flex-1 items-center gap-2.5 rounded-xl py-0.5 text-left transition active:opacity-85"
+          >
+            <div className="relative shrink-0">
+              <div className="h-10 w-10 overflow-hidden rounded-full border border-on-primary-container bg-white">
+                <img
+                  src={STITCH_MEDIA.sanginiAvatar}
+                  alt="Sangini"
+                  className="h-full w-full scale-125 rounded-full object-cover object-[50%_22%]"
+                />
+              </div>
+              <span className="absolute -bottom-0.5 -right-0.5 h-3 w-3 rounded-full border-2 border-primary bg-voice-mic" />
             </div>
-            <span className="absolute -bottom-0.5 -right-0.5 h-3.5 w-3.5 rounded-full border-2 border-primary bg-voice-mic" />
-          </div>
-          <div>
-            <h2 className="font-heading text-lg leading-tight">Sangini</h2>
-            <p className="text-[11px] text-on-primary-container">
-              {state.profile.autoSpeak ? "Voice On" : "Voice Ready"} • {currentLang}
-            </p>
-          </div>
+            <div className="min-w-0">
+              <h2 className="truncate font-heading text-lg leading-tight">
+                Sangini
+              </h2>
+              <p className="truncate text-[11px] text-on-primary-container">
+                Online • Aapni Saheli
+              </p>
+            </div>
+          </button>
         </div>
 
-        <div className="flex items-center gap-1">
-          <button
-            type="button"
-            onClick={handleClearChat}
-            aria-label="Clear chat"
-            title="Clear Chat (ચેટ સાફ કરો)"
-            className="inline-flex h-10 w-10 items-center justify-center rounded-full bg-primary-container text-white"
-          >
-            <Trash2 className="h-4 w-4" />
-          </button>
-          <Link
-            href="/guide"
-            aria-label="How to use Sangini guide"
-            title="How to Use / મદદ / मदद"
-            className="inline-flex h-10 w-10 items-center justify-center rounded-full bg-primary-container text-white"
-          >
-            <HelpCircle className="h-4 w-4" />
-          </Link>
-          <button
-            type="button"
-            onClick={() => setAlertSheetOpen(true)}
-            aria-label="Preview timely meal alert"
-            title="Preview Timely Meal Alert"
-            className="inline-flex h-10 w-10 items-center justify-center rounded-full bg-primary-container text-white"
-          >
-            <Bell className="h-4 w-4" />
-          </button>
+        <div className="relative flex shrink-0 items-center gap-1">
           <button
             type="button"
             onClick={handleToggleAutoSpeak}
-            aria-label="Toggle voice"
-            className={`inline-flex h-10 w-10 items-center justify-center rounded-full ${
-              state.profile.autoSpeak ? "bg-voice-mic text-white" : "bg-primary-container text-white"
+            aria-label="Toggle voice read-aloud"
+            title={state.profile.autoSpeak ? "Mute Voice" : "Unmute Voice"}
+            className={`inline-flex h-10 w-10 items-center justify-center rounded-full transition ${
+              state.profile.autoSpeak
+                ? "bg-voice-mic text-white"
+                : "text-white hover:bg-primary-container"
             }`}
           >
-            {state.profile.autoSpeak ? <Volume2 className="h-4 w-4" /> : <VolumeX className="h-4 w-4" />}
+            {state.profile.autoSpeak ? (
+              <Volume2 className="h-5 w-5" />
+            ) : (
+              <VolumeX className="h-5 w-5" />
+            )}
           </button>
+
           <button
             type="button"
-            onClick={() => setLangSheetOpen(true)}
-            aria-label="Switch language"
-            className="inline-flex h-10 w-10 items-center justify-center rounded-full bg-primary-container text-white"
+            onClick={() => setMenuOpen((prev) => !prev)}
+            aria-label="More options"
+            className="inline-flex h-10 w-10 items-center justify-center rounded-full text-white hover:bg-primary-container"
           >
-            <Globe className="h-4 w-4" />
+            <MoreVertical className="h-5 w-5" />
           </button>
+
+          {menuOpen && (
+            <>
+              <div
+                className="fixed inset-0 z-40"
+                onClick={() => setMenuOpen(false)}
+              />
+              <div className="absolute right-0 top-12 z-50 w-64 overflow-hidden rounded-2xl border border-outline-variant bg-surface-container-lowest py-1.5 text-on-surface shadow-xl">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    setSearchOpen(true);
+                  }}
+                  className="flex min-h-[42px] w-full items-center gap-2.5 px-4 text-left text-xs font-semibold hover:bg-background"
+                >
+                  <Search className="h-4 w-4 text-primary" />
+                  Search Chat (ચેટમાં શોધો)
+                </button>
+                <button
+                  type="button"
+                  onClick={handleExportChat}
+                  className="flex min-h-[42px] w-full items-center gap-2.5 px-4 text-left text-xs font-semibold hover:bg-background"
+                >
+                  <Download className="h-4 w-4 text-primary" />
+                  Export Chat (ચેટ એક્સપોર્ટ કરો)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    setInstallOpen(true);
+                  }}
+                  className="flex min-h-[42px] w-full items-center gap-2.5 px-4 text-left text-xs font-semibold hover:bg-background"
+                >
+                  <Smartphone className="h-4 w-4 text-primary" />
+                  Add Shortcut to Homescreen
+                </button>
+                <button
+                  type="button"
+                  onClick={handleClearChat}
+                  className="flex min-h-[42px] w-full items-center gap-2.5 px-4 text-left text-xs font-semibold text-error hover:bg-error-container/30"
+                >
+                  <Trash2 className="h-4 w-4" />
+                  Clear All Chat (બધી ચેટ સાફ કરો)
+                </button>
+                <div className="my-1 border-t border-outline-variant/60" />
+                <Link
+                  href="/guide"
+                  onClick={() => setMenuOpen(false)}
+                  className="flex min-h-[40px] w-full items-center gap-2.5 px-4 text-left text-xs font-medium hover:bg-background"
+                >
+                  <HelpCircle className="h-4 w-4 text-on-surface-variant" />
+                  App Guide
+                </Link>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    handlePinClick();
+                  }}
+                  className="flex min-h-[40px] w-full items-center gap-2.5 px-4 text-left text-xs font-medium hover:bg-background"
+                >
+                  <Lock className="h-4 w-4 text-on-surface-variant" />
+                  {state.profile.pinEnabled ? "Lock App (PIN)" : "Enable PIN Lock"}
+                </button>
+              </div>
+            </>
+          )}
         </div>
       </header>
+
+      {searchOpen && (
+        <div className="sticky top-[60px] z-20 flex items-center gap-2 border-b border-outline-variant bg-surface-container-lowest px-3 py-2 shadow-sm">
+          <Search className="h-4 w-4 shrink-0 text-primary" />
+          <input
+            type="text"
+            autoFocus
+            value={threadSearch}
+            onChange={(e) => setThreadSearch(e.target.value)}
+            placeholder="Search messages in chat..."
+            className="min-h-[34px] flex-1 bg-transparent text-xs outline-none"
+          />
+          <button
+            type="button"
+            onClick={() => {
+              setThreadSearch("");
+              setSearchOpen(false);
+            }}
+            className="flex h-7 w-7 items-center justify-center rounded-full bg-background text-on-surface-variant"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+      )}
 
       <main className="flex flex-1 flex-col gap-3 overflow-y-auto px-3 pb-36 pt-4">
         {/* Date / Tithi & Season Pill */}
@@ -1154,6 +1439,11 @@ export default function ChatHubPage() {
         {/* Dynamic Chat Stream (Voice/Text entries & live Receipts) */}
         {state.chat
           .filter((m) => m.kind !== "tithi" && m.kind !== "dishes")
+          .filter(
+            (m) =>
+              !threadSearch.trim() ||
+              m.text.toLowerCase().includes(threadSearch.trim().toLowerCase())
+          )
           .map((msg) => {
             if (msg.sender === "user") {
               return (
@@ -1594,23 +1884,39 @@ export default function ChatHubPage() {
                     </div>
 
                     {!mq.dismissed && (
-                      <div className="mt-3 flex gap-2">
+                      <div className="mt-3 flex flex-wrap gap-2">
+                        <button
+                          type="button"
+                          onClick={() => startMemoryReplyWithMic(msg.id, mq.fieldLabel)}
+                          className={`inline-flex min-h-[38px] flex-1 items-center justify-center gap-1.5 rounded-full px-3 text-xs font-semibold text-white transition active:scale-95 ${
+                            isActive && listening
+                              ? "animate-pulse bg-error"
+                              : "bg-primary"
+                          }`}
+                        >
+                          <Mic className="h-3.5 w-3.5" />
+                          {isActive && listening
+                            ? "Listening now — speak..."
+                            : "Reply (જવાબ આપો)"}
+                        </button>
                         <button
                           type="button"
                           onClick={() => {
-                            setActiveMemoryQuestionId(msg.id);
-                            setVoiceNotice(
-                              `Speak or type ${mq.memberName}'s ${mq.fieldLabel} below.`
+                            speakText(
+                              `${msg.text} ${mq.benefitNote}`,
+                              state.profile.language,
+                              {
+                                rate:
+                                  state.profile.voiceRate ??
+                                  getDefaultRateForLang(state.profile.language),
+                                voiceName: state.profile.preferredVoiceName,
+                              }
                             );
-                            setTimeout(() => setVoiceNotice(null), 3500);
                           }}
-                          className={`min-h-[38px] flex-1 rounded-full px-3 text-xs font-semibold transition ${
-                            isActive
-                              ? "bg-primary text-white"
-                              : "bg-primary text-white active:scale-95"
-                          }`}
+                          className="inline-flex min-h-[38px] items-center justify-center gap-1 rounded-full border border-primary/30 bg-white px-3 text-xs font-semibold text-primary"
                         >
-                          {isActive ? "Listening in Input Box..." : "Reply (+15 Coins)"}
+                          <Volume2 className="h-3.5 w-3.5" />
+                          Listen
                         </button>
                         <button
                           type="button"
@@ -1622,7 +1928,7 @@ export default function ChatHubPage() {
                           }}
                           className="min-h-[38px] rounded-full border border-outline-variant bg-white px-3 text-xs font-semibold text-on-surface-variant"
                         >
-                          પછી કહીશ (Ask Me Later)
+                          પછી કહીશ
                         </button>
                       </div>
                     )}
@@ -1832,7 +2138,7 @@ export default function ChatHubPage() {
                         href="/organizer"
                         className="inline-flex min-h-[38px] w-full items-center justify-center rounded-full bg-primary px-4 text-xs font-semibold text-white"
                       >
-                        View in Organizer
+                        View &amp; Download After Photo
                       </Link>
                     </div>
                   </div>
@@ -1969,13 +2275,16 @@ export default function ChatHubPage() {
             className="flex min-h-[48px] flex-1 items-center gap-2 rounded-full border border-outline-variant bg-surface-container-lowest px-3.5"
           >
             <input
+              ref={inputRef}
               id="chat-message-input"
               name="chat-message-input"
               type="text"
               value={inputText}
               onChange={(e) => setInputText(e.target.value)}
               placeholder={
-                listening ? `Listening in ${currentLang}...` : "Type or hold mic to speak..."
+                listening
+                  ? "Listening now — speak your answer..."
+                  : "Type or hold mic to speak..."
               }
               className="flex-1 bg-transparent text-sm text-on-surface outline-none"
             />
@@ -2019,6 +2328,108 @@ export default function ChatHubPage() {
             : "Mic not working? Tap ⋮ → 'Open in Chrome', or tap any sample chip above."}
         </p>
       </footer>
+
+      {/* About Sangini Profile Sheet */}
+      {aboutSanginiOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 sm:items-center"
+          onClick={() => setAboutSanginiOpen(false)}
+        >
+          <div
+            className="w-full max-w-[400px] rounded-t-3xl bg-surface-container-lowest p-5 shadow-2xl sm:rounded-3xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="mb-3 flex items-center justify-between">
+              <span className="text-xs font-bold uppercase tracking-wide text-primary">
+                About Sangini (સંગીની પરિચય)
+              </span>
+              <button
+                type="button"
+                onClick={() => setAboutSanginiOpen(false)}
+                className="flex h-8 w-8 items-center justify-center rounded-full bg-background text-on-surface-variant"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="flex flex-col items-center text-center">
+              <div className="h-24 w-24 overflow-hidden rounded-full border-2 border-primary bg-white shadow-md">
+                <img
+                  src={STITCH_MEDIA.sanginiAvatar}
+                  alt="Sangini"
+                  className="h-full w-full scale-125 rounded-full object-cover object-[50%_22%]"
+                />
+              </div>
+              <h3 className="mt-3 font-heading text-xl text-on-surface">
+                Sangini — તમારી ઘરની સાચી સહેલી
+              </h3>
+              <p className="mt-0.5 text-xs font-semibold text-primary">
+                AI Home, Kitchen &amp; Hunar Companion
+              </p>
+              <p className="mt-3 rounded-2xl bg-mint-soft/60 p-3.5 text-xs leading-relaxed text-on-surface">
+                A supportive, non-judgmental digital friend built to reduce daily kitchen stress, simplify household accounts (Ghar Hisab), protect personal wellness, and celebrate every homemaker&apos;s hidden talents (Mera Hunar). All your personal data stays 100 percent private on your own phone.
+              </p>
+            </div>
+
+            <div className="mt-4 grid grid-cols-3 gap-2">
+              <Link
+                href="/guide"
+                onClick={() => setAboutSanginiOpen(false)}
+                className="flex min-h-[40px] items-center justify-center rounded-xl bg-mint-soft px-2 text-center text-[11px] font-semibold text-primary"
+              >
+                Open App Guide
+              </Link>
+              <button
+                type="button"
+                onClick={() => {
+                  setAboutSanginiOpen(false);
+                  setSearchOpen(true);
+                }}
+                className="flex min-h-[40px] items-center justify-center rounded-xl bg-background px-2 text-[11px] font-semibold text-on-surface"
+              >
+                Search Chat
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setAboutSanginiOpen(false);
+                  handleClearChat();
+                }}
+                className="flex min-h-[40px] items-center justify-center rounded-xl bg-error-container/40 px-2 text-[11px] font-semibold text-error"
+              >
+                Clear Chat
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Add Shortcut to Homescreen Modal */}
+      {installOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 sm:items-center"
+          onClick={() => setInstallOpen(false)}
+        >
+          <div
+            className="w-full max-w-[400px] space-y-3 rounded-t-3xl bg-surface-container-lowest p-5 shadow-2xl sm:rounded-3xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between">
+              <h3 className="font-heading text-lg text-primary">
+                Add Shortcut to Homescreen
+              </h3>
+              <button
+                type="button"
+                onClick={() => setInstallOpen(false)}
+                className="flex h-8 w-8 items-center justify-center rounded-full bg-background text-on-surface-variant"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <InstallAppHelper language={state.profile.language} />
+          </div>
+        </div>
+      )}
 
       <LanguagePickerSheet
         open={langSheetOpen}

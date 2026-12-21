@@ -4,8 +4,8 @@ import React from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
+  MessageCircle,
   MessageSquare,
-  Wallet,
   CircleDot,
   Users,
   User,
@@ -14,15 +14,15 @@ import {
 const NAV_ITEMS = [
   {
     href: "/chat",
-    label: "Chats",
-    icon: MessageSquare,
-    match: ["/chat", "/rasoi", "/organizer"],
+    label: "Sangini",
+    icon: MessageCircle,
+    match: ["/chat"],
   },
   {
-    href: "/hisab",
-    label: "Hisab",
-    icon: Wallet,
-    match: ["/hisab"],
+    href: "/chats",
+    label: "All Chats",
+    icon: MessageSquare,
+    match: ["/chats", "/rasoi", "/hisab", "/organizer", "/rewards"],
   },
   {
     href: "/updates",
@@ -40,7 +40,7 @@ const NAV_ITEMS = [
     href: "/profile",
     label: "Profile",
     icon: User,
-    match: ["/profile", "/rewards", "/guide"],
+    match: ["/profile", "/guide"],
   },
 ];
 
@@ -62,7 +62,9 @@ export function BottomNav() {
             key={item.href}
             href={item.href}
             className={`flex flex-col items-center justify-center gap-0.5 rounded-lg py-1 text-[10px] font-medium transition active:scale-95 ${
-              active ? "text-primary" : "text-on-surface-variant hover:text-primary"
+              active
+                ? "text-primary"
+                : "text-on-surface-variant hover:text-primary"
             }`}
           >
             <span
@@ -70,7 +72,10 @@ export function BottomNav() {
                 active ? "bg-mint-soft text-primary" : ""
               }`}
             >
-              <Icon className="h-[18px] w-[18px]" strokeWidth={active ? 2.4 : 1.8} />
+              <Icon
+                className="h-[18px] w-[18px]"
+                strokeWidth={active ? 2.4 : 1.8}
+              />
             </span>
             <span className="truncate">{item.label}</span>
           </Link>

@@ -23,16 +23,12 @@ import { getDefaultRateForLang, speakText } from "@/lib/speech";
 import {
   MAX_DAILY_REAL_SCANS,
   getDailyOrganizerUsage,
-  getSavedTodayScans,
-  getStoredVipCode,
-  incrementDailyOrganizerUsage,
+  getOrganizerHistory,
   isVipUnlimited,
-  markDailyLimitReached,
-  saveTodayOrganizerScan,
-  type SavedOrganizerScan,
+  saveOrganizerHistoryItem,
+  type OrganizerHistoryItem,
 } from "@/lib/organizerLimit";
 import { BottomNav } from "@/components/BottomNav";
-
 import type { LanguageCode } from "@/types/sangini";
 
 const LIMIT_MESSAGES: Record<LanguageCode, string> = {
@@ -45,6 +41,18 @@ const LIMIT_MESSAGES: Record<LanguageCode, string> = {
   mr: "आपने आज के अपने 2 फ़्री ऑर्गनाइज़र क्रेडिट्स इस्तेमाल कर लिए हैं। आज के लिए इतना काफ़ी है, अब थोड़ा आराम कीजिए। कल सुबह आपको फिर से 2 नए फ़्री क्रेडिट्स मिल जाएंगे, तब तक इंतज़ार करने के लिए बहुत-बहुत धन्यवाद।",
   ta: "You have used both of your free organizer credits for today. You have done wonderful work today, please take some rest. Two fresh free credits will be waiting for you tomorrow morning—thank you so much for your patience.",
   en: "You have used both of your free organizer credits for today. You have done wonderful work today, please take some rest. Two fresh free credits will be waiting for you tomorrow morning—thank you so much for your patience.",
+};
+
+const RECEIVED_MESSAGES: Record<LanguageCode, string> = {
+  gu: "તમારો ફોટો મળી ગયો છે! સંગીની તમારી જગ્યા ગોઠવી રહી છે. 'After' ફોટો તૈયાર થશે એટલે તમને તરત જ નોટિફિકેશન અને Sangini Chat માં જાણ કરવામાં આવશે — ત્યાં સુધી તમે એપમાં બીજું કામ કરી શકો છો.",
+  gujlish:
+    "Tamaro photo mali gayo che! Sangini tamari jagya gothvi rahi che. 'After' photo taiyar thashe etle tamne tarat j notification ane Sangini Chat ma jaan karvama aavshe — tya sudhi tame app ma biju kaam kari shako cho.",
+  hi: "आपकी फ़ोटो मिल गई है! संगीनी आपकी जगह सजा रही है। 'After' फ़ोटो तैयार होते ही आपको नोटिफ़िकेशन और Sangini Chat में बता दिया जाएगा — तब तक आप ऐप में दूसरा काम कर सकती हैं।",
+  hinglish:
+    "Aapki photo mil gayi hai! Sangini aapki jagah saja rahi hai. 'After' photo taiyar hote hi aapko notification aur Sangini Chat mein bata diya jayega — tab tak aap app mein doosra kaam kar sakti hain.",
+  mr: "आपकी फ़ोटो मिल गई है! संगीनी आपकी जगह सजा रही है। 'After' फ़ोटो तैयार होते ही आपको नोटिफ़िकेशन और Sangini Chat में बता दिया जाएगा।",
+  ta: "Photo received! Sangini is organizing your space. We will notify you and post in Sangini Chat the moment your After image is ready—feel free to continue using the app.",
+  en: "Photo received! Sangini is organizing your space. We will notify you and post in Sangini Chat the moment your After image is ready—feel free to continue using the app.",
 };
 
 function cancelSpeech() {
@@ -72,15 +80,6 @@ interface ShelfPreset {
   afterSvg: string;
   steps: string[];
   suggestedProducts: SuggestedProduct[];
-}
-
-interface OrganizeResult {
-  isRealAi: boolean;
-  detectedSpace: string;
-  detectedItems: string[];
-  steps: string[];
-  suggestedProducts: SuggestedProduct[];
-  afterImageUrl?: string | null;
 }
 
 const PRESETS: ShelfPreset[] = [
@@ -145,6 +144,19 @@ const PRESETS: ShelfPreset[] = [
     ],
   },
 ];
+
+function formatDateTime(iso: string): string {
+  try {
+    return new Date(iso).toLocaleString("en-IN", {
+      day: "numeric",
+      month: "short",
+      hour: "numeric",
+      minute: "2-digit",
+    });
+  } catch {
+    return "";
+  }
+}
 
 /** Compress uploaded photo client-side to max 800px width, JPEG 0.7 quality */
 function compressImageFile(
@@ -212,108 +224,74 @@ function compressImageFile(
 }
 
 export default function OrganizerPage() {
-  const { state, addCoins, unlockBadge, addChatMessage } = useSangini();
+  const {
+    state,
+    addCoins,
+    unlockBadge,
+    addChatMessage,
+    organizerProcessing,
+    startOrganizerBackgroundJob,
+  } = useSangini();
+
   const [selectedPreset, setSelectedPreset] = useState<ShelfPreset>(PRESETS[0]);
-  const [uploadedBefore, setUploadedBefore] = useState<string | null>(null);
-  const [stage, setStage] = useState<"pick" | "scanning" | "result">("pick");
-  const [isRealAiScanning, setIsRealAiScanning] = useState(false);
-  const [result, setResult] = useState<OrganizeResult | null>(null);
+  const [activeResult, setActiveResult] = useState<OrganizerHistoryItem | null>(
+    null
+  );
+  const [history, setHistory] = useState<OrganizerHistoryItem[]>([]);
   const [sliderPos, setSliderPos] = useState(50);
   const [viewMode, setViewMode] = useState<"before" | "split" | "after">("split");
   const [afterImgError, setAfterImgError] = useState(false);
   const [showAdModal, setShowAdModal] = useState(false);
   const [adSeconds, setAdSeconds] = useState(15);
   const [scansUsedToday, setScansUsedToday] = useState(0);
-  const [todayScans, setTodayScans] = useState<SavedOrganizerScan[]>([]);
   const [isVip, setIsVip] = useState(false);
   const [showWarmLimitCard, setShowWarmLimitCard] = useState(false);
   const [isSpeakingLimit, setIsSpeakingLimit] = useState(false);
-  const [isSpeaking, setIsSpeaking] = useState(false);
-
-  const warmLimitMessage =
-    LIMIT_MESSAGES[state.profile.language] || LIMIT_MESSAGES.en;
+  const [isSpeakingSteps, setIsSpeakingSteps] = useState(false);
 
   const remainingScans = Math.max(0, MAX_DAILY_REAL_SCANS - scansUsedToday);
   const limitReached = !isVip && remainingScans <= 0;
+  const warmLimitMessage =
+    LIMIT_MESSAGES[state.profile.language] || LIMIT_MESSAGES.en;
+  const receivedMessage =
+    RECEIVED_MESSAGES[state.profile.language] || RECEIVED_MESSAGES.en;
 
   useEffect(() => {
     setIsVip(isVipUnlimited());
     setScansUsedToday(getDailyOrganizerUsage().count);
-    setTodayScans(getSavedTodayScans());
+    setHistory(getOrganizerHistory());
+
+    const handleDone = (ev: Event) => {
+      const custom = ev as CustomEvent<OrganizerHistoryItem>;
+      setScansUsedToday(getDailyOrganizerUsage().count);
+      setHistory(getOrganizerHistory());
+      if (custom.detail) {
+        setAfterImgError(false);
+        setActiveResult(custom.detail);
+        setViewMode("split");
+        setSliderPos(50);
+      }
+    };
+
+    const handleLimit = () => {
+      setScansUsedToday(getDailyOrganizerUsage().count);
+      setShowWarmLimitCard(true);
+    };
+
+    window.addEventListener("sangini-organizer-done", handleDone);
+    window.addEventListener("sangini-organizer-limit", handleLimit);
     return () => {
+      window.removeEventListener("sangini-organizer-done", handleDone);
+      window.removeEventListener("sangini-organizer-limit", handleLimit);
       cancelSpeech();
     };
   }, []);
 
   useEffect(() => {
-    if (!showAdModal) return;
-    if (adSeconds <= 0) return;
+    if (!showAdModal || adSeconds <= 0) return;
     const t = setTimeout(() => setAdSeconds((s) => s - 1), 1000);
     return () => clearTimeout(t);
   }, [showAdModal, adSeconds]);
-
-  const recordCompletedMakeover = (params: {
-    detectedSpace: string;
-    steps: string[];
-    beforeThumb: string;
-    afterThumb: string;
-    isRealAi: boolean;
-  }) => {
-    addCoins(25);
-    unlockBadge("Super Organizer");
-    const lang = state.profile.language;
-    const summaryText =
-      lang === "gu" || lang === "gujlish"
-        ? `Tamaro ${params.detectedSpace} makeover taiyar che. +25 coins malya.`
-        : lang === "hi" || lang === "hinglish"
-        ? `Aapka ${params.detectedSpace} makeover taiyar hai. +25 coins mile.`
-        : `Your ${params.detectedSpace} makeover is ready. You earned 25 coins.`;
-    addChatMessage({
-      sender: "sangini",
-      kind: "organizer_result",
-      text: summaryText,
-      organizerResult: {
-        detectedSpace: params.detectedSpace,
-        beforeThumb: params.beforeThumb,
-        afterThumb: params.afterThumb,
-        steps: params.steps.slice(0, 3),
-        coinsEarned: 25,
-        isRealAi: params.isRealAi,
-      },
-    });
-  };
-
-  const runSimulatedOrganize = (
-    preset: ShelfPreset,
-    customImg?: string | null
-  ) => {
-    setIsRealAiScanning(false);
-    setAfterImgError(false);
-    if (customImg !== undefined) {
-      setUploadedBefore(customImg);
-    }
-    setStage("scanning");
-    setTimeout(() => {
-      const beforeSrc = customImg || preset.beforeSvg;
-      setResult({
-        isRealAi: false,
-        detectedSpace: preset.detectedSpace,
-        detectedItems: preset.detectedItems,
-        steps: preset.steps,
-        suggestedProducts: preset.suggestedProducts,
-      });
-      setStage("result");
-      setViewMode("split");
-      setSliderPos(50);
-      recordCompletedMakeover({
-        detectedSpace: preset.detectedSpace,
-        steps: preset.steps,
-        beforeThumb: beforeSrc,
-        afterThumb: preset.afterSvg,
-        isRealAi: false,
-      });
-    }, 1800);
-  };
 
   const speakWarmLimitMessage = () => {
     setIsSpeakingLimit(true);
@@ -336,12 +314,49 @@ export default function OrganizerPage() {
     }
   };
 
+  const runSampleDemo = (preset: ShelfPreset) => {
+    setSelectedPreset(preset);
+    setShowWarmLimitCard(false);
+    setAfterImgError(false);
+    const item: OrganizerHistoryItem = {
+      id: `demo-${Date.now()}`,
+      createdAt: new Date().toISOString(),
+      beforeImage: preset.beforeSvg,
+      afterImage: preset.afterSvg,
+      detectedSpace: preset.detectedSpace,
+      detectedItems: preset.detectedItems,
+      steps: preset.steps,
+      suggestedProducts: preset.suggestedProducts,
+      isRealAi: false,
+      imageSource: "sample",
+    };
+    const nextHistory = saveOrganizerHistoryItem(item);
+    setHistory(nextHistory);
+    setActiveResult(item);
+    setViewMode("split");
+    setSliderPos(50);
+    addCoins(25);
+    unlockBadge("Super Organizer");
+    addChatMessage({
+      sender: "sangini",
+      kind: "organizer_result",
+      text: `${preset.detectedSpace} makeover ready. +25 Organizer Coins Earned.`,
+      organizerResult: {
+        detectedSpace: preset.detectedSpace,
+        beforeThumb: item.beforeImage,
+        afterThumb: item.afterImage,
+        steps: item.steps.slice(0, 3),
+        coinsEarned: 25,
+        isRealAi: false,
+      },
+    });
+  };
+
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = "";
     if (!file) return;
 
-    // Strict daily 2-scan limit check before sending any real AI request (VIP bypasses)
     const vipActive = isVipUnlimited();
     setIsVip(vipActive);
     const latestUsage = getDailyOrganizerUsage();
@@ -355,171 +370,50 @@ export default function OrganizerPage() {
     try {
       compressed = await compressImageFile(file);
     } catch {
-      runSimulatedOrganize(selectedPreset, null);
+      runSampleDemo(selectedPreset);
       return;
     }
 
     setShowWarmLimitCard(false);
-    setUploadedBefore(compressed.dataUrl);
-    setIsRealAiScanning(true);
-    setStage("scanning");
+    setActiveResult(null);
 
-    try {
-      const headers: Record<string, string> = {
-        "Content-Type": "application/json",
-      };
-      const vipCode = getStoredVipCode();
-      if (vipActive && vipCode) {
-        headers["x-sangini-vip"] = vipCode;
-      }
-
-      const response = await fetch("/api/organize", {
-        method: "POST",
-        headers,
-        body: JSON.stringify({
-          imageBase64: compressed.base64,
-          mimeType: compressed.mimeType,
-          language: state.profile.language,
-        }),
-      });
-
-      if (response.status === 429) {
-        if (!vipActive) {
-          const synced = markDailyLimitReached();
-          setScansUsedToday(synced.count);
-        }
-        setIsRealAiScanning(false);
-        setStage("pick");
-        triggerWarmLimitNotice();
-        return;
-      }
-
-      if (!response.ok) {
-        throw new Error("api_failed");
-      }
-
-      const data = await response.json();
-
-      if (
-        data &&
-        data.fallback === false &&
-        Array.isArray(data.steps) &&
-        data.steps.length > 0
-      ) {
-        if (!vipActive) {
-          const updatedUsage = incrementDailyOrganizerUsage();
-          setScansUsedToday(updatedUsage.count);
-        }
-
-        const resolvedProducts: SuggestedProduct[] =
-          Array.isArray(data.suggestedProducts) &&
-          data.suggestedProducts.length > 0
-            ? data.suggestedProducts.slice(0, 2)
-            : selectedPreset.suggestedProducts;
-
-        const savedScan: SavedOrganizerScan = {
-          id: `scan-${Date.now()}`,
-          createdAt: new Date().toISOString(),
-          photoDataUrl: compressed.dataUrl,
-          detectedSpace: data.detectedSpace || "Your Uploaded Space",
-          detectedItems: Array.isArray(data.detectedItems)
-            ? data.detectedItems
-            : [],
-          steps: data.steps.slice(0, 3),
-          suggestedProducts: resolvedProducts,
-        };
-        setTodayScans(saveTodayOrganizerScan(savedScan));
-
-        const cleanBase64 =
-          typeof data.organizedImageBase64 === "string"
-            ? data.organizedImageBase64.replace(/^data:image\/[^;]+;base64,/i, "").trim()
-            : "";
-        const cleanMime =
-          typeof data.organizedImageMimeType === "string" &&
-          data.organizedImageMimeType.startsWith("image/")
-            ? data.organizedImageMimeType
-            : "image/png";
-        const afterImageUrl =
-          cleanBase64.length > 0
-            ? `data:${cleanMime};base64,${cleanBase64}`
-            : null;
-
-        setAfterImgError(false);
-        setResult({
-          isRealAi: true,
-          detectedSpace: savedScan.detectedSpace,
-          detectedItems: savedScan.detectedItems,
-          steps: savedScan.steps,
-          suggestedProducts: savedScan.suggestedProducts,
-          afterImageUrl,
-        });
-        setStage("result");
-        setViewMode("split");
-        setSliderPos(50);
-        recordCompletedMakeover({
-          detectedSpace: savedScan.detectedSpace,
-          steps: savedScan.steps,
-          beforeThumb: compressed.dataUrl,
-          afterThumb: afterImageUrl || selectedPreset.afterSvg,
-          isRealAi: true,
-        });
-        return;
-      }
-    } catch {
-      // Seamless fallback below without incrementing count or showing error
+    if (
+      typeof window !== "undefined" &&
+      "Notification" in window &&
+      Notification.permission === "default"
+    ) {
+      Notification.requestPermission().catch(() => undefined);
     }
 
-    setAfterImgError(false);
-    setResult({
-      isRealAi: false,
-      detectedSpace: selectedPreset.detectedSpace,
-      detectedItems: selectedPreset.detectedItems,
-      steps: selectedPreset.steps,
-      suggestedProducts: selectedPreset.suggestedProducts,
+    // Fire-and-forget inside global SanginiProvider so user can keep using the app
+    void startOrganizerBackgroundJob({
+      dataUrl: compressed.dataUrl,
+      base64: compressed.base64,
+      mimeType: compressed.mimeType,
+      fallbackSpace: selectedPreset.detectedSpace,
+      fallbackItems: selectedPreset.detectedItems,
+      fallbackSteps: selectedPreset.steps,
+      fallbackProducts: selectedPreset.suggestedProducts,
+      fallbackAfterSvg: selectedPreset.afterSvg,
     });
-    setStage("result");
-    setViewMode("split");
-    setSliderPos(50);
-    recordCompletedMakeover({
-      detectedSpace: selectedPreset.detectedSpace,
-      steps: selectedPreset.steps,
-      beforeThumb: compressed.dataUrl,
-      afterThumb: selectedPreset.afterSvg,
-      isRealAi: false,
-    });
-  };
-
-  const viewSavedScan = (scan: SavedOrganizerScan) => {
-    cancelSpeech();
-    setIsSpeaking(false);
-    setUploadedBefore(scan.photoDataUrl);
-    setResult({
-      isRealAi: true,
-      detectedSpace: scan.detectedSpace,
-      detectedItems: scan.detectedItems,
-      steps: scan.steps,
-      suggestedProducts: scan.suggestedProducts,
-    });
-    setSliderPos(50);
-    setStage("result");
   };
 
   const handleListenSteps = () => {
-    if (!result) return;
-    if (isSpeaking) {
+    if (!activeResult) return;
+    if (isSpeakingSteps) {
       cancelSpeech();
-      setIsSpeaking(false);
+      setIsSpeakingSteps(false);
       return;
     }
     const itemsPart =
-      result.detectedItems.length > 0
-        ? `Items spotted: ${result.detectedItems.join(", ")}. `
+      activeResult.detectedItems.length > 0
+        ? `Items spotted: ${activeResult.detectedItems.join(", ")}. `
         : "";
-    const stepsPart = result.steps
+    const stepsPart = activeResult.steps
       .map((step, idx) => `Step ${idx + 1}: ${step}`)
       .join(" ");
-    const spoken = `${result.detectedSpace}. ${itemsPart}${stepsPart}`;
-    setIsSpeaking(true);
+    const spoken = `${activeResult.detectedSpace}. ${itemsPart}${stepsPart}`;
+    setIsSpeakingSteps(true);
     speakText(spoken, state.profile.language, {
       rate:
         state.profile.voiceRate ??
@@ -527,37 +421,22 @@ export default function OrganizerPage() {
       voiceName: state.profile.preferredVoiceName,
     });
     setTimeout(
-      () => setIsSpeaking(false),
+      () => setIsSpeakingSteps(false),
       Math.min(20000, Math.max(4000, spoken.length * 80))
     );
   };
 
-  const backToPick = () => {
-    cancelSpeech();
-    setIsSpeaking(false);
-    setUploadedBefore(null);
-    setResult(null);
-    setStage("pick");
-  };
-
-  const openAdUnlock = () => {
-    cancelSpeech();
-    setIsSpeaking(false);
-    setAdSeconds(15);
-    setShowAdModal(true);
-  };
-
-  const finishAdAndReset = () => {
-    setShowAdModal(false);
-    backToPick();
-  };
-
-  const beforeImage = uploadedBefore || selectedPreset.beforeSvg;
+  const beforeImage = activeResult?.beforeImage || selectedPreset.beforeSvg;
   const afterImage =
-    !afterImgError && result?.afterImageUrl
-      ? result.afterImageUrl
+    !afterImgError && activeResult?.afterImage
+      ? activeResult.afterImage
       : selectedPreset.afterSvg;
-  const hasRealAfterImage = Boolean(!afterImgError && result?.afterImageUrl);
+  const hasRealAfterImage = Boolean(
+    !afterImgError &&
+      activeResult?.isRealAi &&
+      activeResult.afterImage &&
+      activeResult.afterImage.startsWith("data:image/")
+  );
 
   const handleSaveAfterPhoto = () => {
     const link = document.createElement("a");
@@ -568,13 +447,25 @@ export default function OrganizerPage() {
     document.body.removeChild(link);
   };
 
+  const loadHistoryCard = (item: OrganizerHistoryItem) => {
+    cancelSpeech();
+    setIsSpeakingSteps(false);
+    setAfterImgError(false);
+    setActiveResult(item);
+    setViewMode("split");
+    setSliderPos(50);
+    if (typeof window !== "undefined") {
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    }
+  };
+
   return (
     <div className="flex min-h-screen flex-col bg-background">
       {/* Header */}
       <header className="sticky top-0 z-20 flex items-center gap-2.5 bg-primary px-4 py-3 text-on-primary shadow-md">
         <Link
           href="/chat"
-          aria-label="Back to Chat"
+          aria-label="Back to Sangini Chat"
           className="flex h-9 w-9 items-center justify-center rounded-full bg-primary-container"
         >
           <ArrowLeft className="h-5 w-5" />
@@ -590,7 +481,7 @@ export default function OrganizerPage() {
       </header>
 
       <main className="flex-1 space-y-4 p-4 pb-28">
-        {/* Clear Daily Limit / VIP Status Badge */}
+        {/* Daily Limit / VIP Status Badge */}
         <div
           className={`flex items-center justify-between gap-2 rounded-2xl border px-3.5 py-2.5 text-xs font-semibold shadow-card ${
             isVip
@@ -614,6 +505,36 @@ export default function OrganizerPage() {
           </span>
         </div>
 
+        {/* Non-Blocking Background Processing Banner */}
+        {organizerProcessing && (
+          <section className="rounded-2xl border border-primary/25 bg-mint-soft p-4 shadow-card">
+            <div className="flex items-start gap-3">
+              <div className="h-10 w-10 shrink-0 overflow-hidden rounded-full border border-primary bg-white">
+                <img
+                  src={STITCH_MEDIA.sanginiAvatar}
+                  alt="Sangini"
+                  className="h-full w-full scale-125 rounded-full object-cover object-[50%_22%]"
+                />
+              </div>
+              <div className="min-w-0 flex-1">
+                <p className="text-xs font-bold text-primary">
+                  Sangini is organizing in the background
+                </p>
+                <p className="mt-1 text-xs leading-relaxed text-on-surface">
+                  {receivedMessage}
+                </p>
+                <Link
+                  href="/chat"
+                  className="mt-2.5 inline-flex min-h-[34px] items-center rounded-full bg-primary px-3.5 text-[11px] font-semibold text-white"
+                >
+                  Continue in Sangini Chat
+                </Link>
+              </div>
+            </div>
+          </section>
+        )}
+
+        {/* Warm Limit Reached Card */}
         {showWarmLimitCard && !isVip && (
           <section className="rounded-2xl border border-outline-variant bg-saffron-soft p-4 shadow-card">
             <div className="flex items-start gap-3">
@@ -625,220 +546,64 @@ export default function OrganizerPage() {
                 />
               </div>
               <div className="min-w-0 flex-1">
-                <p className="text-xs font-semibold text-secondary">
-                  Sangini
-                </p>
+                <p className="text-xs font-semibold text-secondary">Sangini</p>
                 <p className="mt-1 text-sm leading-relaxed text-on-surface">
                   {warmLimitMessage}
                 </p>
-                <div className="mt-3 flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (isSpeakingLimit) {
-                        cancelSpeech();
-                        setIsSpeakingLimit(false);
-                      } else {
-                        speakWarmLimitMessage();
-                      }
-                    }}
-                    className="inline-flex min-h-[36px] items-center gap-1.5 rounded-full bg-white px-3.5 text-xs font-semibold text-secondary shadow-sm transition active:scale-95"
-                  >
-                    {isSpeakingLimit ? (
-                      <>
-                        <Square className="h-3.5 w-3.5 fill-current" />
-                        Stop
-                      </>
-                    ) : (
-                      <>
-                        <Volume2 className="h-3.5 w-3.5" />
-                        Listen
-                      </>
-                    )}
-                  </button>
-                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (isSpeakingLimit) {
+                      cancelSpeech();
+                      setIsSpeakingLimit(false);
+                    } else {
+                      speakWarmLimitMessage();
+                    }
+                  }}
+                  className="mt-3 inline-flex min-h-[36px] items-center gap-1.5 rounded-full bg-white px-3.5 text-xs font-semibold text-secondary shadow-sm"
+                >
+                  {isSpeakingLimit ? (
+                    <>
+                      <Square className="h-3.5 w-3.5 fill-current" />
+                      Stop
+                    </>
+                  ) : (
+                    <>
+                      <Volume2 className="h-3.5 w-3.5" />
+                      Listen
+                    </>
+                  )}
+                </button>
               </div>
             </div>
           </section>
         )}
 
-        {stage === "pick" && (
-          <>
-            <section className="rounded-2xl bg-saffron-soft p-4">
-              <div className="flex items-center gap-2 text-secondary">
-                <Wand2 className="h-5 w-5" />
-                <h2 className="font-heading text-base">
-                  Tidy any kitchen shelf or room corner
-                </h2>
-              </div>
-              <p className="mt-1 text-xs text-on-surface-variant">
-                Snap or upload a real photo of a cluttered corner so Sangini can spot your actual items and give 3 tailored steps in your language. Or tap a sample shelf below.
-              </p>
-            </section>
-
-            {/* Camera / Upload Control (tapping at 2/2 shows warm Sangini message) */}
-            {limitReached ? (
-              <button
-                type="button"
-                onClick={triggerWarmLimitNotice}
-                className="flex w-full flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-secondary/40 bg-saffron-soft/60 p-6 text-center transition active:scale-[0.99]"
-              >
-                <div className="flex h-12 w-12 items-center justify-center rounded-full bg-white text-secondary shadow-sm">
-                  <Clock className="h-6 w-6" />
-                </div>
-                <span className="text-sm font-semibold text-secondary">
-                  Snap or Upload Shelf Photo (0 of 2 left)
-                </span>
-                <span className="text-xs text-on-surface-variant">
-                  Tap to hear a note from Sangini, view today&apos;s saved scans below, or try a sample shelf demo.
-                </span>
-              </button>
-            ) : (
-              <label className="touch-target flex cursor-pointer flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-primary/40 bg-surface-container-lowest p-6 text-center shadow-card transition active:scale-[0.99]">
-                <div className="flex h-12 w-12 items-center justify-center rounded-full bg-mint-soft text-primary">
-                  <Camera className="h-6 w-6" />
-                </div>
-                <span className="text-sm font-semibold text-primary">
-                  Snap or Upload Shelf Photo
-                </span>
-                <span className="text-xs text-on-surface-variant">
-                  {isVip
-                    ? "Auto-compressed for fast upload (VIP Unlimited)"
-                    : `Auto-compressed for fast upload (${remainingScans} of ${MAX_DAILY_REAL_SCANS} left today)`}
-                </span>
-                <input
-                  type="file"
-                  accept="image/*"
-                  onChange={handleFileChange}
-                  className="hidden"
-                />
-              </label>
-            )}
-
-            {/* Today's Saved Real AI Scan Results */}
-            {todayScans.length > 0 && (
-              <section className="space-y-2">
-                <h3 className="text-sm font-semibold text-on-surface">
-                  Today&apos;s Saved AI Scans ({todayScans.length})
-                </h3>
-                <div className="space-y-2">
-                  {todayScans.map((scan) => (
-                    <button
-                      key={scan.id}
-                      type="button"
-                      onClick={() => viewSavedScan(scan)}
-                      className="flex w-full items-center gap-3 rounded-2xl border border-primary/20 bg-surface-container-lowest p-2.5 text-left shadow-card transition active:scale-[0.99]"
-                    >
-                      <img
-                        src={scan.photoDataUrl}
-                        alt={scan.detectedSpace}
-                        className="h-14 w-14 shrink-0 rounded-xl object-cover"
-                      />
-                      <div className="min-w-0 flex-1">
-                        <p className="truncate text-sm font-semibold text-on-surface">
-                          {scan.detectedSpace}
-                        </p>
-                        <p className="truncate text-xs text-on-surface-variant">
-                          {scan.detectedItems.slice(0, 3).join(", ")}
-                        </p>
-                      </div>
-                      <span className="shrink-0 rounded-full bg-mint-soft px-2.5 py-1 text-[11px] font-semibold text-primary">
-                        View
-                      </span>
-                    </button>
-                  ))}
-                </div>
-              </section>
-            )}
-
-            <section className="space-y-2.5">
-              <h3 className="text-sm font-semibold text-on-surface">
-                Or test a built-in sample shelf demo:
-              </h3>
-              <div className="grid grid-cols-1 gap-2.5">
-                {PRESETS.map((preset) => (
-                  <button
-                    key={preset.id}
-                    type="button"
-                    onClick={() => {
-                      setSelectedPreset(preset);
-                      runSimulatedOrganize(preset, null);
-                    }}
-                    className="overflow-hidden rounded-2xl border border-outline-variant/60 bg-surface-container-lowest text-left shadow-card transition active:scale-[0.98]"
-                  >
-                    <img
-                      src={preset.beforeSvg}
-                      alt={preset.label}
-                      className="h-36 w-full object-cover"
-                    />
-                    <div className="flex items-center justify-between px-3.5 py-2.5">
-                      <span className="text-sm font-semibold text-on-surface">
-                        {preset.label}
-                      </span>
-                      <span className="inline-flex items-center gap-1 rounded-full bg-primary px-3 py-1 text-xs font-semibold text-white">
-                        <Sparkles className="h-3.5 w-3.5" />
-                        Demo
-                      </span>
-                    </div>
-                  </button>
-                ))}
-              </div>
-            </section>
-          </>
-        )}
-
-        {stage === "scanning" && (
-          <div className="flex flex-col items-center justify-center rounded-2xl bg-surface-container-lowest px-6 py-14 text-center shadow-card">
-            {uploadedBefore && (
-              <img
-                src={uploadedBefore}
-                alt="Analyzing uploaded photo"
-                className="mb-5 h-32 w-full max-w-[260px] rounded-xl object-cover opacity-85 shadow-sm"
-              />
-            )}
-            <div className="relative flex h-20 w-20 items-center justify-center rounded-full bg-mint-soft text-primary">
-              <Wand2 className="h-9 w-9 animate-bounce" />
-              <span className="absolute inset-0 animate-ping rounded-full border-2 border-primary/30" />
-            </div>
-            <span className="mt-4 inline-flex items-center gap-1.5 rounded-full bg-primary/10 px-3 py-1 text-xs font-semibold text-primary">
-              <Sparkles className="h-3.5 w-3.5" />
-              {isRealAiScanning
-                ? "Sangini is organizing your space & creating your After photo..."
-                : "Sangini AI Organizing..."}
-            </span>
-            <p className="mt-2 text-xs text-on-surface-variant">
-              {isRealAiScanning
-                ? "This usually takes 6 to 10 seconds while we analyze your items and generate your neat After layout..."
-                : "Preparing a practical layout and affordable storage tips..."}
-            </p>
-          </div>
-        )}
-
-        {stage === "result" && result && (
-          <>
-            {/* Status Badge */}
+        {/* Main Viewer When a Makeover Is Selected / Ready */}
+        {activeResult && (
+          <div className="space-y-4">
             <div className="flex items-center justify-between gap-2 rounded-xl bg-surface-container-lowest px-3.5 py-2.5 shadow-card">
               <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-primary">
-                {result.isRealAi ? (
-                  <>
-                    <Sparkles className="h-4 w-4 text-secondary" />
-                    {hasRealAfterImage
-                      ? "Real AI Makeover Complete"
-                      : "Organized Layout Preview"}
-                  </>
-                ) : (
-                  <>
-                    <Wand2 className="h-4 w-4 text-primary" />
-                    Sample Demo Plan
-                  </>
-                )}
+                <Sparkles className="h-4 w-4 text-secondary" />
+                {hasRealAfterImage
+                  ? `Real AI Makeover (${activeResult.imageSource === "gemini-image" ? "Gemini" : "Flux"})`
+                  : activeResult.isRealAi
+                  ? "Organized Layout Preview"
+                  : "Sample Demo Plan"}
               </span>
-              <span className="rounded-full bg-mint-soft px-2 py-0.5 text-[10px] font-semibold text-primary">
-                +25 Coins
-              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  cancelSpeech();
+                  setIsSpeakingSteps(false);
+                  setActiveResult(null);
+                }}
+                className="text-[11px] font-semibold text-on-surface-variant underline"
+              >
+                New Photo
+              </button>
             </div>
 
-            {/* Interactive Before/After Slider + Quick Mode Toggles */}
             <section className="overflow-hidden rounded-2xl bg-surface-container-lowest shadow-card">
               <div className="grid grid-cols-3 gap-1.5 bg-background p-2">
                 {(
@@ -864,7 +629,6 @@ export default function OrganizerPage() {
               </div>
 
               <div className="relative h-64 w-full select-none overflow-hidden bg-surface-container-low">
-                {/* Base AFTER Image */}
                 <img
                   src={afterImage}
                   alt="After organized"
@@ -873,8 +637,6 @@ export default function OrganizerPage() {
                     viewMode === "before" ? "hidden" : "block"
                   }`}
                 />
-
-                {/* Clipped BEFORE Overlay */}
                 <div
                   className={`absolute inset-0 overflow-hidden ${
                     viewMode === "after" ? "hidden" : "block"
@@ -891,7 +653,6 @@ export default function OrganizerPage() {
                     className="h-full w-full object-cover"
                   />
                 </div>
-
                 {viewMode === "split" && (
                   <div
                     className="pointer-events-none absolute bottom-0 top-0 w-0.5 bg-white shadow"
@@ -902,7 +663,6 @@ export default function OrganizerPage() {
                     </span>
                   </div>
                 )}
-
                 {viewMode !== "after" && (
                   <span className="absolute left-2.5 top-2.5 rounded-full bg-black/60 px-2.5 py-0.5 text-[10px] font-semibold text-white">
                     BEFORE
@@ -910,11 +670,7 @@ export default function OrganizerPage() {
                 )}
                 {viewMode !== "before" && (
                   <span className="absolute right-2.5 top-2.5 rounded-full bg-primary/90 px-2.5 py-0.5 text-[10px] font-semibold text-white">
-                    {hasRealAfterImage
-                      ? "AFTER (AI)"
-                      : result.isRealAi
-                      ? "Organized Layout Preview"
-                      : "AFTER"}
+                    {hasRealAfterImage ? "AFTER (AI)" : "AFTER"}
                   </span>
                 )}
               </div>
@@ -947,29 +703,27 @@ export default function OrganizerPage() {
               </div>
             </section>
 
-            {/* What Sangini Spotted in Your Photo */}
-            {result.detectedItems.length > 0 && (
+            {/* What Sangini Spotted */}
+            {activeResult.detectedItems.length > 0 && (
               <section className="rounded-2xl border border-primary/20 bg-mint-soft/60 p-4 shadow-card">
                 <div className="flex items-start gap-3">
-                  {uploadedBefore && (
-                    <img
-                      src={uploadedBefore}
-                      alt="Your uploaded space"
-                      className="h-16 w-16 shrink-0 rounded-xl object-cover shadow-sm"
-                    />
-                  )}
+                  <img
+                    src={activeResult.beforeImage}
+                    alt="Uploaded space"
+                    className="h-14 w-14 shrink-0 rounded-xl object-cover shadow-sm"
+                  />
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-1.5 text-xs font-semibold text-primary">
                       <Eye className="h-4 w-4 shrink-0" />
                       <span>What Sangini Spotted in Your Photo</span>
                     </div>
                     <p className="mt-0.5 text-sm font-semibold text-on-surface">
-                      {result.detectedSpace}
+                      {activeResult.detectedSpace}
                     </p>
                   </div>
                 </div>
-                <div className="mt-3 flex flex-wrap gap-1.5">
-                  {result.detectedItems.map((item, idx) => (
+                <div className="mt-2.5 flex flex-wrap gap-1.5">
+                  {activeResult.detectedItems.map((item, idx) => (
                     <span
                       key={`${item}-${idx}`}
                       className="rounded-full border border-primary/20 bg-white px-2.5 py-1 text-xs font-medium text-on-surface"
@@ -981,7 +735,7 @@ export default function OrganizerPage() {
               </section>
             )}
 
-            {/* 3 Custom Organizing Steps with Emoji-Free Listen Button */}
+            {/* 3 Custom Steps */}
             <section className="rounded-2xl bg-surface-container-lowest p-4 shadow-card">
               <div className="flex items-center justify-between gap-2">
                 <h3 className="font-heading text-base text-on-surface">
@@ -990,9 +744,9 @@ export default function OrganizerPage() {
                 <button
                   type="button"
                   onClick={handleListenSteps}
-                  className="inline-flex min-h-[34px] items-center gap-1.5 rounded-full bg-mint-soft px-3 text-xs font-semibold text-primary transition active:scale-95"
+                  className="inline-flex min-h-[34px] items-center gap-1.5 rounded-full bg-mint-soft px-3 text-xs font-semibold text-primary"
                 >
-                  {isSpeaking ? (
+                  {isSpeakingSteps ? (
                     <>
                       <Square className="h-3.5 w-3.5 fill-current" />
                       Stop
@@ -1006,7 +760,7 @@ export default function OrganizerPage() {
                 </button>
               </div>
               <ul className="mt-3 space-y-2.5">
-                {result.steps.map((step, i) => (
+                {activeResult.steps.map((step, i) => (
                   <li
                     key={i}
                     className="flex items-start gap-2.5 text-sm text-on-surface"
@@ -1020,12 +774,12 @@ export default function OrganizerPage() {
               </ul>
             </section>
 
-            {/* Suggested Indian Organizer Cards */}
+            {/* Suggested Products */}
             <section className="space-y-2.5">
               <h3 className="text-sm font-semibold text-on-surface">
                 Suggested Indian Organizers
               </h3>
-              {result.suggestedProducts.map((product, idx) => (
+              {activeResult.suggestedProducts.map((product, idx) => (
                 <div
                   key={`${product.title}-${idx}`}
                   className="flex items-center justify-between gap-3 rounded-2xl border border-secondary/30 bg-saffron-soft p-3.5 shadow-card"
@@ -1052,7 +806,7 @@ export default function OrganizerPage() {
                     )}`}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="inline-flex min-h-[42px] shrink-0 items-center gap-1.5 rounded-full bg-secondary px-3.5 text-xs font-semibold text-white shadow-sm transition active:scale-95"
+                    className="inline-flex min-h-[42px] shrink-0 items-center gap-1.5 rounded-full bg-secondary px-3.5 text-xs font-semibold text-white shadow-sm"
                   >
                     <ShoppingBag className="h-4 w-4" />
                     Get ₹{product.price}
@@ -1060,22 +814,145 @@ export default function OrganizerPage() {
                 </div>
               ))}
             </section>
+          </div>
+        )}
 
-            <button
-              type="button"
-              onClick={limitReached ? backToPick : openAdUnlock}
-              className="touch-target flex w-full items-center justify-center gap-2 rounded-full bg-primary px-5 text-sm font-semibold text-white shadow-float transition active:scale-[0.98]"
-            >
-              <Play className="h-4 w-4" />
-              {limitReached
-                ? "Back to Organizer Home"
-                : "Scan Another Space"}
-            </button>
+        {/* Upload Button */}
+        {!activeResult && (
+          <>
+            {limitReached ? (
+              <button
+                type="button"
+                onClick={triggerWarmLimitNotice}
+                className="flex w-full flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-secondary/40 bg-saffron-soft/60 p-6 text-center transition active:scale-[0.99]"
+              >
+                <div className="flex h-12 w-12 items-center justify-center rounded-full bg-white text-secondary shadow-sm">
+                  <Clock className="h-6 w-6" />
+                </div>
+                <span className="text-sm font-semibold text-secondary">
+                  Snap or Upload Shelf Photo (0 of 2 left)
+                </span>
+                <span className="text-xs text-on-surface-variant">
+                  Tap to hear a note from Sangini, revisit your history below, or try a sample demo.
+                </span>
+              </button>
+            ) : (
+              <label className="touch-target flex cursor-pointer flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-primary/40 bg-surface-container-lowest p-6 text-center shadow-card transition active:scale-[0.99]">
+                <div className="flex h-12 w-12 items-center justify-center rounded-full bg-mint-soft text-primary">
+                  <Camera className="h-6 w-6" />
+                </div>
+                <span className="text-sm font-semibold text-primary">
+                  Snap or Upload Shelf Photo
+                </span>
+                <span className="text-xs text-on-surface-variant">
+                  {isVip
+                    ? "Auto-compressed • Non-blocking background AI (VIP Unlimited)"
+                    : `Auto-compressed • ${remainingScans} of ${MAX_DAILY_REAL_SCANS} left today`}
+                </span>
+                <input
+                  type="file"
+                  accept="image/*"
+                  onChange={handleFileChange}
+                  className="hidden"
+                />
+              </label>
+            )}
           </>
+        )}
+
+        {/* Historical Organized Tasks Gallery */}
+        {history.length > 0 && (
+          <section className="space-y-2.5 pt-1">
+            <h3 className="text-sm font-semibold text-on-surface">
+              મારા ગોઠવેલા રૂમ / My Organized Spaces History ({history.length})
+            </h3>
+            <div className="grid grid-cols-1 gap-2.5">
+              {history.map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => loadHistoryCard(item)}
+                  className="overflow-hidden rounded-2xl border border-primary/25 bg-surface-container-lowest text-left shadow-card transition active:scale-[0.98]"
+                >
+                  <div className="grid h-32 grid-cols-2 gap-0.5 bg-background">
+                    <img
+                      src={item.beforeImage}
+                      alt="Before"
+                      className="h-full w-full object-cover"
+                    />
+                    <img
+                      src={item.afterImage}
+                      alt="After"
+                      className="h-full w-full object-cover"
+                    />
+                  </div>
+                  <div className="flex items-center justify-between gap-2 px-3.5 py-2.5">
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-semibold text-on-surface">
+                        {item.detectedSpace}
+                      </p>
+                      <p className="text-[11px] text-on-surface-variant">
+                        {formatDateTime(item.createdAt)}
+                      </p>
+                    </div>
+                    <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-mint-soft px-2.5 py-1 text-[11px] font-semibold text-primary">
+                      <CheckCircle2 className="h-3.5 w-3.5" />
+                      Completed
+                    </span>
+                  </div>
+                </button>
+              ))}
+            </div>
+          </section>
+        )}
+
+        {/* Sample Simulation Cards */}
+        <section className="space-y-2.5 pt-1">
+          <h3 className="text-sm font-semibold text-on-surface">
+            Or test a built-in sample shelf demo:
+          </h3>
+          <div className="grid grid-cols-1 gap-2.5">
+            {PRESETS.map((preset) => (
+              <button
+                key={preset.id}
+                type="button"
+                onClick={() => runSampleDemo(preset)}
+                className="overflow-hidden rounded-2xl border border-outline-variant/60 bg-surface-container-lowest text-left shadow-card transition active:scale-[0.98]"
+              >
+                <img
+                  src={preset.beforeSvg}
+                  alt={preset.label}
+                  className="h-36 w-full object-cover"
+                />
+                <div className="flex items-center justify-between px-3.5 py-2.5">
+                  <span className="text-sm font-semibold text-on-surface">
+                    {preset.label}
+                  </span>
+                  <span className="inline-flex items-center gap-1 rounded-full bg-primary px-3 py-1 text-xs font-semibold text-white">
+                    <Sparkles className="h-3.5 w-3.5" />
+                    Demo
+                  </span>
+                </div>
+              </button>
+            ))}
+          </div>
+        </section>
+
+        {activeResult && (
+          <button
+            type="button"
+            onClick={() => {
+              setAdSeconds(15);
+              setShowAdModal(true);
+            }}
+            className="touch-target flex w-full items-center justify-center gap-2 rounded-full bg-primary px-5 text-sm font-semibold text-white shadow-float"
+          >
+            <Play className="h-4 w-4" />
+            Scan Another Space
+          </button>
         )}
       </main>
 
-      {/* Demo 15s Ad Modal */}
       {showAdModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 px-4">
           <div className="w-full max-w-[360px] rounded-2xl bg-surface-container-lowest p-5 text-center shadow-2xl">
@@ -1107,7 +984,10 @@ export default function OrganizerPage() {
             </p>
             <button
               type="button"
-              onClick={finishAdAndReset}
+              onClick={() => {
+                setShowAdModal(false);
+                setActiveResult(null);
+              }}
               className="touch-target mt-3 inline-flex w-full items-center justify-center gap-1.5 rounded-full bg-primary text-sm font-semibold text-white"
             >
               <CheckCircle2 className="h-4 w-4" />
