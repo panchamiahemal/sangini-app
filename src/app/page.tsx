@@ -226,11 +226,13 @@ export default function WelcomeOnboardingPage() {
         {/* Top Brand Identity */}
         <header className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2.5">
-            <img
-              src={STITCH_MEDIA.sanginiAvatar}
-              alt="Sangini"
-              className="h-10 w-10 rounded-full border border-primary object-cover"
-            />
+            <div className="h-10 w-10 shrink-0 overflow-hidden rounded-full border border-primary bg-white">
+              <img
+                src={STITCH_MEDIA.sanginiAvatar}
+                alt="Sangini"
+                className="h-full w-full scale-125 rounded-full object-cover object-[50%_22%]"
+              />
+            </div>
             <span className="font-heading text-xl text-primary">Sangini</span>
           </div>
           <span className="rounded-full bg-mint-soft px-3 py-1 text-xs font-medium text-primary">
@@ -244,7 +246,7 @@ export default function WelcomeOnboardingPage() {
             <img
               src={STITCH_MEDIA.welcomeHero}
               alt="Indian homemaker using Sangini voice companion in a sunlit kitchen"
-              className="h-52 w-full object-cover"
+              className="aspect-[16/9] w-full rounded-2xl object-cover object-center"
             />
           </div>
 
@@ -344,11 +346,13 @@ export default function WelcomeOnboardingPage() {
       {/* Top Brand Header (matches sangini_30s_onboarding) */}
       <header className="flex items-center justify-between gap-2 bg-primary px-4 py-4 text-on-primary">
         <div className="flex items-center gap-3">
-          <img
-            src={STITCH_MEDIA.onboardingAvatar}
-            alt="Sangini companion avatar"
-            className="h-11 w-11 rounded-full border border-on-primary-container object-cover"
-          />
+          <div className="h-11 w-11 shrink-0 overflow-hidden rounded-full border border-on-primary-container bg-white">
+            <img
+              src={STITCH_MEDIA.onboardingAvatar}
+              alt="Sangini companion avatar"
+              className="h-full w-full scale-125 rounded-full object-cover object-[50%_22%]"
+            />
+          </div>
           <div>
             <h1 className="font-heading text-xl leading-tight">Sangini</h1>
             <p className="text-xs text-on-primary-container">30-second setup • No long forms</p>

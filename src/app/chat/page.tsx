@@ -511,11 +511,13 @@ export default function ChatHubPage() {
         <header className="sticky top-0 z-30 flex items-center justify-between gap-2 bg-primary px-3 py-2.5 text-on-primary shadow-sm">
           <div className="flex items-center gap-2.5">
             <div className="relative shrink-0">
-              <img
-                src={STITCH_MEDIA.sanginiAvatar}
-                alt="Sangini"
-                className="h-10 w-10 rounded-full border border-on-primary-container object-cover"
-              />
+              <div className="h-10 w-10 overflow-hidden rounded-full border border-on-primary-container bg-white">
+                <img
+                  src={STITCH_MEDIA.sanginiAvatar}
+                  alt="Sangini"
+                  className="h-full w-full scale-125 rounded-full object-cover object-[50%_22%]"
+                />
+              </div>
               <span className="absolute -bottom-0.5 -right-0.5 h-3.5 w-3.5 rounded-full border-2 border-primary bg-voice-mic" />
             </div>
             <div>
@@ -608,11 +610,13 @@ export default function ChatHubPage() {
               className="flex w-full items-center gap-3 px-3.5 py-3.5 text-left transition hover:bg-surface-container-low active:bg-surface-container"
             >
               <div className="relative shrink-0">
-                <img
-                  src={STITCH_MEDIA.sanginiAvatar}
-                  alt="Sangini Daily Chat"
-                  className="h-12 w-12 rounded-full border border-primary object-cover"
-                />
+                <div className="h-12 w-12 overflow-hidden rounded-full border border-primary bg-white">
+                  <img
+                    src={STITCH_MEDIA.sanginiAvatar}
+                    alt="Sangini Daily Chat"
+                    className="h-full w-full scale-125 rounded-full object-cover object-[50%_22%]"
+                  />
+                </div>
                 <span className="absolute -bottom-0.5 -right-0.5 flex h-4 w-4 items-center justify-center rounded-full border-2 border-white bg-voice-mic text-white">
                   <MessageSquare className="h-2.5 w-2.5 fill-white" />
                 </span>
@@ -869,11 +873,13 @@ export default function ChatHubPage() {
             <ArrowLeft className="h-5 w-5" />
           </button>
           <div className="relative shrink-0">
-            <img
-              src={STITCH_MEDIA.sanginiAvatar}
-              alt="Sangini"
-              className="h-10 w-10 rounded-full border border-on-primary-container object-cover"
-            />
+            <div className="h-10 w-10 overflow-hidden rounded-full border border-on-primary-container bg-white">
+              <img
+                src={STITCH_MEDIA.sanginiAvatar}
+                alt="Sangini"
+                className="h-full w-full scale-125 rounded-full object-cover object-[50%_22%]"
+              />
+            </div>
             <span className="absolute -bottom-0.5 -right-0.5 h-3.5 w-3.5 rounded-full border-2 border-primary bg-voice-mic" />
           </div>
           <div>

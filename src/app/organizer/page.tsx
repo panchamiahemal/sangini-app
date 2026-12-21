@@ -617,11 +617,13 @@ export default function OrganizerPage() {
         {showWarmLimitCard && !isVip && (
           <section className="rounded-2xl border border-outline-variant bg-saffron-soft p-4 shadow-card">
             <div className="flex items-start gap-3">
-              <img
-                src={STITCH_MEDIA.sanginiAvatar}
-                alt="Sangini"
-                className="h-11 w-11 shrink-0 rounded-full border-2 border-white object-cover shadow-sm"
-              />
+              <div className="h-11 w-11 shrink-0 overflow-hidden rounded-full border-2 border-white bg-white shadow-sm">
+                <img
+                  src={STITCH_MEDIA.sanginiAvatar}
+                  alt="Sangini"
+                  className="h-full w-full scale-125 rounded-full object-cover object-[50%_22%]"
+                />
+              </div>
               <div className="min-w-0 flex-1">
                 <p className="text-xs font-semibold text-secondary">
                   Sangini

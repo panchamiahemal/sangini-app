@@ -39,9 +39,9 @@ export const metadata: Metadata = {
     type: "website",
     images: [
       {
-        url: "https://sangini-app.vercel.app/images/welcome-hero.svg",
-        width: 800,
-        height: 450,
+        url: "https://sangini-app.vercel.app/images/welcome-hero.png",
+        width: 1200,
+        height: 675,
         alt: "Sangini — તમારા ઘરની સાચી સહેલી",
       },
     ],
@@ -51,7 +51,7 @@ export const metadata: Metadata = {
     title: "Sangini (સંગીની / संगीनी) — તમારા ઘરની સાચી સહેલી",
     description:
       "WhatsApp જેવી સરળ એપ — દરરોજની રસોઈ, બોલીને ઘરનો હિસાબ, અને તમારા હુનરની ઓળખ. 100% ફ્રી!",
-    images: ["https://sangini-app.vercel.app/images/welcome-hero.svg"],
+    images: ["https://sangini-app.vercel.app/images/welcome-hero.png"],
   },
   appleWebApp: {
     capable: true,

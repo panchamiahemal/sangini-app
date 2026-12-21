@@ -3,9 +3,9 @@
  * 100% offline-ready, zero external link dependencies, instant load on budget phones.
  */
 export const STITCH_MEDIA = {
-  sanginiAvatar: "/images/sangini-avatar.svg",
-  onboardingAvatar: "/images/sangini-avatar.svg",
-  welcomeHero: "/images/welcome-hero.svg",
+  sanginiAvatar: "/images/welcome-hero.png",
+  onboardingAvatar: "/images/welcome-hero.png",
+  welcomeHero: "/images/welcome-hero.png",
   sabudanaKhichdi: "/images/sabudana-khichdi.svg",
   moongChilla: "/images/moong-chilla.svg",
   kitchenAfter: "/images/kitchen-after.svg",
