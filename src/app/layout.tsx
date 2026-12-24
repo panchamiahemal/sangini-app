@@ -1,9 +1,14 @@
 import type { Metadata, Viewport } from "next";
-import { Alata, Instrument_Sans, Source_Code_Pro } from "next/font/google";
+import {
+  Alata,
+  Instrument_Sans,
+  Source_Code_Pro,
+} from "next/font/google";
 import { SanginiProvider } from "@/lib/store";
 import { PinLockOverlay } from "@/components/PinLockOverlay";
 import { DelayedFeedbackBanner } from "@/components/DelayedFeedbackBanner";
 import { ChatRedirectListener } from "@/components/ChatRedirectListener";
+import { PersistentAIButton } from "@/components/PersistentAIButton";
 import "./globals.css";
 
 const alata = Alata({
@@ -64,7 +69,8 @@ export const metadata: Metadata = {
 export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
-  themeColor: "#00453D",
+  viewportFit: "cover",
+  themeColor: "#075E54",
 };
 
 export default function RootLayout({
@@ -74,15 +80,28 @@ export default function RootLayout({
 }>) {
   return (
     <html
-      lang="en"
+      lang="gu"
       className={`${alata.variable} ${instrumentSans.variable} ${sourceCodePro.variable}`}
     >
+      <head>
+        <link rel="preconnect" href="https://fonts.googleapis.com" />
+        <link
+          rel="preconnect"
+          href="https://fonts.gstatic.com"
+          crossOrigin="anonymous"
+        />
+        <link
+          href="https://fonts.googleapis.com/css2?family=Noto+Sans+Gujarati:wght@400;500;600;700&display=swap"
+          rel="stylesheet"
+        />
+      </head>
       <body className="font-sans antialiased bg-[#DDE4E0]">
         <SanginiProvider>
-          <div className="relative mx-auto min-h-screen w-full max-w-[420px] overflow-x-clip bg-background shadow-xl">
+          <div className="relative mx-auto min-h-screen w-full max-w-[420px] overflow-x-clip bg-[#EFEAE2] shadow-xl">
             <ChatRedirectListener />
             <PinLockOverlay />
             {children}
+            <PersistentAIButton />
             <DelayedFeedbackBanner />
           </div>
         </SanginiProvider>

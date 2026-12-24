@@ -1,0 +1,62 @@
+"use client";
+
+import React from "react";
+import Link from "next/link";
+import { Award, BookOpen, MessageSquare, Users } from "lucide-react";
+import { HomeHeader } from "@/components/home/HomeHeader";
+import { SanginiAIEntryCard } from "@/components/home/SanginiAIEntryCard";
+import { HouseholdQuickActions } from "@/components/home/HouseholdQuickActions";
+import { EarningJourneyCard } from "@/components/home/EarningJourneyCard";
+import { HouseholdReminders } from "@/components/home/HouseholdReminders";
+import { BottomNav } from "@/components/BottomNav";
+
+const MORE_SHORTCUTS = [
+  { href: "/chats", label: "બધી ચેટ", icon: MessageSquare },
+  { href: "/rewards", label: "ઈનામ", icon: Award },
+  { href: "/communities", label: "સમુદાય", icon: Users },
+  { href: "/guide", label: "માર્ગદર્શિકા", icon: BookOpen },
+];
+
+export default function HomePage() {
+  return (
+    <div className="flex min-h-screen flex-col bg-[#EFEAE2]">
+      <HomeHeader />
+
+      <main className="gu-leading flex-1 space-y-5 px-4 pb-28 pt-4">
+        <SanginiAIEntryCard />
+
+        <HouseholdQuickActions />
+
+        <EarningJourneyCard />
+
+        <HouseholdReminders />
+
+        {/* Subtle access to preserved secondary sections */}
+        <section aria-label="વધુ સુવિધાઓ" className="space-y-2">
+          <h2 className="px-0.5 text-xs font-semibold text-on-surface-variant">
+            વધુ સુવિધાઓ
+          </h2>
+          <div className="grid grid-cols-4 gap-2">
+            {MORE_SHORTCUTS.map((item) => {
+              const Icon = item.icon;
+              return (
+                <Link
+                  key={item.href}
+                  href={item.href}
+                  className="flex min-h-[68px] flex-col items-center justify-center gap-1.5 rounded-[16px] border border-outline-variant/60 bg-white px-1 py-2.5 text-center shadow-card transition active:scale-95"
+                >
+                  <Icon className="h-4 w-4 text-[#075E54]" strokeWidth={2.1} />
+                  <span className="truncate text-[11px] font-medium text-on-surface">
+                    {item.label}
+                  </span>
+                </Link>
+              );
+            })}
+          </div>
+        </section>
+      </main>
+
+      <BottomNav />
+    </div>
+  );
+}

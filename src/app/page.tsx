@@ -166,15 +166,9 @@ export default function WelcomeOnboardingPage() {
 
   useEffect(() => {
     if (hydrated && state.profile.onboarded) {
-      setLanguage(state.profile.language);
-      setTone(state.profile.tone);
-      setName(state.profile.name);
-      setCity(state.profile.city);
-      if (state.profile.dietary[0]) {
-        setFoodType(state.profile.dietary[0]);
-      }
+      router.replace("/home");
     }
-  }, [hydrated, state.profile]);
+  }, [hydrated, state.profile.onboarded, router]);
 
   const handleFinish = (e: React.FormEvent) => {
     e.preventDefault();
@@ -185,7 +179,7 @@ export default function WelcomeOnboardingPage() {
       tone,
     });
     updateProfile({ dietary: [foodType] });
-    router.push("/chat");
+    router.push("/home");
   };
 
   const handleQuickDemo = () => {
@@ -195,7 +189,7 @@ export default function WelcomeOnboardingPage() {
       language: "gu",
       tone: "saheli",
     });
-    router.push("/chat");
+    router.push("/home");
   };
 
   if (step === "welcome") {
