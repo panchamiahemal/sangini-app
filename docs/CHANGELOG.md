@@ -4,6 +4,32 @@ All dates and commit references below are verified from `git log` in `G:\Project
 
 ---
 
+## Stage 3.1 — Identity Registry & Authentication Architecture — 2026-12-24 *(documentation only; pending owner approval)*
+- **Summary:** Completed Stage 3.1 architecture specification (no code, DB, OAuth, or session implementation). Evaluated managed database providers, defined the minimal identity registry schema, registration/session lifecycle, and local account-isolation architecture.
+- **Added:**
+  - `docs/STAGE_3_1_IDENTITY_ARCHITECTURE.md` — Verified current repo findings, minimal `accounts` + `auth_sessions` schema, provider comparison table recommending **Neon Serverless PostgreSQL** (pending owner approval; Upstash Redis retained strictly for rate limiting), 10-step OAuth + mobile registration lifecycle, server-managed session/security design, local `accountId` isolation design over `src/lib/persistence.ts`, and owner approval checklist.
+- **Updated (`docs/` only):**
+  - `docs/ARCHITECTURE.md` — Linked Stage 3.1 spec and updated the Approved Future Design summary.
+  - `docs/ROADMAP.md` — Marked Stage 3.1 as *Architecture Documented — Pending Owner Approval (Not Implemented)*; Stage 3.2 remains blocked pending approval & Google OAuth credentials.
+  - `docs/DECISION_LOG.md` — Appended `ADR-024` (identity registry & session architecture) and `ADR-025` (Neon Serverless Postgres recommendation; reject Upstash Redis as identity DB), both marked `Pending Approval`.
+  - `docs/SANGINI_PRODUCT_DESIGN_AND_TECHNICAL_REPORT.md` — Updated Stage 3.1 references and provider recommendation status.
+- **Scope:** Strictly documentation only; zero application source code changed. Does **not** authorise Stage 3.2.
+
+## Documentation — Official Phase 3 Roadmap Revision — 2026-12-24 (`1b59be3`)
+- **Summary:** Documentation-only update revising the official Phase 3–5 roadmap to place authentication-ready onboarding and local account isolation ahead of Phase 4 engineering improvements, clearly separating approved product requirements from unimplemented work.
+- **Updated (`docs/` only — no application source code changed):**
+  - `docs/ROADMAP.md` — Moved authentication-ready onboarding and local account isolation into **Phase 3** (Stages 3.1–3.4: *Approved Product Direction — Not Implemented*; detailed technical design & identity DB provider pending), shifted engineering/UX work to **Phase 4**, **Sangini Earning** maturity to **Phase 5**, and optional encrypted backup/sync/cloud media to **Future**.
+  - `docs/DECISION_LOG.md` — Appended `ADR-018` through `ADR-023` covering:
+    - Google OAuth as the intended authentication method (pending OAuth 2.0 Web Client ID & Client Secret; no fake/simulated login).
+    - Mandatory Indian mobile number with global database-level uniqueness (safe conflict errors, retry-safe registration).
+    - Minimal central identity registry storing identity/registration metadata only (database provider undecided; Upstash Redis rate-limiter not assumed to be an identity database).
+    - OTP verification explicitly deferred (mobile numbers remain unverified until OTP exists).
+    - Authentication preceding existing Hybrid Onboarding (Option 3) without mandatory family/vendor/expense/food forms.
+    - Local-first, account-scoped household data architecture (no cloud household-data sync in Phase 3; logout locks workspace without deleting local data).
+  - `docs/ARCHITECTURE.md` — Added explicit **Current Implementation** vs. **Approved Future Design** section documenting zero implemented OAuth/identity-registry/account-wiring today alongside the approved Phase 3 target design.
+  - `docs/SANGINI_PRODUCT_DESIGN_AND_TECHNICAL_REPORT.md` — Updated authentication/registration status, Option 3 onboarding integration, local-first account isolation, and revised Phase 3–5 roadmap references while preserving verified Stage 2.3 implementation and test history.
+- **Scope:** Documentation only; zero code, auth, persistence, database, PWA, or UI changes. Phase 3 implementation has **not** started.
+
 ## Stage 2.3 — 2026-12-24 (`0580387`)
 - **Summary:** Restored the prominent **Home Staff (`ઘરનો સ્ટાફ`)** Attendance card on the `/home` dashboard while keeping Home Staff separate from Ghar Hisab vendor ledgers and reusing all existing attendance store/summary logic.
 - **Added:**

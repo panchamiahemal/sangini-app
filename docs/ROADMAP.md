@@ -1,6 +1,6 @@
 # Sangini — Roadmap
 
-> Items are only marked **Completed** once implemented and validated with passing type-check and production build. Proposed future phases are **not** yet approved in detail.
+> Items are only marked **Completed** once implemented and validated with passing type-check and production build. **Phase 3** product direction and core requirements have been approved by the product owner, but implementation has not started and detailed technical design and identity database provider selection remain pending. Later phases (**Phase 4**, **Phase 5**, and **Future**) remain proposed and subject to further approval.
 
 ## Completed
 - **Pre-Phase-1 Working Prototype (2026-12-20 – 2026-12-21):** Chat, 7-day seasonal Rasoi, Ghar Hisab with vendor CRUD & bill split, Room Organizer with AI vision/After image & history, Mera Hunar 24h stories, Rewards, Guide, Family Taste Vault, 6-accordion Profile.
@@ -24,22 +24,17 @@
 - Real Android Chrome & installed PWA field testing (soft keyboard, safe-area insets, voice mic permissions, midnight IST date rollover).
 - Execute planned initial pilot validation with homemakers in Jetpur, Gujarat.
 
-## Proposed Future Phases *(Not Yet Implemented)*
+## Upcoming & Proposed Future Phases *(Not Yet Implemented)*
 
 ### Phase 3 — Authentication-Ready Onboarding & Local Account Isolation
-**Status: Proposed — Not Implemented**
+**Status: Approved Product Direction — Not Implemented (Detailed Technical Design & Identity DB Provider Pending)**
 
 #### Stage 3.1 — Identity Registry & Authentication Architecture
-- Define a minimal central identity registry storing **only**:
-  - Sangini account ID
-  - Google provider ID (`sub`)
-  - Google email
-  - Normalized mobile number
-  - Registration status
-  - Necessary timestamps and security/session metadata
-- Enforce database-level uniqueness for Google provider ID and normalized mobile number.
-- Decide the identity registry database provider before implementation (**currently undecided**; do **not** assume the existing Upstash Redis rate-limiting integration is already an identity database).
-- Do **not** store household expenses, family data, preferences, vendor ledgers, Home Staff attendance, reminders, Hunar albums, or application settings in this registry.
+**Status: Architecture Documented — Pending Owner Approval (Not Implemented)**
+- Technical specification authored in [STAGE_3_1_IDENTITY_ARCHITECTURE.md](./STAGE_3_1_IDENTITY_ARCHITECTURE.md).
+- Defines minimal relational identity registry (`accounts` + hashed `auth_sessions`), server-managed revocable session cookies, PKCE/state/nonce OAuth flow, Indian mobile E.164 normalisation, and local `accountId` workspace isolation over existing `src/lib/persistence.ts`.
+- Recommends **Neon Serverless PostgreSQL** (pending explicit owner approval); explicitly rejects using Upstash Redis as the identity database (kept strictly for rate limiting).
+- **Stage 3.2 implementation is blocked** until the owner approves the architecture/provider and Google OAuth credentials are provisioned.
 
 #### Stage 3.2 — Authentication & Registration
 - Intended authentication: **Google OAuth sign-in** (status: provisional / pending Google OAuth 2.0 Web Client ID and Client Secret).
