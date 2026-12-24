@@ -18,8 +18,7 @@ export const QUARANTINE_CHANGE_EVENT = "sangini-quarantine-changed";
 
 export const CLEAN_START_VERSION = 1;
 export const CLEAN_START_META_KEY = "sangini_clean_start_v1";
-export const CLEAN_START_LOCK_KEY = "sangini_clean_start_lock_v1";
-export const CLEAN_START_LOCK_TTL_MS = 15_000;
+export const CLEAN_START_LOCK_NAME = "sangini-clean-start-v1";
 
 export type CleanStartStatus =
   | "not_started"
@@ -43,12 +42,6 @@ export type CleanStartMetaReadResult =
   | { state: "valid"; meta: CleanStartMeta }
   | { state: "corrupt"; error: string }
   | { state: "read_error"; error: string };
-
-export interface CleanStartLockRecord {
-  ownerId: string;
-  acquiredAt: number;
-  expiresAt: number;
-}
 
 export type ResolveStorageKeyResult =
   | { ok: true; storageKey: string }
@@ -392,8 +385,25 @@ export function getCleanStartTargetKeys(): string[] {
   return targets;
 }
 
-function isValidIsoTimestamp(value: unknown): value is string {
-  return typeof value === "string" && value.trim().length > 0 && !Number.isNaN(Date.parse(value));
+const STRICT_ISO_8601_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{3})?Z$/;
+
+/**
+ * Strict UTC ISO-8601 validation (matching `Date.prototype.toISOString()`).
+ * Rejects loose strings accepted by `Date.parse()` such as "2026", "12/24/2026",
+ * "December 24, 2026", missing timezone `Z`, or impossible calendar dates like
+ * "2026-02-30T00:00:00.000Z".
+ */
+export function isValidIsoTimestamp(value: unknown): value is string {
+  if (typeof value !== "string" || !STRICT_ISO_8601_RE.test(value)) {
+    return false;
+  }
+  const ms = Date.parse(value);
+  if (!Number.isFinite(ms)) return false;
+  const canonical = new Date(ms).toISOString();
+  const normalizedInput = value.includes(".")
+    ? value
+    : value.replace(/Z$/, ".000Z");
+  return canonical === normalizedInput;
 }
 
 /**
@@ -504,117 +514,28 @@ function writeCleanStartMeta(meta: CleanStartMeta): StorageOpResult {
   return { ok: true };
 }
 
-function generateLockOwnerId(): string {
-  return `tab_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
-}
-
-function readCleanStartLock(): StorageOpResult<CleanStartLockRecord | null> {
-  const rawRes = safeGetItem(CLEAN_START_LOCK_KEY);
-  if (!rawRes.ok) {
-    return { ok: false, error: rawRes.error || "lock_read_failed" };
-  }
-  if (!rawRes.value) return { ok: true, value: null };
-  try {
-    const parsed = JSON.parse(rawRes.value) as Partial<CleanStartLockRecord>;
-    if (
-      typeof parsed.ownerId !== "string" ||
-      !parsed.ownerId.trim() ||
-      typeof parsed.acquiredAt !== "number" ||
-      !Number.isFinite(parsed.acquiredAt) ||
-      typeof parsed.expiresAt !== "number" ||
-      !Number.isFinite(parsed.expiresAt)
-    ) {
-      // Malformed lock record treated as expired/recoverable
-      return { ok: true, value: null };
-    }
-    return {
-      ok: true,
-      value: {
-        ownerId: parsed.ownerId,
-        acquiredAt: parsed.acquiredAt,
-        expiresAt: parsed.expiresAt,
-      },
-    };
-  } catch {
-    return { ok: true, value: null };
-  }
-}
-
-function acquireCleanStartLock(
-  ownerId: string,
-  nowMs: number = Date.now()
-): { acquired: boolean; error?: string } {
-  const existing = readCleanStartLock();
-  if (!existing.ok) {
-    return { acquired: false, error: existing.error };
-  }
-  if (
-    existing.value &&
-    existing.value.ownerId !== ownerId &&
-    existing.value.expiresAt > nowMs
-  ) {
-    return { acquired: false, error: "clean_start_locked_by_other_tab" };
-  }
-
-  const lease: CleanStartLockRecord = {
-    ownerId,
-    acquiredAt: nowMs,
-    expiresAt: nowMs + CLEAN_START_LOCK_TTL_MS,
-  };
-  const writeRes = writeAndVerifyItem(CLEAN_START_LOCK_KEY, JSON.stringify(lease));
-  if (!writeRes.ok) {
-    return { acquired: false, error: `lock_write_failed:${writeRes.error}` };
-  }
-
-  // Re-read to confirm this owner actually holds the lease after dual-tab contention
-  const confirm = readCleanStartLock();
-  if (!confirm.ok || !confirm.value || confirm.value.ownerId !== ownerId) {
-    return { acquired: false, error: "clean_start_locked_by_other_tab" };
-  }
-  return { acquired: true };
-}
-
-function isLockOwnedBy(ownerId: string, nowMs: number = Date.now()): boolean {
-  const cur = readCleanStartLock();
-  return Boolean(
-    cur.ok && cur.value && cur.value.ownerId === ownerId && cur.value.expiresAt > nowMs
-  );
-}
-
-function releaseCleanStartLock(ownerId: string): void {
-  const cur = readCleanStartLock();
-  if (cur.ok && cur.value && cur.value.ownerId === ownerId) {
-    try {
-      window.localStorage.removeItem(CLEAN_START_LOCK_KEY);
-    } catch {
-      // best effort cleanup; TTL expires stale locks automatically
-    }
-  }
-}
-
 /**
  * One-time versioned clean-start reset removing ONLY explicit obsolete Sangini-owned
- * user/test/demo/legacy keys.
+ * user/test/demo/legacy keys, coordinated across tabs via the browser Web Locks API
+ * (`navigator.locks`).
  *
  * Guarantees:
+ *  - Acquires an exclusive Web Lock (`sangini-clean-start-v1`) BEFORE reading/modifying
+ *    clean-start metadata or deleting any storage key.
+ *  - Competing tabs wait cleanly in the browser lock queue and never run concurrently.
+ *  - Fails closed if `navigator.locks` is unavailable or lock acquisition fails
+ *    (NO localStorage lease fallback).
  *  - Fails closed on unreadable OR corrupted metadata (never treats corrupt metadata as first run,
  *    never silently replaces it with `in_progress`, never deletes personal data).
- *  - Coordinates concurrent tabs via a read-back-verified lease lock with stale-TTL recovery.
- *  - Never allows a stale tab/operation to overwrite a valid `completed` marker.
+ *  - Validates all metadata timestamps with strict UTC ISO-8601 parsing.
+ *  - Never allows a stale operation to overwrite a valid `completed` marker.
  *  - Runs exactly once per version; subsequent launches are strict no-ops.
  *  - Never calls `localStorage.clear()` or touches unrelated browser keys / PWA caches.
- *  - Aborts BEFORE deleting any key if initial `in_progress` marker cannot be written & verified.
  *  - Every deletion is verified via read-back (`getItem(key) === null`).
- *  - Safe to retry after interruption or storage failure.
- *  - Blocks hydration (`hydrationAllowed: false`) on any failure or active cross-tab lock.
+ *  - Blocks hydration (`hydrationAllowed: false`) on any failure or lock error.
  */
-export function runOneTimeCleanStart(options?: {
-  ownerId?: string;
-  nowMs?: number;
-}): CleanStartReport {
-  const nowMs = options?.nowMs ?? Date.now();
-  const nowIso = new Date(nowMs).toISOString();
-  const ownerId = options?.ownerId || generateLockOwnerId();
+export async function runOneTimeCleanStart(): Promise<CleanStartReport> {
+  const nowIso = new Date().toISOString();
 
   const baseMeta: CleanStartMeta = {
     version: CLEAN_START_VERSION,
@@ -635,9 +556,10 @@ export function runOneTimeCleanStart(options?: {
     };
   }
 
-  // Step 0: Strictly inspect existing marker BEFORE touching locks, metadata, or any data
-  const metaCheck = readCleanStartMetaStrict();
-  if (metaCheck.state === "read_error" || metaCheck.state === "corrupt") {
+  // Strictly require the browser Web Locks API — never fall back to non-atomic localStorage leases
+  const lockManager =
+    typeof navigator !== "undefined" ? navigator.locks : undefined;
+  if (!lockManager || typeof lockManager.request !== "function") {
     return {
       ok: false,
       status: "failed",
@@ -645,272 +567,236 @@ export function runOneTimeCleanStart(options?: {
       ran: false,
       recoveredFromPartial: false,
       removedKeys: [],
-      error: metaCheck.error,
-      failedKey: CLEAN_START_META_KEY,
+      error: "web_locks_unavailable",
+      failedKey: CLEAN_START_LOCK_NAME,
       meta: {
         ...baseMeta,
         status: "failed",
         failedAt: nowIso,
-        failedKey: CLEAN_START_META_KEY,
-        lastError: metaCheck.error,
+        failedKey: CLEAN_START_LOCK_NAME,
+        lastError: "web_locks_unavailable",
       },
     };
   }
 
-  if (
-    metaCheck.state === "valid" &&
-    metaCheck.meta.version >= CLEAN_START_VERSION &&
-    metaCheck.meta.status === "completed"
-  ) {
-    return {
-      ok: true,
-      status: "completed",
-      hydrationAllowed: true,
-      ran: false,
-      recoveredFromPartial: false,
-      removedKeys: [],
-      meta: metaCheck.meta,
-    };
-  }
-
-  // Step 1: Acquire cross-tab coordination lease BEFORE mutating metadata or deleting keys
-  const lockRes = acquireCleanStartLock(ownerId, nowMs);
-  if (!lockRes.acquired) {
-    return {
-      ok: false,
-      status: "in_progress",
-      hydrationAllowed: false,
-      ran: false,
-      recoveredFromPartial: false,
-      removedKeys: [],
-      error: lockRes.error || "clean_start_locked_by_other_tab",
-      failedKey: CLEAN_START_LOCK_KEY,
-      meta:
-        metaCheck.state === "valid"
-          ? metaCheck.meta
-          : { ...baseMeta, status: "in_progress" },
-    };
-  }
-
   try {
-    // Re-read after acquiring lock to ensure no other tab completed or corrupted metadata first
-    const lockedMetaCheck = readCleanStartMetaStrict();
-    if (lockedMetaCheck.state === "read_error" || lockedMetaCheck.state === "corrupt") {
-      return {
-        ok: false,
-        status: "failed",
-        hydrationAllowed: false,
-        ran: false,
-        recoveredFromPartial: false,
-        removedKeys: [],
-        error: lockedMetaCheck.error,
-        failedKey: CLEAN_START_META_KEY,
-        meta: {
-          ...baseMeta,
-          status: "failed",
-          failedAt: new Date().toISOString(),
-          failedKey: CLEAN_START_META_KEY,
-          lastError: lockedMetaCheck.error,
-        },
-      };
-    }
-    if (
-      lockedMetaCheck.state === "valid" &&
-      lockedMetaCheck.meta.version >= CLEAN_START_VERSION &&
-      lockedMetaCheck.meta.status === "completed"
-    ) {
-      return {
-        ok: true,
-        status: "completed",
-        hydrationAllowed: true,
-        ran: false,
-        recoveredFromPartial: false,
-        removedKeys: [],
-        meta: lockedMetaCheck.meta,
-      };
-    }
+    return await lockManager.request(
+      CLEAN_START_LOCK_NAME,
+      { mode: "exclusive" },
+      async (): Promise<CleanStartReport> => {
+        // Step 1: Strictly inspect existing marker inside the exclusive lock
+        const metaCheck = readCleanStartMetaStrict();
+        if (metaCheck.state === "read_error" || metaCheck.state === "corrupt") {
+          return {
+            ok: false,
+            status: "failed",
+            hydrationAllowed: false,
+            ran: false,
+            recoveredFromPartial: false,
+            removedKeys: [],
+            error: metaCheck.error,
+            failedKey: CLEAN_START_META_KEY,
+            meta: {
+              ...baseMeta,
+              status: "failed",
+              failedAt: new Date().toISOString(),
+              failedKey: CLEAN_START_META_KEY,
+              lastError: metaCheck.error,
+            },
+          };
+        }
 
-    const existing = lockedMetaCheck.state === "valid" ? lockedMetaCheck.meta : null;
-    const recoveredFromPartial =
-      existing !== null &&
-      (existing.status === "in_progress" || existing.status === "failed");
+        if (
+          metaCheck.state === "valid" &&
+          metaCheck.meta.version >= CLEAN_START_VERSION &&
+          metaCheck.meta.status === "completed"
+        ) {
+          return {
+            ok: true,
+            status: "completed",
+            hydrationAllowed: true,
+            ran: false,
+            recoveredFromPartial: false,
+            removedKeys: [],
+            meta: metaCheck.meta,
+          };
+        }
 
-    const meta: CleanStartMeta = recoveredFromPartial
-      ? {
-          ...existing,
-          version: CLEAN_START_VERSION,
-          status: "in_progress",
+        const existing = metaCheck.state === "valid" ? metaCheck.meta : null;
+        const recoveredFromPartial =
+          existing !== null &&
+          (existing.status === "in_progress" || existing.status === "failed");
+
+        const meta: CleanStartMeta = recoveredFromPartial
+          ? {
+              ...existing,
+              version: CLEAN_START_VERSION,
+              status: "in_progress",
+              failedAt: undefined,
+              failedKey: undefined,
+              lastError: undefined,
+            }
+          : { ...baseMeta, status: "in_progress" };
+
+        const checkCompletedGuard = (): CleanStartReport | null => {
+          const latest = readCleanStartMetaStrict();
+          if (
+            latest.state === "valid" &&
+            latest.meta.version >= CLEAN_START_VERSION &&
+            latest.meta.status === "completed"
+          ) {
+            return {
+              ok: true,
+              status: "completed",
+              hydrationAllowed: true,
+              ran: false,
+              recoveredFromPartial: false,
+              removedKeys: [],
+              meta: latest.meta,
+            };
+          }
+          return null;
+        };
+
+        const failCleanStart = (failedKey: string, error: string): CleanStartReport => {
+          // Never overwrite an already-verified completed marker with failed state
+          const alreadyDone = checkCompletedGuard();
+          if (alreadyDone) return alreadyDone;
+
+          const failedMeta: CleanStartMeta = {
+            ...meta,
+            status: "failed",
+            failedAt: new Date().toISOString(),
+            failedKey,
+            lastError: error,
+          };
+          writeCleanStartMeta(failedMeta);
+          return {
+            ok: false,
+            status: "failed",
+            hydrationAllowed: false,
+            ran: true,
+            recoveredFromPartial,
+            removedKeys: [...meta.removedKeys],
+            error,
+            failedKey,
+            meta: failedMeta,
+          };
+        };
+
+        // Step 2: Write & verify `in_progress` marker BEFORE deleting any key
+        const initRes = writeCleanStartMeta(meta);
+        if (!initRes.ok) {
+          return {
+            ok: false,
+            status: "failed",
+            hydrationAllowed: false,
+            ran: true,
+            recoveredFromPartial,
+            removedKeys: [],
+            error: initRes.error,
+            failedKey: CLEAN_START_META_KEY,
+            meta: {
+              ...meta,
+              status: "failed",
+              failedAt: new Date().toISOString(),
+              failedKey: CLEAN_START_META_KEY,
+              lastError: initRes.error,
+            },
+          };
+        }
+
+        // Step 3: Explicitly delete & verify ONLY Sangini-owned obsolete keys
+        const targets = getCleanStartTargetKeys();
+        for (const targetKey of targets) {
+          const readRes = safeGetItem(targetKey);
+          if (!readRes.ok) {
+            return failCleanStart(targetKey, readRes.error || "read_failed");
+          }
+          if (readRes.value === null) continue;
+
+          const rmRes = removeAndVerifyItem(targetKey);
+          if (!rmRes.ok) {
+            return failCleanStart(targetKey, rmRes.error || "remove_failed");
+          }
+          if (!meta.removedKeys.includes(targetKey)) {
+            meta.removedKeys.push(targetKey);
+          }
+
+          const alreadyDone = checkCompletedGuard();
+          if (alreadyDone) return alreadyDone;
+
+          const progressRes = writeCleanStartMeta(meta);
+          if (!progressRes.ok) {
+            return failCleanStart(
+              CLEAN_START_META_KEY,
+              progressRes.error || "progress_meta_failed"
+            );
+          }
+        }
+
+        // Step 4: Guard against stale overwrite of completed marker, then persist & verify `completed`
+        const alreadyDoneBeforeFinal = checkCompletedGuard();
+        if (alreadyDoneBeforeFinal) return alreadyDoneBeforeFinal;
+
+        const completedMeta: CleanStartMeta = {
+          ...meta,
+          status: "completed",
+          completedAt: new Date().toISOString(),
           failedAt: undefined,
           failedKey: undefined,
           lastError: undefined,
+        };
+        const finalRes = writeCleanStartMeta(completedMeta);
+        if (!finalRes.ok) {
+          return failCleanStart(
+            CLEAN_START_META_KEY,
+            finalRes.error || "final_meta_failed"
+          );
         }
-      : { ...baseMeta, status: "in_progress" };
 
-    const checkCompletedGuard = (): CleanStartReport | null => {
-      const latest = readCleanStartMetaStrict();
-      if (
-        latest.state === "valid" &&
-        latest.meta.version >= CLEAN_START_VERSION &&
-        latest.meta.status === "completed"
-      ) {
+        const verifiedFinal = readCleanStartMetaStrict();
+        if (
+          verifiedFinal.state !== "valid" ||
+          verifiedFinal.meta.version < CLEAN_START_VERSION ||
+          verifiedFinal.meta.status !== "completed"
+        ) {
+          return failCleanStart(
+            CLEAN_START_META_KEY,
+            "final_clean_start_status_mismatch"
+          );
+        }
+
         return {
           ok: true,
           status: "completed",
           hydrationAllowed: true,
-          ran: false,
-          recoveredFromPartial: false,
-          removedKeys: [],
-          meta: latest.meta,
+          ran: true,
+          recoveredFromPartial,
+          removedKeys: [...verifiedFinal.meta.removedKeys],
+          meta: verifiedFinal.meta,
         };
       }
-      return null;
-    };
-
-    const failCleanStart = (failedKey: string, error: string): CleanStartReport => {
-      // Never overwrite an already-verified completed marker with failed state
-      const alreadyDone = checkCompletedGuard();
-      if (alreadyDone) return alreadyDone;
-
-      const failedMeta: CleanStartMeta = {
-        ...meta,
+    );
+  } catch (err) {
+    const errorMsg = `web_locks_failed:${formatStorageError(err)}`;
+    return {
+      ok: false,
+      status: "failed",
+      hydrationAllowed: false,
+      ran: false,
+      recoveredFromPartial: false,
+      removedKeys: [],
+      error: errorMsg,
+      failedKey: CLEAN_START_LOCK_NAME,
+      meta: {
+        ...baseMeta,
         status: "failed",
         failedAt: new Date().toISOString(),
-        failedKey,
-        lastError: error,
-      };
-      if (isLockOwnedBy(ownerId, nowMs)) {
-        writeCleanStartMeta(failedMeta);
-      }
-      return {
-        ok: false,
-        status: "failed",
-        hydrationAllowed: false,
-        ran: true,
-        recoveredFromPartial,
-        removedKeys: [...meta.removedKeys],
-        error,
-        failedKey,
-        meta: failedMeta,
-      };
+        failedKey: CLEAN_START_LOCK_NAME,
+        lastError: errorMsg,
+      },
     };
-
-    // Step 2: Write & verify `in_progress` marker BEFORE deleting any key
-    if (!isLockOwnedBy(ownerId, nowMs)) {
-      return {
-        ok: false,
-        status: "in_progress",
-        hydrationAllowed: false,
-        ran: false,
-        recoveredFromPartial,
-        removedKeys: [],
-        error: "clean_start_lock_lost",
-        failedKey: CLEAN_START_LOCK_KEY,
-        meta,
-      };
-    }
-    const initRes = writeCleanStartMeta(meta);
-    if (!initRes.ok) {
-      return {
-        ok: false,
-        status: "failed",
-        hydrationAllowed: false,
-        ran: true,
-        recoveredFromPartial,
-        removedKeys: [],
-        error: initRes.error,
-        failedKey: CLEAN_START_META_KEY,
-        meta: {
-          ...meta,
-          status: "failed",
-          failedAt: new Date().toISOString(),
-          failedKey: CLEAN_START_META_KEY,
-          lastError: initRes.error,
-        },
-      };
-    }
-
-    // Step 3: Explicitly delete & verify ONLY Sangini-owned obsolete keys
-    const targets = getCleanStartTargetKeys();
-    for (const targetKey of targets) {
-      if (!isLockOwnedBy(ownerId, nowMs)) {
-        const alreadyDone = checkCompletedGuard();
-        if (alreadyDone) return alreadyDone;
-        return failCleanStart(CLEAN_START_LOCK_KEY, "clean_start_lock_lost");
-      }
-
-      const readRes = safeGetItem(targetKey);
-      if (!readRes.ok) {
-        return failCleanStart(targetKey, readRes.error || "read_failed");
-      }
-      if (readRes.value === null) continue;
-
-      const rmRes = removeAndVerifyItem(targetKey);
-      if (!rmRes.ok) {
-        return failCleanStart(targetKey, rmRes.error || "remove_failed");
-      }
-      if (!meta.removedKeys.includes(targetKey)) {
-        meta.removedKeys.push(targetKey);
-      }
-
-      const alreadyDone = checkCompletedGuard();
-      if (alreadyDone) return alreadyDone;
-
-      const progressRes = writeCleanStartMeta(meta);
-      if (!progressRes.ok) {
-        return failCleanStart(
-          CLEAN_START_META_KEY,
-          progressRes.error || "progress_meta_failed"
-        );
-      }
-    }
-
-    // Step 4: Guard against stale overwrite of completed marker, then persist & verify `completed`
-    const alreadyDoneBeforeFinal = checkCompletedGuard();
-    if (alreadyDoneBeforeFinal) return alreadyDoneBeforeFinal;
-
-    if (!isLockOwnedBy(ownerId, nowMs)) {
-      return failCleanStart(CLEAN_START_LOCK_KEY, "clean_start_lock_lost");
-    }
-
-    const completedMeta: CleanStartMeta = {
-      ...meta,
-      status: "completed",
-      completedAt: new Date().toISOString(),
-      failedAt: undefined,
-      failedKey: undefined,
-      lastError: undefined,
-    };
-    const finalRes = writeCleanStartMeta(completedMeta);
-    if (!finalRes.ok) {
-      return failCleanStart(
-        CLEAN_START_META_KEY,
-        finalRes.error || "final_meta_failed"
-      );
-    }
-
-    const verifiedFinal = readCleanStartMetaStrict();
-    if (
-      verifiedFinal.state !== "valid" ||
-      verifiedFinal.meta.version < CLEAN_START_VERSION ||
-      verifiedFinal.meta.status !== "completed"
-    ) {
-      return failCleanStart(
-        CLEAN_START_META_KEY,
-        "final_clean_start_status_mismatch"
-      );
-    }
-
-    return {
-      ok: true,
-      status: "completed",
-      hydrationAllowed: true,
-      ran: true,
-      recoveredFromPartial,
-      removedKeys: [...verifiedFinal.meta.removedKeys],
-      meta: verifiedFinal.meta,
-    };
-  } finally {
-    releaseCleanStartLock(ownerId);
   }
 }
 

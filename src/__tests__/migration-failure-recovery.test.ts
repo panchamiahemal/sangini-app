@@ -71,6 +71,29 @@ function makeQuotaError(): Error {
   return err;
 }
 
+function createWebLocksMock() {
+  let queue: Promise<void> = Promise.resolve();
+  return {
+    request: async <T,>(
+      _name: string,
+      _opts: { mode?: "exclusive" | "shared" },
+      cb: () => Promise<T>
+    ): Promise<T> => {
+      let release!: () => void;
+      const prev = queue;
+      queue = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      await prev;
+      try {
+        return await cb();
+      } finally {
+        release();
+      }
+    },
+  };
+}
+
 describe("Phase 2.1.3 — Migration failure injection & recovery", () => {
   let fs: ReturnType<typeof createFaultyStorage>;
   let session: ReturnType<typeof createFaultyStorage>;
@@ -83,6 +106,10 @@ describe("Phase 2.1.3 — Migration failure injection & recovery", () => {
       sessionStorage: session.storage,
       dispatchEvent: () => true,
     };
+    Object.defineProperty(globalThis, "navigator", {
+      value: { locks: createWebLocksMock() },
+      configurable: true,
+    });
     // Simulate post-clean-start state when testing retained migration/quarantine safeguards
     fs.map.set(
       CLEAN_START_META_KEY,
@@ -277,14 +304,14 @@ describe("Phase 2.1.3 — Migration failure injection & recovery", () => {
     expect(getLegacyQuarantine().mainState?.rawValue).toBe(raw);
   });
 
-  it("11. storage read failure blocks migration and hydration without overwriting data", () => {
+  it("11. storage read failure blocks migration and hydration without overwriting data", async () => {
     const raw = makeNormalMain("Protected User");
     fs.map.set(STORAGE_KEYS.mainState.normal, raw);
     fs.hooks.onGet = (k) => {
       if (k === STORAGE_KEYS.mainState.normal) throw new Error("read denied");
     };
 
-    const gate = runSafeStartupGate("normal");
+    const gate = await runSafeStartupGate("normal");
     expect(gate.hydrationAllowed).toBe(false);
     expect(gate.persistenceAllowed).toBe(false);
     expect(fs.map.get(STORAGE_KEYS.mainState.normal)).toBe(raw);
@@ -370,7 +397,7 @@ describe("Phase 2.1.3 — Migration failure injection & recovery", () => {
     expect(readNamespacedItem("mainState", "normal")).toBeNull();
   });
 
-  it("17 & 18. retry after failed migration preserves existing valid personal data untouched", () => {
+  it("17 & 18. retry after failed migration preserves existing valid personal data untouched", async () => {
     const personal = makeNormalMain("Rekha Mehta");
     fs.map.set(STORAGE_KEYS.mainState.normal, personal);
     fs.hooks.onSet = (k) => {
@@ -380,18 +407,18 @@ describe("Phase 2.1.3 — Migration failure injection & recovery", () => {
     expect(fs.map.get(STORAGE_KEYS.mainState.normal)).toBe(personal);
 
     fs.resetFaults();
-    const retry = runSafeStartupGate("normal");
+    const retry = await runSafeStartupGate("normal");
     expect(retry.hydrationAllowed).toBe(true);
     expect(JSON.parse(retry.rawMainState!).profile.name).toBe("Rekha Mehta");
   });
 
-  it("19. Normal Mode cannot hydrate ambiguous legacy data while migration is failed", () => {
+  it("19. Normal Mode cannot hydrate ambiguous legacy data while migration is failed", async () => {
     fs.map.set(STORAGE_KEYS.mainState.normal, makeAmbiguousMain());
     fs.hooks.onSet = (k) => {
       if (k === LEGACY_QUARANTINE_KEY) throw new Error("fail quarantine");
     };
 
-    const gate = runSafeStartupGate("normal");
+    const gate = await runSafeStartupGate("normal");
     expect(gate.hydrationAllowed).toBe(false);
     expect(gate.persistenceAllowed).toBe(false);
     expect(gate.rawMainState).toBeNull();

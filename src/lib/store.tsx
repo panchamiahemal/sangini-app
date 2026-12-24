@@ -239,14 +239,16 @@ export function SanginiProvider({ children }: { children: React.ReactNode }) {
   const [isDemoMode, setIsDemoMode] = useState(false);
   const [organizerProcessing, setOrganizerProcessing] = useState(false);
 
-  const hydrateFromStorage = useCallback(() => {
+  const hydrateFromStorage = useCallback(async () => {
+    setHydrated(false);
+    setPersistenceAllowed(false);
     try {
       if (!readAppItem("firstVisitTs")) {
         writeAppItem("firstVisitTs", String(Date.now()));
       }
-      const gate = runSafeStartupGate();
+      const gate = await runSafeStartupGate();
       if (!gate.hydrationAllowed) {
-        // NEVER overwrite existing personal data or load ambiguous legacy data when migration fails
+        // NEVER overwrite existing personal data or load ambiguous legacy data when gate fails
         setPersistenceAllowed(false);
         setHydrated(false);
         setStorageBlocked({
@@ -337,9 +339,9 @@ export function SanginiProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
-  // Load persisted state once on mount strictly gated by migration verification
+  // Load persisted state once on mount strictly gated by Web Lock & migration verification
   useEffect(() => {
-    hydrateFromStorage();
+    void hydrateFromStorage();
   }, [hydrateFromStorage]);
 
   // Persist ONLY after verified migration AND hydration succeeded
@@ -1631,29 +1633,40 @@ export function SanginiProvider({ children }: { children: React.ReactNode }) {
 
   const exitDemoMode = useCallback(() => {
     setActiveStorageMode("normal");
-    const gate = runSafeStartupGate("normal");
-    if (!gate.hydrationAllowed) {
-      setPersistenceAllowed(false);
-      setHydrated(false);
-      setStorageBlocked({
-        status: !gate.cleanStart.ok ? gate.cleanStart.status : gate.migration.status,
-        error: gate.error || "storage_safety_failed",
-      });
-      setIsDemoMode(false);
-      setIsLocked(false);
-      return;
-    }
-    setStorageBlocked(null);
-    if (gate.rawMainState) {
-      const parsed = JSON.parse(gate.rawMainState) as SanginiStoreState;
-      setState({ ...createCleanInitialState(), ...parsed, isDemoMode: false });
-    } else {
-      setState(createCleanInitialState());
-    }
-    setPersistenceAllowed(true);
-    setHydrated(true);
+    setPersistenceAllowed(false);
+    setHydrated(false);
     setIsDemoMode(false);
     setIsLocked(false);
+    void (async () => {
+      try {
+        const gate = await runSafeStartupGate("normal");
+        if (!gate.hydrationAllowed) {
+          setPersistenceAllowed(false);
+          setHydrated(false);
+          setStorageBlocked({
+            status: !gate.cleanStart.ok ? gate.cleanStart.status : gate.migration.status,
+            error: gate.error || "storage_safety_failed",
+          });
+          return;
+        }
+        setStorageBlocked(null);
+        if (gate.rawMainState) {
+          const parsed = JSON.parse(gate.rawMainState) as SanginiStoreState;
+          setState({ ...createCleanInitialState(), ...parsed, isDemoMode: false });
+        } else {
+          setState(createCleanInitialState());
+        }
+        setPersistenceAllowed(true);
+        setHydrated(true);
+      } catch (err) {
+        setPersistenceAllowed(false);
+        setHydrated(false);
+        setStorageBlocked({
+          status: "failed",
+          error: err instanceof Error ? err.message : "startup_error",
+        });
+      }
+    })();
   }, []);
 
   const updateGuidance = useCallback((patch: Partial<GuidanceState>) => {
@@ -1739,11 +1752,29 @@ export function SanginiProvider({ children }: { children: React.ReactNode }) {
           </p>
           <button
             type="button"
-            onClick={hydrateFromStorage}
+            onClick={() => void hydrateFromStorage()}
             className="mt-4 min-h-[44px] w-full rounded-xl bg-[#075E54] px-4 text-xs font-semibold text-white"
           >
             Retry Safe Migration
           </button>
+        </div>
+      </div>
+    );
+  }
+
+  // Do NOT render a usable dashboard until Web Lock startup safety & hydration complete
+  if (!hydrated) {
+    return (
+      <div
+        role="status"
+        aria-live="polite"
+        className="flex min-h-screen items-center justify-center bg-[#EFEAE2] px-4 py-8"
+      >
+        <div className="w-full max-w-[320px] rounded-2xl bg-white p-5 text-center shadow-sm">
+          <p className="font-heading text-base text-[#075E54]">Sangini</p>
+          <p className="mt-1.5 text-xs text-[#424D4A]">
+            Checking local storage safety...
+          </p>
         </div>
       </div>
     );

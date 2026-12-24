@@ -28,9 +28,11 @@ export interface StartupGateResult {
  * 5. If ANY step fails or remains `in_progress`, BLOCK hydration and persistence
  *    so clean defaults never overwrite recoverable data.
  */
-export function runSafeStartupGate(explicitMode?: StorageMode): StartupGateResult {
+export async function runSafeStartupGate(
+  explicitMode?: StorageMode
+): Promise<StartupGateResult> {
   const mode = explicitMode ?? getActiveStorageMode();
-  const cleanStart = runOneTimeCleanStart();
+  const cleanStart = await runOneTimeCleanStart();
 
   if (
     !cleanStart.ok ||
