@@ -305,9 +305,20 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  let body: { imageBase64?: string; mimeType?: string; language?: string };
+  let body: { imageBase64?: unknown; mimeType?: unknown; language?: unknown };
   try {
-    body = JSON.parse(bounded.text);
+    const parsedJson = JSON.parse(bounded.text);
+    if (!parsedJson || typeof parsedJson !== "object" || Array.isArray(parsedJson)) {
+      return NextResponse.json(
+        { fallback: true, reason: "invalid_json", vip },
+        { status: 400 }
+      );
+    }
+    body = parsedJson as {
+      imageBase64?: unknown;
+      mimeType?: unknown;
+      language?: unknown;
+    };
   } catch {
     return NextResponse.json(
       { fallback: true, reason: "invalid_json", vip },

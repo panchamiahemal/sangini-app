@@ -1,7 +1,8 @@
 /**
  * Central mode-aware persistence layer.
  * Isolates all user-specific localStorage records between Normal and Demo modes,
- * handles versioned legacy migration with backup & quarantine, and wraps app-wide keys.
+ * handles versioned, fail-safe legacy migration with read-back verification,
+ * backup-before-delete, ambiguous-data quarantine, and wraps app-wide keys.
  */
 
 export type StorageMode = "normal" | "demo";
@@ -71,11 +72,20 @@ export interface QuarantinedEntry {
 
 export type LegacyQuarantineMap = Partial<Record<NamespacedKey, QuarantinedEntry>>;
 
+export type MigrationStatus =
+  | "not_started"
+  | "in_progress"
+  | "completed"
+  | "failed";
+
 export interface MigrationMeta {
   version: number;
-  status: "in_progress" | "completed";
+  status: MigrationStatus;
   startedAt: string;
   completedAt?: string;
+  failedAt?: string;
+  failedStep?: string;
+  lastError?: string;
   migratedToNormal: NamespacedKey[];
   migratedToDemo: NamespacedKey[];
   quarantinedKeys: NamespacedKey[];
@@ -83,9 +93,20 @@ export interface MigrationMeta {
 }
 
 export interface MigrationReport {
+  ok: boolean;
+  status: MigrationStatus;
+  hydrationAllowed: boolean;
   ran: boolean;
   recoveredFromPartial: boolean;
+  error?: string;
+  failedStep?: string;
   meta: MigrationMeta;
+}
+
+interface StorageOpResult<T = undefined> {
+  ok: boolean;
+  value?: T;
+  error?: string;
 }
 
 const ALL_NAMESPACED_KEYS: NamespacedKey[] = Object.keys(
@@ -95,6 +116,59 @@ const ALL_NAMESPACED_KEYS: NamespacedKey[] = Object.keys(
 const SATELLITE_KEYS: NamespacedKey[] = ALL_NAMESPACED_KEYS.filter(
   (k) => k !== "mainState"
 );
+
+function formatStorageError(err: unknown): string {
+  if (err instanceof Error) {
+    return `${err.name}: ${err.message}`;
+  }
+  return String(err || "unknown_storage_error");
+}
+
+function safeGetItem(key: string): StorageOpResult<string | null> {
+  try {
+    return { ok: true, value: window.localStorage.getItem(key) };
+  } catch (err) {
+    return { ok: false, error: formatStorageError(err) };
+  }
+}
+
+/**
+ * Write a value to localStorage, immediately read it back, and verify exact equality.
+ */
+function writeAndVerifyItem(key: string, value: string): StorageOpResult {
+  try {
+    window.localStorage.setItem(key, value);
+  } catch (err) {
+    return { ok: false, error: formatStorageError(err) };
+  }
+  const readBack = safeGetItem(key);
+  if (!readBack.ok) {
+    return { ok: false, error: `readback_failed:${readBack.error}` };
+  }
+  if (readBack.value !== value) {
+    return { ok: false, error: "readback_mismatch" };
+  }
+  return { ok: true };
+}
+
+/**
+ * Remove a key from localStorage, immediately read it back, and verify absence.
+ */
+function removeAndVerifyItem(key: string): StorageOpResult {
+  try {
+    window.localStorage.removeItem(key);
+  } catch (err) {
+    return { ok: false, error: formatStorageError(err) };
+  }
+  const readBack = safeGetItem(key);
+  if (!readBack.ok) {
+    return { ok: false, error: `verify_remove_read_failed:${readBack.error}` };
+  }
+  if (readBack.value !== null) {
+    return { ok: false, error: "remove_verification_failed" };
+  }
+  return { ok: true };
+}
 
 export function getActiveStorageMode(): StorageMode {
   if (typeof window === "undefined") return "normal";
@@ -133,16 +207,22 @@ export function resolveStorageKey(
   return STORAGE_KEYS[key][mode];
 }
 
+export function readNamespacedItemStrict(
+  key: NamespacedKey,
+  explicitMode?: StorageMode
+): StorageOpResult<string | null> {
+  if (typeof window === "undefined") {
+    return { ok: true, value: null };
+  }
+  return safeGetItem(resolveStorageKey(key, explicitMode));
+}
+
 export function readNamespacedItem(
   key: NamespacedKey,
   explicitMode?: StorageMode
 ): string | null {
-  if (typeof window === "undefined") return null;
-  try {
-    return window.localStorage.getItem(resolveStorageKey(key, explicitMode));
-  } catch {
-    return null;
-  }
+  const res = readNamespacedItemStrict(key, explicitMode);
+  return res.ok ? (res.value ?? null) : null;
 }
 
 export function writeNamespacedItem(
@@ -154,7 +234,7 @@ export function writeNamespacedItem(
   try {
     window.localStorage.setItem(resolveStorageKey(key, explicitMode), value);
   } catch {
-    // ignore quota errors
+    // ignore quota errors for non-migration writes
   }
 }
 
@@ -172,11 +252,8 @@ export function removeNamespacedItem(
 
 export function readAppItem(key: AppKey): string | null {
   if (typeof window === "undefined") return null;
-  try {
-    return window.localStorage.getItem(APP_KEYS[key]);
-  } catch {
-    return null;
-  }
+  const res = safeGetItem(APP_KEYS[key]);
+  return res.ok ? (res.value ?? null) : null;
 }
 
 export function writeAppItem(key: AppKey, value: string): void {
@@ -257,27 +334,46 @@ function getBackupKey(key: NamespacedKey): string {
   return `${LEGACY_BACKUP_PREFIX}${key}`;
 }
 
-function safeWriteBackup(key: NamespacedKey, rawValue: string): boolean {
-  try {
-    const bKey = getBackupKey(key);
-    if (window.localStorage.getItem(bKey) === null) {
-      window.localStorage.setItem(bKey, rawValue);
-    }
-    return window.localStorage.getItem(bKey) !== null;
-  } catch {
-    return false;
+/**
+ * Backup a legacy raw value and verify exact content equality on read-back.
+ * If a backup already exists, verifies it is readable and preserves the original intact.
+ */
+function safeWriteBackup(key: NamespacedKey, rawValue: string): StorageOpResult {
+  const bKey = getBackupKey(key);
+  const existing = safeGetItem(bKey);
+  if (!existing.ok) {
+    return { ok: false, error: `backup_read_failed:${existing.error}` };
   }
+  if (existing.value !== null) {
+    if (existing.value === rawValue) {
+      return { ok: true };
+    }
+    // Preserve existing backup if non-empty, do not silently clobber
+    return { ok: false, error: "backup_conflict_mismatch" };
+  }
+  const writeRes = writeAndVerifyItem(bKey, rawValue);
+  if (!writeRes.ok) {
+    return { ok: false, error: `backup_write_failed:${writeRes.error}` };
+  }
+  return { ok: true };
 }
 
-function readMigrationMeta(): MigrationMeta | null {
+export function readMigrationMeta(): MigrationMeta | null {
   if (typeof window === "undefined") return null;
+  const rawRes = safeGetItem(MIGRATION_META_KEY);
+  if (!rawRes.ok || !rawRes.value) return null;
   try {
-    const raw = window.localStorage.getItem(MIGRATION_META_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as Partial<MigrationMeta>;
+    const parsed = JSON.parse(rawRes.value) as Partial<MigrationMeta>;
+    const validStatus: MigrationStatus[] = [
+      "not_started",
+      "in_progress",
+      "completed",
+      "failed",
+    ];
     if (
       typeof parsed.version !== "number" ||
-      (parsed.status !== "in_progress" && parsed.status !== "completed")
+      !parsed.status ||
+      !validStatus.includes(parsed.status)
     ) {
       return null;
     }
@@ -290,6 +386,10 @@ function readMigrationMeta(): MigrationMeta | null {
           : new Date().toISOString(),
       completedAt:
         typeof parsed.completedAt === "string" ? parsed.completedAt : undefined,
+      failedAt: typeof parsed.failedAt === "string" ? parsed.failedAt : undefined,
+      failedStep:
+        typeof parsed.failedStep === "string" ? parsed.failedStep : undefined,
+      lastError: typeof parsed.lastError === "string" ? parsed.lastError : undefined,
       migratedToNormal: Array.isArray(parsed.migratedToNormal)
         ? parsed.migratedToNormal
         : [],
@@ -308,40 +408,69 @@ function readMigrationMeta(): MigrationMeta | null {
   }
 }
 
-function writeMigrationMeta(meta: MigrationMeta): void {
+export function getMigrationStatus(): MigrationStatus {
+  const meta = readMigrationMeta();
+  if (!meta) return "not_started";
+  return meta.status;
+}
+
+/**
+ * Persist migration metadata and verify exact JSON equality via read-back.
+ * Returns meaningful success/failure — never suppresses storage errors.
+ */
+function writeMigrationMeta(meta: MigrationMeta): StorageOpResult {
+  const serialized = JSON.stringify(meta);
+  const res = writeAndVerifyItem(MIGRATION_META_KEY, serialized);
+  if (!res.ok) {
+    return { ok: false, error: `meta_write_failed:${res.error}` };
+  }
+  return { ok: true };
+}
+
+function readLegacyQuarantineStrict(): StorageOpResult<LegacyQuarantineMap> {
+  const rawRes = safeGetItem(LEGACY_QUARANTINE_KEY);
+  if (!rawRes.ok) {
+    return { ok: false, error: `quarantine_read_failed:${rawRes.error}` };
+  }
+  if (!rawRes.value) {
+    return { ok: true, value: {} };
+  }
   try {
-    window.localStorage.setItem(MIGRATION_META_KEY, JSON.stringify(meta));
-  } catch {
-    // ignore quota errors
+    const parsed = JSON.parse(rawRes.value);
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      return { ok: false, error: "quarantine_corrupted" };
+    }
+    return { ok: true, value: parsed as LegacyQuarantineMap };
+  } catch (err) {
+    return { ok: false, error: `quarantine_parse_failed:${formatStorageError(err)}` };
   }
 }
 
 export function getLegacyQuarantine(): LegacyQuarantineMap {
   if (typeof window === "undefined") return {};
-  try {
-    const raw = window.localStorage.getItem(LEGACY_QUARANTINE_KEY);
-    if (!raw) return {};
-    const parsed = JSON.parse(raw);
-    return parsed && typeof parsed === "object" && !Array.isArray(parsed)
-      ? (parsed as LegacyQuarantineMap)
-      : {};
-  } catch {
-    return {};
-  }
+  const res = readLegacyQuarantineStrict();
+  return res.ok && res.value ? res.value : {};
 }
 
-function writeLegacyQuarantine(map: LegacyQuarantineMap): boolean {
-  try {
-    if (Object.keys(map).length === 0) {
-      window.localStorage.removeItem(LEGACY_QUARANTINE_KEY);
-    } else {
-      window.localStorage.setItem(LEGACY_QUARANTINE_KEY, JSON.stringify(map));
+function writeLegacyQuarantine(map: LegacyQuarantineMap): StorageOpResult {
+  if (Object.keys(map).length === 0) {
+    const delRes = removeAndVerifyItem(LEGACY_QUARANTINE_KEY);
+    if (!delRes.ok) {
+      return { ok: false, error: `quarantine_clear_failed:${delRes.error}` };
     }
-    window.dispatchEvent(new CustomEvent(QUARANTINE_CHANGE_EVENT));
-    return true;
-  } catch {
-    return false;
+  } else {
+    const serialized = JSON.stringify(map);
+    const writeRes = writeAndVerifyItem(LEGACY_QUARANTINE_KEY, serialized);
+    if (!writeRes.ok) {
+      return { ok: false, error: `quarantine_write_failed:${writeRes.error}` };
+    }
   }
+  try {
+    window.dispatchEvent(new CustomEvent(QUARANTINE_CHANGE_EVENT));
+  } catch {
+    // ignore event dispatch errors in headless environments
+  }
+  return { ok: true };
 }
 
 export function hasLegacyQuarantine(): boolean {
@@ -350,11 +479,8 @@ export function hasLegacyQuarantine(): boolean {
 
 export function getLegacyBackup(key: NamespacedKey): string | null {
   if (typeof window === "undefined") return null;
-  try {
-    return window.localStorage.getItem(getBackupKey(key));
-  } catch {
-    return null;
-  }
+  const res = safeGetItem(getBackupKey(key));
+  return res.ok ? (res.value ?? null) : null;
 }
 
 function pushUnique(list: NamespacedKey[], item: NamespacedKey): void {
@@ -362,23 +488,22 @@ function pushUnique(list: NamespacedKey[], item: NamespacedKey): void {
 }
 
 /**
- * Versioned, idempotent legacy migration.
+ * Versioned, idempotent, fail-safe legacy storage migration.
  *
- * Classification policy:
- *  - `mainState` with explicit `isDemoMode === false` => reliably Normal Mode (preserved in place).
- *  - `mainState` with explicit `isDemoMode === true` => reliably Demo Mode (moved to demo namespace without overwriting existing valid demo data).
- *  - `mainState` missing `isDemoMode` (pre-isolation format) or corrupted => backed up & moved to quarantine.
- *  - Satellite keys follow `mainState`'s verified classification; when origin is ambiguous or data is corrupted, they are backed up & quarantined.
- *  - Backups are preserved until migration/quarantine write is verified.
- *  - Re-running after completion is a strict no-op; interrupted `in_progress` migrations recover safely.
+ * Guarantees:
+ *  - Explicit states: not_started -> in_progress -> completed | failed.
+ *  - Aborts BEFORE modifying any legacy data if initial `in_progress` meta write/verify fails.
+ *  - Every backup, destination, quarantine, and metadata write is read back and verified for EXACT content equality.
+ *  - Source legacy keys are deleted ONLY after backup + destination/quarantine verification succeeds, and deletion is verified.
+ *  - On ANY failure, marks `failed` (best effort), keeps all source/backup/quarantine data intact, sets `hydrationAllowed: false`, and stays safely retryable.
+ *  - Never overwrites valid existing namespaced data.
  */
 export function runLegacyStorageMigration(): MigrationReport {
   const nowIso = new Date().toISOString();
-  const emptyMeta: MigrationMeta = {
+  const baseMeta: MigrationMeta = {
     version: STORAGE_SCHEMA_VERSION,
-    status: "completed",
+    status: "not_started",
     startedAt: nowIso,
-    completedAt: nowIso,
     migratedToNormal: [],
     migratedToDemo: [],
     quarantinedKeys: [],
@@ -386,7 +511,36 @@ export function runLegacyStorageMigration(): MigrationReport {
   };
 
   if (typeof window === "undefined") {
-    return { ran: false, recoveredFromPartial: false, meta: emptyMeta };
+    return {
+      ok: true,
+      status: "completed",
+      hydrationAllowed: true,
+      ran: false,
+      recoveredFromPartial: false,
+      meta: { ...baseMeta, status: "completed", completedAt: nowIso },
+    };
+  }
+
+  // Read existing metadata safely (detect storage read failure!)
+  const metaRead = safeGetItem(MIGRATION_META_KEY);
+  if (!metaRead.ok) {
+    const failedMeta: MigrationMeta = {
+      ...baseMeta,
+      status: "failed",
+      failedAt: nowIso,
+      failedStep: "read_initial_meta",
+      lastError: metaRead.error,
+    };
+    return {
+      ok: false,
+      status: "failed",
+      hydrationAllowed: false,
+      ran: true,
+      recoveredFromPartial: false,
+      error: metaRead.error,
+      failedStep: "read_initial_meta",
+      meta: failedMeta,
+    };
   }
 
   const existingMeta = readMigrationMeta();
@@ -395,38 +549,96 @@ export function runLegacyStorageMigration(): MigrationReport {
     existingMeta.version >= STORAGE_SCHEMA_VERSION &&
     existingMeta.status === "completed"
   ) {
-    return { ran: false, recoveredFromPartial: false, meta: existingMeta };
+    return {
+      ok: true,
+      status: "completed",
+      hydrationAllowed: true,
+      ran: false,
+      recoveredFromPartial: false,
+      meta: existingMeta,
+    };
   }
 
   const recoveredFromPartial =
-    existingMeta !== null && existingMeta.status === "in_progress";
+    existingMeta !== null &&
+    (existingMeta.status === "in_progress" || existingMeta.status === "failed");
 
   const meta: MigrationMeta = recoveredFromPartial
-    ? { ...existingMeta, version: STORAGE_SCHEMA_VERSION, status: "in_progress" }
-    : {
+    ? {
+        ...existingMeta,
         version: STORAGE_SCHEMA_VERSION,
         status: "in_progress",
-        startedAt: nowIso,
-        migratedToNormal: [],
-        migratedToDemo: [],
-        quarantinedKeys: [],
-        backedUpKeys: [],
+        failedAt: undefined,
+        failedStep: undefined,
+        lastError: undefined,
+      }
+    : {
+        ...baseMeta,
+        status: "in_progress",
       };
-  writeMigrationMeta(meta);
 
-  const quarantine: LegacyQuarantineMap = { ...getLegacyQuarantine() };
-  let quarantineDirty = false;
+  const failMigration = (step: string, error: string): MigrationReport => {
+    const failedMeta: MigrationMeta = {
+      ...meta,
+      status: "failed",
+      failedAt: new Date().toISOString(),
+      failedStep: step,
+      lastError: error,
+    };
+    // Best effort: persist failed state without masking the real failure
+    writeMigrationMeta(failedMeta);
+    return {
+      ok: false,
+      status: "failed",
+      hydrationAllowed: false,
+      ran: true,
+      recoveredFromPartial,
+      error,
+      failedStep: step,
+      meta: failedMeta,
+    };
+  };
 
-  const quarantineEntry = (
+  // STEP 1: Persist and verify initial `in_progress` marker BEFORE touching any legacy data
+  const initMetaRes = writeMigrationMeta(meta);
+  if (!initMetaRes.ok) {
+    return {
+      ok: false,
+      status: "failed",
+      hydrationAllowed: false,
+      ran: true,
+      recoveredFromPartial,
+      error: initMetaRes.error,
+      failedStep: "write_initial_meta",
+      meta: {
+        ...meta,
+        status: "failed",
+        failedAt: new Date().toISOString(),
+        failedStep: "write_initial_meta",
+        lastError: initMetaRes.error,
+      },
+    };
+  }
+
+  // Read existing quarantine map strictly (never overwrite unreadable quarantine)
+  const qRead = readLegacyQuarantineStrict();
+  if (!qRead.ok || !qRead.value) {
+    return failMigration("read_quarantine", qRead.error || "quarantine_read_failed");
+  }
+  const quarantine: LegacyQuarantineMap = { ...qRead.value };
+
+  const quarantineAndRemoveSource = (
     key: NamespacedKey,
     rawValue: string,
-    reason: QuarantineReason
-  ): boolean => {
-    const backupOk = safeWriteBackup(key, rawValue);
-    if (!backupOk) return false;
+    reason: QuarantineReason,
+    removeSource: boolean
+  ): StorageOpResult => {
+    // 1. Backup + exact equality verification
+    const bkpRes = safeWriteBackup(key, rawValue);
+    if (!bkpRes.ok) return bkpRes;
     pushUnique(meta.backedUpKeys, key);
 
-    // Never overwrite an existing quarantined record for the same key
+    // 2. Quarantine write + exact equality verification (never overwrite existing quarantine entry)
     if (!quarantine[key]) {
       quarantine[key] = {
         key,
@@ -435,29 +647,103 @@ export function runLegacyStorageMigration(): MigrationReport {
         reason,
         detectedAt: nowIso,
       };
-      quarantineDirty = true;
     }
-    const persisted = writeLegacyQuarantine(quarantine);
-    if (!persisted) return false;
-
+    const qWriteRes = writeLegacyQuarantine(quarantine);
+    if (!qWriteRes.ok) return qWriteRes;
     pushUnique(meta.quarantinedKeys, key);
-    writeMigrationMeta(meta);
-    return true;
+
+    const progressMetaRes = writeMigrationMeta(meta);
+    if (!progressMetaRes.ok) return progressMetaRes;
+
+    // 3. Remove legacy source ONLY after backup and quarantine are verified
+    if (removeSource) {
+      const rmRes = removeAndVerifyItem(STORAGE_KEYS[key].normal);
+      if (!rmRes.ok) return { ok: false, error: `source_remove_failed:${rmRes.error}` };
+    }
+    return { ok: true };
   };
 
-  // Determine mainState origin (also consult backup if recovering from partial migration)
+  const migrateDemoAndRemoveSource = (
+    key: NamespacedKey,
+    rawValue: string,
+    removeSource: boolean
+  ): StorageOpResult => {
+    const demoKey = STORAGE_KEYS[key].demo;
+
+    // 1. Backup + exact equality verification
+    const bkpRes = safeWriteBackup(key, rawValue);
+    if (!bkpRes.ok) return bkpRes;
+    pushUnique(meta.backedUpKeys, key);
+
+    // 2. Read destination; never overwrite existing valid Demo data
+    const existingDemoRes = safeGetItem(demoKey);
+    if (!existingDemoRes.ok) {
+      return { ok: false, error: `demo_read_failed:${existingDemoRes.error}` };
+    }
+
+    if (
+      !existingDemoRes.value ||
+      !isValidValueForKey(key, existingDemoRes.value)
+    ) {
+      const destWriteRes = writeAndVerifyItem(demoKey, rawValue);
+      if (!destWriteRes.ok) {
+        return { ok: false, error: `demo_write_failed:${destWriteRes.error}` };
+      }
+    }
+
+    // 3. Double-check destination before removing source
+    const verifyDemo = safeGetItem(demoKey);
+    if (
+      !verifyDemo.ok ||
+      !verifyDemo.value ||
+      !isValidValueForKey(key, verifyDemo.value)
+    ) {
+      return { ok: false, error: "demo_verify_failed" };
+    }
+
+    pushUnique(meta.migratedToDemo, key);
+    const progressMetaRes = writeMigrationMeta(meta);
+    if (!progressMetaRes.ok) return progressMetaRes;
+
+    // 4. Remove legacy source ONLY after backup + destination verified
+    if (removeSource) {
+      const rmRes = removeAndVerifyItem(STORAGE_KEYS[key].normal);
+      if (!rmRes.ok) {
+        return { ok: false, error: `source_remove_failed:${rmRes.error}` };
+      }
+    }
+    return { ok: true };
+  };
+
+  // Read mainState strictly
   const mainKey = STORAGE_KEYS.mainState.normal;
-  const demoMainKey = STORAGE_KEYS.mainState.demo;
-  const rawMain = window.localStorage.getItem(mainKey);
-  const mainBackup = getLegacyBackup("mainState");
+  const rawMainRes = safeGetItem(mainKey);
+  if (!rawMainRes.ok) {
+    return failMigration("read_main_state", rawMainRes.error || "main_read_failed");
+  }
+  const mainBackupRes = safeGetItem(getBackupKey("mainState"));
+  if (!mainBackupRes.ok) {
+    return failMigration(
+      "read_main_backup",
+      mainBackupRes.error || "main_backup_read_failed"
+    );
+  }
+  const rawMain = rawMainRes.value ?? null;
+  const mainBackup = mainBackupRes.value ?? null;
 
   let origin: "normal" | "demo" | "ambiguous" | "none" = "none";
 
   if (rawMain !== null) {
     if (!isValidValueForKey("mainState", rawMain)) {
       origin = "ambiguous";
-      if (quarantineEntry("mainState", rawMain, "corrupted_legacy_data")) {
-        window.localStorage.removeItem(mainKey);
+      const qRes = quarantineAndRemoveSource(
+        "mainState",
+        rawMain,
+        "corrupted_legacy_data",
+        true
+      );
+      if (!qRes.ok) {
+        return failMigration("quarantine_main_corrupt", qRes.error || "quarantine_failed");
       }
     } else {
       const parsed = JSON.parse(rawMain) as { isDemoMode?: unknown };
@@ -466,38 +752,46 @@ export function runLegacyStorageMigration(): MigrationReport {
         pushUnique(meta.migratedToNormal, "mainState");
       } else if (parsed.isDemoMode === true) {
         origin = "demo";
-        if (safeWriteBackup("mainState", rawMain)) {
-          pushUnique(meta.backedUpKeys, "mainState");
-          const existingDemo = window.localStorage.getItem(demoMainKey);
-          if (!existingDemo || !isValidValueForKey("mainState", existingDemo)) {
-            window.localStorage.setItem(demoMainKey, rawMain);
-          }
-          // Verify demo record exists before removing demo payload from normal key
-          const verifiedDemo = window.localStorage.getItem(demoMainKey);
-          if (verifiedDemo && isValidValueForKey("mainState", verifiedDemo)) {
-            window.localStorage.removeItem(mainKey);
-            pushUnique(meta.migratedToDemo, "mainState");
-          }
+        const dRes = migrateDemoAndRemoveSource("mainState", rawMain, true);
+        if (!dRes.ok) {
+          return failMigration("migrate_main_demo", dRes.error || "demo_migrate_failed");
         }
       } else {
-        // Legacy pre-Phase-2.1 record without explicit isDemoMode marker
         origin = "ambiguous";
-        if (quarantineEntry("mainState", rawMain, "ambiguous_legacy_origin")) {
-          window.localStorage.removeItem(mainKey);
+        const qRes = quarantineAndRemoveSource(
+          "mainState",
+          rawMain,
+          "ambiguous_legacy_origin",
+          true
+        );
+        if (!qRes.ok) {
+          return failMigration("quarantine_main_ambiguous", qRes.error || "quarantine_failed");
         }
       }
     }
   } else if (recoveredFromPartial) {
-    // Check if an earlier partial run already classified mainState
     if (meta.migratedToDemo.includes("mainState")) {
       origin = "demo";
-      const existingDemo = window.localStorage.getItem(demoMainKey);
+      const existingDemoRes = safeGetItem(STORAGE_KEYS.mainState.demo);
+      if (!existingDemoRes.ok) {
+        return failMigration("recover_demo_read", existingDemoRes.error || "demo_read_failed");
+      }
       if (
-        (!existingDemo || !isValidValueForKey("mainState", existingDemo)) &&
+        (!existingDemoRes.value ||
+          !isValidValueForKey("mainState", existingDemoRes.value)) &&
         mainBackup !== null &&
         isValidValueForKey("mainState", mainBackup)
       ) {
-        window.localStorage.setItem(demoMainKey, mainBackup);
+        const restoreDemoRes = writeAndVerifyItem(
+          STORAGE_KEYS.mainState.demo,
+          mainBackup
+        );
+        if (!restoreDemoRes.ok) {
+          return failMigration(
+            "recover_demo_restore",
+            restoreDemoRes.error || "demo_restore_failed"
+          );
+        }
       }
     } else if (meta.quarantinedKeys.includes("mainState") || quarantine.mainState) {
       origin = "ambiguous";
@@ -505,76 +799,117 @@ export function runLegacyStorageMigration(): MigrationReport {
       const parsedBackup = JSON.parse(mainBackup) as { isDemoMode?: unknown };
       if (parsedBackup.isDemoMode === true) {
         origin = "demo";
-        const existingDemo = window.localStorage.getItem(demoMainKey);
-        if (!existingDemo || !isValidValueForKey("mainState", existingDemo)) {
-          window.localStorage.setItem(demoMainKey, mainBackup);
+        const dRes = migrateDemoAndRemoveSource("mainState", mainBackup, false);
+        if (!dRes.ok) {
+          return failMigration("recover_main_demo", dRes.error || "demo_recover_failed");
         }
-        pushUnique(meta.migratedToDemo, "mainState");
       } else if (parsedBackup.isDemoMode === false) {
         origin = "normal";
-        window.localStorage.setItem(mainKey, mainBackup);
+        const restoreRes = writeAndVerifyItem(mainKey, mainBackup);
+        if (!restoreRes.ok) {
+          return failMigration("recover_main_normal", restoreRes.error || "normal_recover_failed");
+        }
         pushUnique(meta.migratedToNormal, "mainState");
       } else {
         origin = "ambiguous";
+        const qRes = quarantineAndRemoveSource(
+          "mainState",
+          mainBackup,
+          "ambiguous_legacy_origin",
+          false
+        );
+        if (!qRes.ok) {
+          return failMigration(
+            "recover_quarantine_main",
+            qRes.error || "quarantine_recover_failed"
+          );
+        }
       }
     }
   }
 
-  writeMigrationMeta(meta);
-
-  // Process satellite keys using the classified origin
+  // Process satellite keys using verified origin
   for (const key of SATELLITE_KEYS) {
-    const normalKey = STORAGE_KEYS[key].normal;
-    const demoKey = STORAGE_KEYS[key].demo;
-    const raw = window.localStorage.getItem(normalKey);
+    const rawRes = safeGetItem(STORAGE_KEYS[key].normal);
+    if (!rawRes.ok) {
+      return failMigration(`read_${key}`, rawRes.error || "satellite_read_failed");
+    }
+    const raw = rawRes.value ?? null;
     if (raw === null) continue;
 
     if (!isValidValueForKey(key, raw)) {
-      if (quarantineEntry(key, raw, "corrupted_legacy_data")) {
-        window.localStorage.removeItem(normalKey);
+      const qRes = quarantineAndRemoveSource(
+        key,
+        raw,
+        "corrupted_legacy_data",
+        true
+      );
+      if (!qRes.ok) {
+        return failMigration(`quarantine_${key}_corrupt`, qRes.error || "quarantine_failed");
       }
       continue;
     }
 
     if (origin === "normal") {
-      // Verified Phase 2.1.1+ normal account — preserve data untouched
       pushUnique(meta.migratedToNormal, key);
     } else if (origin === "demo") {
-      if (safeWriteBackup(key, raw)) {
-        pushUnique(meta.backedUpKeys, key);
-        const existingDemo = window.localStorage.getItem(demoKey);
-        if (!existingDemo || !isValidValueForKey(key, existingDemo)) {
-          window.localStorage.setItem(demoKey, raw);
-        }
-        const verifiedDemo = window.localStorage.getItem(demoKey);
-        if (verifiedDemo && isValidValueForKey(key, verifiedDemo)) {
-          window.localStorage.removeItem(normalKey);
-          pushUnique(meta.migratedToDemo, key);
-        }
+      const dRes = migrateDemoAndRemoveSource(key, raw, true);
+      if (!dRes.ok) {
+        return failMigration(`migrate_${key}_demo`, dRes.error || "demo_migrate_failed");
       }
     } else {
-      // origin is "ambiguous" or "none": cannot prove these satellite keys belong to Normal Mode
-      if (quarantineEntry(key, raw, "ambiguous_legacy_origin")) {
-        window.localStorage.removeItem(normalKey);
+      const qRes = quarantineAndRemoveSource(
+        key,
+        raw,
+        "ambiguous_legacy_origin",
+        true
+      );
+      if (!qRes.ok) {
+        return failMigration(`quarantine_${key}_ambiguous`, qRes.error || "quarantine_failed");
       }
     }
   }
 
-  if (quarantineDirty) {
-    writeLegacyQuarantine(quarantine);
+  // Persist & verify final `completed` metadata
+  const completedMeta: MigrationMeta = {
+    ...meta,
+    status: "completed",
+    completedAt: new Date().toISOString(),
+    failedAt: undefined,
+    failedStep: undefined,
+    lastError: undefined,
+  };
+  const finalMetaRes = writeMigrationMeta(completedMeta);
+  if (!finalMetaRes.ok) {
+    return failMigration(
+      "write_final_meta",
+      finalMetaRes.error || "final_meta_write_failed"
+    );
   }
 
-  meta.status = "completed";
-  meta.completedAt = new Date().toISOString();
-  writeMigrationMeta(meta);
+  // Final read-back confirmation that stored metadata truly shows `completed`
+  const verifyFinal = readMigrationMeta();
+  if (
+    !verifyFinal ||
+    verifyFinal.version < STORAGE_SCHEMA_VERSION ||
+    verifyFinal.status !== "completed"
+  ) {
+    return failMigration("verify_final_meta", "final_meta_status_mismatch");
+  }
 
-  return { ran: true, recoveredFromPartial, meta };
+  return {
+    ok: true,
+    status: "completed",
+    hydrationAllowed: true,
+    ran: true,
+    recoveredFromPartial,
+    meta: verifyFinal,
+  };
 }
 
 /**
- * Explicitly resolve a quarantined legacy entry.
- * When retaining into Normal Mode, existing valid Normal data is NEVER overwritten
- * unless `overwriteExisting` is explicitly set to true.
+ * Explicitly resolve a quarantined legacy entry with strict write/verify ordering.
+ * Never deletes a backup before destination write AND quarantine update are verified.
  */
 export function resolveQuarantinedKey(
   key: NamespacedKey,
@@ -584,51 +919,74 @@ export function resolveQuarantinedKey(
   if (typeof window === "undefined") {
     return { ok: false, reason: "unavailable" };
   }
-  const quarantine = getLegacyQuarantine();
+  const qRead = readLegacyQuarantineStrict();
+  if (!qRead.ok || !qRead.value) {
+    return { ok: false, reason: qRead.error || "quarantine_read_failed" };
+  }
+  const quarantine = { ...qRead.value };
   const entry = quarantine[key];
   if (!entry) {
     return { ok: false, reason: "not_found" };
   }
 
   if (action === "retain_normal") {
-    const candidateRaw = getLegacyBackup(key) ?? entry.rawValue;
+    const bkpRead = safeGetItem(getBackupKey(key));
+    if (!bkpRead.ok) {
+      return { ok: false, reason: `backup_read_failed:${bkpRead.error}` };
+    }
+    const candidateRaw = bkpRead.value ?? entry.rawValue;
     if (!isValidValueForKey(key, candidateRaw)) {
       return { ok: false, reason: "invalid_data" };
     }
-    const existingNormal = window.localStorage.getItem(STORAGE_KEYS[key].normal);
+    const normalKey = STORAGE_KEYS[key].normal;
+    const existingNormalRes = safeGetItem(normalKey);
+    if (!existingNormalRes.ok) {
+      return { ok: false, reason: `destination_read_failed:${existingNormalRes.error}` };
+    }
     if (
-      existingNormal &&
-      isValidValueForKey(key, existingNormal) &&
+      existingNormalRes.value &&
+      isValidValueForKey(key, existingNormalRes.value) &&
       !options?.overwriteExisting
     ) {
       return { ok: false, reason: "existing_normal_data" };
     }
-    window.localStorage.setItem(STORAGE_KEYS[key].normal, candidateRaw);
+
+    // Step 1: Write destination and verify EXACT equality
+    const destRes = writeAndVerifyItem(normalKey, candidateRaw);
+    if (!destRes.ok) {
+      return { ok: false, reason: `destination_write_failed:${destRes.error}` };
+    }
   }
 
+  // Step 2: Update quarantine map and verify EXACT equality BEFORE touching backup
   delete quarantine[key];
-  writeLegacyQuarantine(quarantine);
-  try {
-    window.localStorage.removeItem(getBackupKey(key));
-  } catch {
-    // ignore
+  const qWriteRes = writeLegacyQuarantine(quarantine);
+  if (!qWriteRes.ok) {
+    return { ok: false, reason: qWriteRes.error || "quarantine_update_failed" };
   }
+
+  // Step 3: Remove backup and verify absence
+  const bkpRemoveRes = removeAndVerifyItem(getBackupKey(key));
+  if (!bkpRemoveRes.ok) {
+    return { ok: false, reason: `backup_cleanup_failed:${bkpRemoveRes.error}` };
+  }
+
   return { ok: true };
 }
 
 export function resolveAllQuarantinedEntries(
   action: "retain_normal" | "discard"
-): { resolved: NamespacedKey[]; skipped: NamespacedKey[] } {
+): { resolved: NamespacedKey[]; skipped: { key: NamespacedKey; reason: string }[] } {
   const keys = Object.keys(getLegacyQuarantine()) as NamespacedKey[];
   const resolved: NamespacedKey[] = [];
-  const skipped: NamespacedKey[] = [];
+  const skipped: { key: NamespacedKey; reason: string }[] = [];
 
   for (const key of keys) {
     const res = resolveQuarantinedKey(key, action);
     if (res.ok) {
       resolved.push(key);
     } else {
-      skipped.push(key);
+      skipped.push({ key, reason: res.reason || "failed" });
     }
   }
   return { resolved, skipped };
@@ -642,8 +1000,12 @@ export function clearDemoNamespaceOnly(): boolean {
   if (!isDemoModeActive()) {
     return false;
   }
+  let allOk = true;
   for (const k of ALL_NAMESPACED_KEYS) {
-    removeNamespacedItem(k, "demo");
+    const res = removeAndVerifyItem(resolveStorageKey(k, "demo"));
+    if (!res.ok) {
+      allOk = false;
+    }
   }
-  return true;
+  return allOk;
 }

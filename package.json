@@ -7,7 +7,10 @@
     "build": "next build",
     "start": "next start",
     "lint": "next lint",
-    "test": "vitest run"
+    "test": "vitest run",
+    "test:migration": "vitest run src/__tests__/legacy-migration.test.ts src/__tests__/migration-failure-recovery.test.ts",
+    "test:security": "vitest run src/__tests__/security-validation.test.ts src/__tests__/organize-route-security.test.ts src/__tests__/vip-rate-limit.test.ts",
+    "test:redis": "vitest run --config vitest.redis.config.ts"
   },
   "dependencies": {
     "lucide-react": "^0.468.0",

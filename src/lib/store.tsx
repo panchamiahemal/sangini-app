@@ -37,15 +37,14 @@ import {
 } from "@/lib/memoryProfiler";
 import {
   clearDemoNamespaceOnly,
-  getActiveStorageMode,
   isDemoModeActive,
   readAppItem,
   readNamespacedItem,
-  runLegacyStorageMigration,
   setActiveStorageMode,
   writeAppItem,
   writeNamespacedItem,
 } from "@/lib/persistence";
+import { runSafeStartupGate } from "@/lib/startupGate";
 import { applyOnboardingProfile } from "@/lib/onboarding";
 
 import {
@@ -196,21 +195,36 @@ const SanginiContext = createContext<SanginiContextValue | null>(null);
 export function SanginiProvider({ children }: { children: React.ReactNode }) {
   const [state, setState] = useState<SanginiStoreState>(() => createCleanInitialState());
   const [hydrated, setHydrated] = useState(false);
+  const [persistenceAllowed, setPersistenceAllowed] = useState(false);
+  const [storageBlocked, setStorageBlocked] = useState<{
+    status: string;
+    error: string;
+  } | null>(null);
   const [isLocked, setIsLocked] = useState(false);
   const [isDemoMode, setIsDemoMode] = useState(false);
   const [organizerProcessing, setOrganizerProcessing] = useState(false);
 
-  // Load persisted state from central persistence once on mount (runs versioned legacy migration first)
-  useEffect(() => {
+  const hydrateFromStorage = useCallback(() => {
     try {
       if (!readAppItem("firstVisitTs")) {
         writeAppItem("firstVisitTs", String(Date.now()));
       }
-      runLegacyStorageMigration();
-      const mode = getActiveStorageMode();
-      const demoActive = mode === "demo";
+      const gate = runSafeStartupGate();
+      if (!gate.hydrationAllowed) {
+        // NEVER overwrite existing personal data or load ambiguous legacy data when migration fails
+        setPersistenceAllowed(false);
+        setHydrated(false);
+        setStorageBlocked({
+          status: gate.migration.status,
+          error: gate.error || "migration_failed",
+        });
+        return;
+      }
+
+      const demoActive = gate.mode === "demo";
       setIsDemoMode(demoActive);
-      const raw = readNamespacedItem("mainState", mode);
+      setStorageBlocked(null);
+      const raw = gate.rawMainState;
 
       if (raw) {
         const parsed = JSON.parse(raw) as Partial<SanginiStoreState>;
@@ -273,18 +287,28 @@ export function SanginiProvider({ children }: { children: React.ReactNode }) {
         writeNamespacedItem("mainState", JSON.stringify(demoSeed), "demo");
         setState(demoSeed);
       }
-    } catch {
-      // Fallback to clean initial state if storage is corrupted
-    } finally {
+      setPersistenceAllowed(gate.persistenceAllowed);
       setHydrated(true);
+    } catch (err) {
+      setPersistenceAllowed(false);
+      setHydrated(false);
+      setStorageBlocked({
+        status: "failed",
+        error: err instanceof Error ? err.message : "startup_error",
+      });
     }
   }, []);
 
-  // Persist to the active isolated storage key whenever state changes after hydration
+  // Load persisted state once on mount strictly gated by migration verification
   useEffect(() => {
-    if (!hydrated) return;
+    hydrateFromStorage();
+  }, [hydrateFromStorage]);
+
+  // Persist ONLY after verified migration AND hydration succeeded
+  useEffect(() => {
+    if (!hydrated || !persistenceAllowed || storageBlocked) return;
     writeNamespacedItem("mainState", JSON.stringify(state));
-  }, [state, hydrated]);
+  }, [state, hydrated, persistenceAllowed, storageBlocked]);
 
   // Keep document <html lang="..."> synced with selected language (avoids SSR hydration mismatch)
   useEffect(() => {
@@ -1388,17 +1412,27 @@ export function SanginiProvider({ children }: { children: React.ReactNode }) {
 
   const exitDemoMode = useCallback(() => {
     setActiveStorageMode("normal");
-    try {
-      const raw = readNamespacedItem("mainState", "normal");
-      if (raw) {
-        const parsed = JSON.parse(raw) as SanginiStoreState;
-        setState({ ...createCleanInitialState(), ...parsed, isDemoMode: false });
-      } else {
-        setState(createCleanInitialState());
-      }
-    } catch {
+    const gate = runSafeStartupGate("normal");
+    if (!gate.hydrationAllowed) {
+      setPersistenceAllowed(false);
+      setHydrated(false);
+      setStorageBlocked({
+        status: gate.migration.status,
+        error: gate.error || "migration_failed",
+      });
+      setIsDemoMode(false);
+      setIsLocked(false);
+      return;
+    }
+    setStorageBlocked(null);
+    if (gate.rawMainState) {
+      const parsed = JSON.parse(gate.rawMainState) as SanginiStoreState;
+      setState({ ...createCleanInitialState(), ...parsed, isDemoMode: false });
+    } else {
       setState(createCleanInitialState());
     }
+    setPersistenceAllowed(true);
+    setHydrated(true);
     setIsDemoMode(false);
     setIsLocked(false);
   }, []);
@@ -1465,6 +1499,36 @@ export function SanginiProvider({ children }: { children: React.ReactNode }) {
   // Scoped strictly to the current local calendar month (never all-time!)
   const { monthlyTotal, todayTotal, categoryTotals } =
     computeMonthlyExpenseSummary(state.expenses);
+
+  if (storageBlocked) {
+    return (
+      <div
+        role="alert"
+        className="flex min-h-screen items-center justify-center bg-[#EFEAE2] px-4 py-8"
+      >
+        <div className="w-full max-w-[360px] rounded-2xl border border-[#FE932C]/40 bg-white p-5 text-center shadow-lg">
+          <h1 className="font-heading text-lg text-[#075E54]">
+            Storage Safety Pause
+          </h1>
+          <p className="mt-2 text-xs leading-relaxed text-[#424D4A]">
+            Sangini paused loading to protect your saved household data because
+            local storage migration did not complete ({storageBlocked.status}).
+            All original records and backups remain untouched.
+          </p>
+          <p className="mt-2 rounded-lg bg-[#FFF4E5] px-2.5 py-1.5 font-mono text-[10px] text-[#663500]">
+            {storageBlocked.error}
+          </p>
+          <button
+            type="button"
+            onClick={hydrateFromStorage}
+            className="mt-4 min-h-[44px] w-full rounded-xl bg-[#075E54] px-4 text-xs font-semibold text-white"
+          >
+            Retry Safe Migration
+          </button>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <SanginiContext.Provider

@@ -40,14 +40,18 @@ export function LegacyQuarantineBanner() {
 
   const handleRetain = () => {
     const { resolved, skipped } = resolveAllQuarantinedEntries("retain_normal");
-    if (resolved.length > 0) {
+    if (resolved.length > 0 && skipped.length === 0) {
       window.location.reload();
       return;
     }
     if (skipped.length > 0) {
+      const reasons = skipped.map((s) => `${KEY_LABELS[s.key]} (${s.reason})`).join(", ");
       setNotice(
-        "Older records could not be restored automatically (either valid personal data already exists or the old backup is corrupted). You may discard the old copy."
+        `Some records could not be restored automatically: ${reasons}. No existing personal data or backups were deleted.`
       );
+      if (resolved.length > 0) {
+        setKeys(Object.keys(getLegacyQuarantine()) as NamespacedKey[]);
+      }
     }
   };
 

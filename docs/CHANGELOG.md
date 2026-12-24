@@ -4,7 +4,22 @@ All dates and commit references below are verified from `git log` in `G:\Project
 
 ---
 
-## Phase 2.1.2 — 2026-12-24 *(working tree on top of `b10adc0`)*
+## Phase 2.1.3 — 2026-12-24 *(working tree on top of `9aa1a3a`)*
+- **Summary:** Hardened migration failure safety with read-back equality verification, startup hydration gating with recovery UI, comprehensive failure-injection & `/api/organize` route security tests, isolated non-skipping `npm run test:redis` suite, and GitHub Actions CI with a disposable `redis:7-alpine` service.
+- **Added:**
+  - `src/lib/startupGate.ts` — Strict `runSafeStartupGate()` preventing hydration and persistence if migration fails, stays `in_progress`, or stored state is unreadable/corrupted.
+  - `src/__tests__/migration-failure-recovery.test.ts` — 16 fault-injected tests covering backup/quarantine/destination/source-removal/metadata failures, `QuotaExceededError`, read failures, interrupted restarts, retry safety, and Demo/Normal separation.
+  - `src/__tests__/organize-route-security.test.ts` — 5 route-level tests against real `POST /api/organize` covering spoofed `Content-Length`, malformed/non-object JSON, MIME/signature/base64 rejection, production `503` fail-closed, and slot rollback.
+  - `src/__tests__/redis-integration.test.ts`, `vitest.redis.config.ts`, `scripts/redis-rest-proxy.mjs`, and `.github/workflows/ci.yml` — Dedicated non-skipping real-Redis Lua integration suite (`npm run test:redis`) requiring `TEST_UPSTASH_REDIS_REST_URL` / `TEST_UPSTASH_REDIS_REST_TOKEN` (never falling back to production Redis).
+- **Modified:**
+  - `src/lib/persistence.ts` — Explicit `not_started | in_progress | completed | failed` migration states; `writeAndVerifyItem()` & `removeAndVerifyItem()` asserting exact content equality on read-back; non-swallowing `writeMigrationMeta()` aborting before legacy edits if initial marker fails; strict backup/quarantine/destination checks before source deletion; safe `resolveQuarantinedKey()` ordering; read-back verification in `clearDemoNamespaceOnly()`.
+  - `src/lib/store.tsx` — Gated initial hydration and persistence effect on `runSafeStartupGate()`; added controlled **Storage Safety Pause** recovery screen with **Retry Safe Migration**; guarded `exitDemoMode()`.
+  - `src/components/LegacyQuarantineBanner.tsx` — Updated to display exact skip reasons from `resolveAllQuarantinedEntries()`.
+  - `src/app/api/organize/route.ts` — Added non-object JSON body guard (`null`, arrays, primitives return `400`).
+  - `src/__tests__/vip-rate-limit.test.ts`, `vitest.config.ts`, `package.json` — Removed silent `it.skipIf()` from real-Redis tests and added `test:migration`, `test:security`, and `test:redis` scripts.
+- **Verification note:** `npx tsc --noEmit` (exit `0`), `npm run test` (9 files, 56 passed, exit `0`), `npm run build` (20/20 routes, exit `0`), `git diff --check` (exit `0`), `node --check scripts/redis-rest-proxy.mjs` (exit `0`). `npm run test:redis` exited `1` (`BLOCKED`) locally because `TEST_UPSTASH_REDIS_REST_URL` / `TEST_UPSTASH_REDIS_REST_TOKEN` are not set (no Docker daemon running locally). GitHub Actions CI runs `redis-integration` against an isolated `redis:7-alpine` container on push.
+
+## Phase 2.1.2 — 2026-12-24 (`83c069f`)
 - **Summary:** Final integrity corrections for legacy migration/quarantine, atomic single-Lua VIP rate limiting, fictional onboarding default removal, PIN cooldown expiry reset, zero direct storage bypasses, and expanded Vitest suites.
 - **Added:**
   - `src/lib/onboarding.ts` — Pure `applyOnboardingProfile()` helper preserving blank name/city and Gujarati (`gu`) default without fictional values.
