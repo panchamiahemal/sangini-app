@@ -184,4 +184,54 @@ describe("Home Staff — models, resolution, attendance & salary", () => {
     );
     expect(monthlySummary.estimatedSalary).toBe(6000); // no invented deductions!
   });
+
+  it("never silently matches inactive staff as active (returns inactive_single / inactive_multiple)", () => {
+    const inactiveOne = [
+      makeStaff({ id: "i1", name: "Kavita Ben", category: "કામવાળા", active: false }),
+    ];
+    const byCat = resolveStaffMatch(inactiveOne, parseAttendanceIntent("kamwali absent"));
+    expect(byCat.kind).toBe("inactive_single");
+    if (byCat.kind === "inactive_single") {
+      expect(byCat.staff.id).toBe("i1");
+    }
+
+    const byName = resolveStaffMatch(inactiveOne, parseAttendanceIntent("Kavita absent"));
+    expect(byName.kind).toBe("inactive_single");
+
+    const inactiveTwo = [
+      makeStaff({ id: "i1", name: "Kavita Patel", category: "કામવાળા", active: false }),
+      makeStaff({ id: "i2", name: "Kavita Joshi", category: "કામવાળા", active: false }),
+    ];
+    const multiCat = resolveStaffMatch(inactiveTwo, parseAttendanceIntent("kamwali absent"));
+    expect(multiCat.kind).toBe("inactive_multiple");
+    if (multiCat.kind === "inactive_multiple") {
+      expect(multiCat.candidates.map((c) => c.id)).toEqual(["i1", "i2"]);
+    }
+
+    const multiName = resolveStaffMatch(inactiveTwo, parseAttendanceIntent("Kavita absent"));
+    expect(multiName.kind).toBe("inactive_multiple");
+  });
+
+  it("prefers active staff over inactive staff and completely ignores soft-deleted records", () => {
+    const staff = [
+      makeStaff({ id: "old-inactive", name: "Kavita", category: "કામવાળા", active: false }),
+      makeStaff({ id: "active-one", name: "Kavita", category: "કામવાળા", active: true }),
+      makeStaff({
+        id: "deleted-one",
+        name: "Gopal",
+        category: "ડ્રાઈવર",
+        active: false,
+        deletedAt: "2026-12-10T00:00:00.000Z",
+      }),
+    ];
+
+    const kavita = resolveStaffMatch(staff, parseAttendanceIntent("Kavita absent"));
+    expect(kavita.kind).toBe("single");
+    if (kavita.kind === "single") {
+      expect(kavita.staff.id).toBe("active-one");
+    }
+
+    const gopal = resolveStaffMatch(staff, parseAttendanceIntent("Gopal absent"));
+    expect(gopal.kind).toBe("not_found_name");
+  });
 });

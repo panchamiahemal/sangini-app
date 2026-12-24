@@ -252,19 +252,23 @@ export type StaffMatchResult =
   | { kind: "single"; staff: StaffMember }
   | { kind: "multiple_category"; category: StaffCategory; candidates: StaffMember[] }
   | { kind: "multiple_name"; queryName: string; candidates: StaffMember[] }
+  | { kind: "inactive_single"; staff: StaffMember }
+  | { kind: "inactive_multiple"; queryName: string; candidates: StaffMember[] }
   | { kind: "not_found_category"; category: StaffCategory }
   | { kind: "not_found_name"; queryName: string };
 
 /**
  * Resolve parsed attendance intent against REAL Home Staff records.
- * - Category match: strictly checks active staff. 1 => single, >1 => multiple_category, 0 => not_found_category.
- * - Name match: matches exact/substring/first-token among active staff first, then inactive if none active.
+ * - Active staff matched first: 1 => single, >1 => multiple_category / multiple_name.
+ * - Inactive (non-deleted) staff are NEVER silently treated as active matches!
+ *   Returns `inactive_single` or `inactive_multiple` so the UI asks for explicit reactivation.
  */
 export function resolveStaffMatch(
   staffList: StaffMember[],
   intent: ParsedAttendanceIntent
 ): StaffMatchResult {
   const activeStaff = staffList.filter((s) => s.active && !s.deletedAt);
+  const inactiveStaff = staffList.filter((s) => !s.active && !s.deletedAt);
 
   if (intent.category && !intent.queryName) {
     const byCat = activeStaff.filter((s) => s.category === intent.category);
@@ -274,6 +278,17 @@ export function resolveStaffMatch(
         kind: "multiple_category",
         category: intent.category,
         candidates: byCat,
+      };
+    }
+    const inactiveByCat = inactiveStaff.filter((s) => s.category === intent.category);
+    if (inactiveByCat.length === 1) {
+      return { kind: "inactive_single", staff: inactiveByCat[0] };
+    }
+    if (inactiveByCat.length > 1) {
+      return {
+        kind: "inactive_multiple",
+        queryName: intent.category,
+        candidates: inactiveByCat,
       };
     }
     return { kind: "not_found_category", category: intent.category };
@@ -300,15 +315,17 @@ export function resolveStaffMatch(
     return { kind: "multiple_name", queryName: query, candidates: activeMatches };
   }
 
-  // Also check inactive (non-deleted) records so we don't mistakenly prompt to duplicate an existing member
-  const inactiveMatches = staffList
-    .filter((s) => !s.active && !s.deletedAt)
-    .filter(matchesMember);
+  // Inactive records MUST ask for explicit reactivation — never auto-match as active
+  const inactiveMatches = inactiveStaff.filter(matchesMember);
   if (inactiveMatches.length === 1) {
-    return { kind: "single", staff: inactiveMatches[0] };
+    return { kind: "inactive_single", staff: inactiveMatches[0] };
   }
   if (inactiveMatches.length > 1) {
-    return { kind: "multiple_name", queryName: query, candidates: inactiveMatches };
+    return {
+      kind: "inactive_multiple",
+      queryName: query,
+      candidates: inactiveMatches,
+    };
   }
 
   return { kind: "not_found_name", queryName: query };

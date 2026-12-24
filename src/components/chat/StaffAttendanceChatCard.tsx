@@ -30,6 +30,7 @@ export function StaffAttendanceChatCard({
   const {
     state,
     addHomeStaff,
+    toggleHomeStaffActive,
     recordStaffAttendance,
     updateChatMessage,
   } = useSangini();
@@ -226,6 +227,65 @@ export function StaffAttendanceChatCard({
         <p className="mt-1.5 rounded-lg bg-saffron-soft px-2.5 py-1.5 text-[11px] font-medium text-secondary">
           {sp.errorNote}
         </p>
+      )}
+
+      {/* Inactive Staff Reactivation Confirmation (NEVER silently marks attendance for inactive person) */}
+      {sp.step === "confirm_reactivate" && !sp.resolved && sp.selectedStaffId && (
+        <div className="mt-3 grid grid-cols-2 gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              toggleHomeStaffActive(sp.selectedStaffId!, true);
+              saveAttendanceForExisting(
+                sp.selectedStaffId!,
+                sp.selectedStaffName || "",
+                sp.category
+              );
+            }}
+            className="min-h-[40px] rounded-full bg-primary text-xs font-semibold text-white"
+          >
+            Reactivate &amp; Save
+          </button>
+          <button
+            type="button"
+            onClick={() =>
+              updateChatMessage(msg.id, {
+                text: `${sp.selectedStaffName} remains Inactive. No attendance recorded.`,
+                staffPrompt: { ...sp, step: "done", resolved: true },
+              })
+            }
+            className="min-h-[40px] rounded-full border border-outline-variant bg-white text-xs font-semibold text-on-surface-variant"
+          >
+            Cancel
+          </button>
+        </div>
+      )}
+
+      {/* Multiple Inactive Matches Selection */}
+      {sp.step === "choose_inactive" && !sp.resolved && sp.candidateStaff && (
+        <div className="mt-3 flex flex-wrap gap-1.5">
+          {sp.candidateStaff.map((cand) => (
+            <button
+              key={cand.id}
+              type="button"
+              onClick={() =>
+                updateChatMessage(msg.id, {
+                  text: `${cand.name} (${cand.category}) is currently Inactive. Reactivate and mark ${statusLabel} on ${sp.date}?`,
+                  staffPrompt: {
+                    ...sp,
+                    selectedStaffId: cand.id,
+                    selectedStaffName: cand.name,
+                    category: cand.category,
+                    step: "confirm_reactivate",
+                  },
+                })
+              }
+              className="min-h-[38px] rounded-full border border-secondary/40 bg-saffron-soft px-3.5 text-xs font-semibold text-secondary transition active:scale-95"
+            >
+              {cand.name} (Inactive)
+            </button>
+          ))}
+        </div>
       )}
 
       {/* Scenario A / C (single match): confirm before saving */}

@@ -2,6 +2,7 @@
 
 import React, { createContext, useContext, useEffect, useState, useCallback } from "react";
 import type {
+  AdjustmentDirection,
   AttendanceStatus,
   ChatMessage,
   DietaryPref,
@@ -21,14 +22,20 @@ import type {
   StaffCategory,
   StaffMember,
   ToneMode,
+  TransactionType,
   UserProfile,
   VendorContact,
-  VendorGroup,
-  VendorGroupIcon,
   WellnessCycle,
 } from "@/types/sangini";
 import { createCleanInitialState, createSeedState } from "@/lib/seed";
-import { computeMonthlyExpenseSummary } from "@/lib/dateFinance";
+import {
+  calculateMonthlySpendingSummary,
+  normalizeLegacyExpense,
+  normalizeLegacyVendor,
+  paiseToRupees,
+  rupeesToPaise,
+  vendorHasFinancialHistory,
+} from "@/lib/ledger";
 import { speakText } from "@/lib/speech";
 import {
   getRasoiPicks,
@@ -104,10 +111,17 @@ function notifyAndNavigateToChat(title: string, body: string): void {
 }
 
 interface AddExpenseInput {
+  type?: TransactionType;
   title: string;
   amount: number;
+  amountPaise?: number;
   category: ExpenseCategory;
+  vendorId?: string;
   vendorName?: string;
+  adjustmentDirection?: AdjustmentDirection;
+  adjustmentReason?: string;
+  clientRequestId?: string;
+  date?: string; // ISO string or YYYY-MM-DD
   source: "voice" | "manual" | "chip";
   note?: string;
 }
@@ -179,18 +193,14 @@ interface SanginiContextValue {
     allowOverwrite?: boolean;
   }) => { ok: true; updatedExisting: boolean } | { ok: false; duplicate?: boolean; error?: string };
   updateChatMessage: (id: string, patch: Partial<ChatMessage>) => void;
-  addVendorGroup: (name: string, icon: VendorGroupIcon) => VendorGroup;
-  updateVendorGroup: (id: string, patch: { name?: string; icon?: VendorGroupIcon }) => void;
-  deleteVendorGroup: (id: string) => void;
   addVendor: (vendor: Omit<VendorContact, "id">) => VendorContact;
   updateVendor: (
     id: string,
-    patch: Partial<
-      Pick<VendorContact, "name" | "category" | "phone" | "upiId" | "statusNote" | "role">
-    >
+    patch: Partial<Pick<VendorContact, "name" | "phone" | "note" | "upiId">>
   ) => void;
   updateVendorPhone: (id: string, phone: string) => void;
-  deleteVendor: (id: string, mode?: "move_to_others" | "delete_all") => void;
+  archiveVendor: (id: string, archived: boolean) => void;
+  deleteVendor: (id: string) => { ok: boolean; reason?: "has_history" | "not_found" };
   clearChat: () => void;
   updateMealReminder: (slot: MealSlotKey, patch: Partial<MealReminderSetting>) => void;
   postMealReminderCard: (slot: MealSlotKey, dedupeKey?: string) => void;
@@ -204,7 +214,22 @@ interface SanginiContextValue {
   addExpense: (entry: AddExpenseInput) => ExpenseEntry;
   updateExpense: (
     id: string,
-    patch: Partial<Pick<ExpenseEntry, "title" | "amount" | "category" | "vendorName" | "date">>
+    patch: Partial<
+      Pick<
+        ExpenseEntry,
+        | "title"
+        | "amount"
+        | "amountPaise"
+        | "type"
+        | "category"
+        | "vendorId"
+        | "vendorName"
+        | "adjustmentDirection"
+        | "adjustmentReason"
+        | "date"
+        | "note"
+      >
+    >
   ) => void;
   deleteExpense: (id: string) => void;
   addChatMessage: (msg: Omit<ChatMessage, "id" | "timestamp">) => ChatMessage;
@@ -264,7 +289,12 @@ export function SanginiProvider({ children }: { children: React.ReactNode }) {
       const raw = gate.rawMainState;
 
       if (raw) {
-        const parsed = JSON.parse(raw) as Partial<SanginiStoreState>;
+        const parsedRaw = JSON.parse(raw) as Partial<SanginiStoreState> & {
+          vendorGroups?: unknown;
+        };
+        // Drop obsolete legacy vendorGroups field on load without touching financial records
+        const { vendorGroups: _droppedLegacyGroups, ...parsed } = parsedRaw;
+        void _droppedLegacyGroups;
         if (parsed && parsed.profile && Array.isArray(parsed.expenses)) {
           const base = demoActive ? createSeedState() : createCleanInitialState();
           // Safely merge missing schema fields while preserving existing user records untouched
@@ -303,19 +333,14 @@ export function SanginiProvider({ children }: { children: React.ReactNode }) {
             hunarOrders: Array.isArray(parsed.hunarOrders)
               ? parsed.hunarOrders
               : base.hunarOrders,
+            expenses: parsed.expenses.map((e) => normalizeLegacyExpense(e)),
             vendors: Array.isArray(parsed.vendors)
-              ? parsed.vendors.map((v) => {
-                  const digits = (v.phone || "").replace(/[^\d]/g, "");
-                  const isFakeDummy =
-                    /^91?98000\d{5}$/.test(digits) ||
-                    /^91?9876543210$/.test(digits);
-                  return isFakeDummy ? { ...v, phone: "" } : v;
-                })
+              ? parsed.vendors
+                  .map((v) =>
+                    normalizeLegacyVendor(v as unknown as Record<string, unknown>)
+                  )
+                  .filter((v): v is VendorContact => v !== null)
               : base.vendors,
-            vendorGroups:
-              Array.isArray(parsed.vendorGroups) && parsed.vendorGroups.length >= 1
-                ? parsed.vendorGroups
-                : base.vendorGroups,
           };
           setState(merged);
           if (merged.profile.pinEnabled && /^\d{4}$/.test(merged.profile.pinCode)) {
@@ -876,9 +901,19 @@ export function SanginiProvider({ children }: { children: React.ReactNode }) {
   );
 
   const addVendor = useCallback((vendor: Omit<VendorContact, "id">): VendorContact => {
+    const cleanPhone = (vendor.phone || "").replace(/[^\d]/g, "");
     const created: VendorContact = {
-      ...vendor,
-      id: `v-${Date.now()}`,
+      id: `v-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      name: vendor.name.trim(),
+      phone: cleanPhone
+        ? cleanPhone.length === 10
+          ? `91${cleanPhone}`
+          : cleanPhone
+        : undefined,
+      note: vendor.note?.trim() || undefined,
+      upiId: vendor.upiId?.trim() || undefined,
+      archived: false,
+      createdAt: new Date().toISOString(),
     };
     setState((prev) => ({
       ...prev,
@@ -891,7 +926,7 @@ export function SanginiProvider({ children }: { children: React.ReactNode }) {
 
   const updateVendorPhone = useCallback((id: string, phone: string) => {
     const clean = phone.replace(/[^\d]/g, "");
-    const normalized = clean.length === 10 ? `91${clean}` : clean;
+    const normalized = clean ? (clean.length === 10 ? `91${clean}` : clean) : undefined;
     setState((prev) => ({
       ...prev,
       vendors: prev.vendors.map((v) =>
@@ -901,73 +936,10 @@ export function SanginiProvider({ children }: { children: React.ReactNode }) {
     }));
   }, []);
 
-  const addVendorGroup = useCallback(
-    (name: string, icon: VendorGroupIcon): VendorGroup => {
-      const created: VendorGroup = {
-        id: `grp-${Date.now()}`,
-        name: name.trim(),
-        icon,
-      };
-      setState((prev) => ({
-        ...prev,
-        vendorGroups: [created, ...prev.vendorGroups],
-        lastUpdated: new Date().toISOString(),
-      }));
-      return created;
-    },
-    []
-  );
-
-  const updateVendorGroup = useCallback(
-    (id: string, patch: { name?: string; icon?: VendorGroupIcon }) => {
-      setState((prev) => {
-        const target = prev.vendorGroups.find((g) => g.id === id);
-        if (!target) return prev;
-        const oldName = target.name;
-        const newName = patch.name?.trim() || oldName;
-        return {
-          ...prev,
-          vendorGroups: prev.vendorGroups.map((g) =>
-            g.id === id ? { ...g, ...patch, name: newName } : g
-          ),
-          vendors:
-            newName !== oldName
-              ? prev.vendors.map((v) =>
-                  v.category === oldName ? { ...v, category: newName } : v
-                )
-              : prev.vendors,
-          lastUpdated: new Date().toISOString(),
-        };
-      });
-    },
-    []
-  );
-
-  const deleteVendorGroup = useCallback((id: string) => {
-    setState((prev) => {
-      const target = prev.vendorGroups.find((g) => g.id === id);
-      if (!target || target.isSystem) return prev;
-      const oldName = target.name;
-      return {
-        ...prev,
-        vendorGroups: prev.vendorGroups.filter((g) => g.id !== id),
-        vendors: prev.vendors.map((v) =>
-          v.category === oldName ? { ...v, category: "Others" } : v
-        ),
-        expenses: prev.expenses.map((e) =>
-          e.category === oldName ? { ...e, category: "Other" } : e
-        ),
-        lastUpdated: new Date().toISOString(),
-      };
-    });
-  }, []);
-
   const updateVendor = useCallback(
     (
       id: string,
-      patch: Partial<
-        Pick<VendorContact, "name" | "category" | "phone" | "statusNote" | "role">
-      >
+      patch: Partial<Pick<VendorContact, "name" | "phone" | "note" | "upiId">>
     ) => {
       setState((prev) => {
         const target = prev.vendors.find((v) => v.id === id);
@@ -978,6 +950,7 @@ export function SanginiProvider({ children }: { children: React.ReactNode }) {
           patch.phone !== undefined
             ? (() => {
                 const digits = patch.phone.replace(/[^\d]/g, "");
+                if (!digits) return undefined;
                 return digits.length === 10 ? `91${digits}` : digits;
               })()
             : target.phone;
@@ -987,17 +960,35 @@ export function SanginiProvider({ children }: { children: React.ReactNode }) {
             v.id === id
               ? {
                   ...v,
-                  ...patch,
                   name: newName,
                   phone: cleanPhone,
+                  note:
+                    patch.note !== undefined
+                      ? patch.note.trim() || undefined
+                      : v.note,
+                  upiId:
+                    patch.upiId !== undefined
+                      ? patch.upiId.trim() || undefined
+                      : v.upiId,
                 }
               : v
           ),
+          // Keep vendorName snapshot synced (and backfill vendorId for legacy name-matched entries)
           expenses:
             newName !== oldName
-              ? prev.expenses.map((e) =>
-                  e.vendorName === oldName ? { ...e, vendorName: newName } : e
-                )
+              ? prev.expenses.map((e) => {
+                  if (e.vendorId === id) {
+                    return { ...e, vendorName: newName };
+                  }
+                  if (
+                    !e.vendorId &&
+                    e.vendorName &&
+                    e.vendorName.trim().toLowerCase() === oldName.trim().toLowerCase()
+                  ) {
+                    return { ...e, vendorId: id, vendorName: newName };
+                  }
+                  return e;
+                })
               : prev.expenses,
           lastUpdated: new Date().toISOString(),
         };
@@ -1006,43 +997,45 @@ export function SanginiProvider({ children }: { children: React.ReactNode }) {
     []
   );
 
-  const deleteVendor = useCallback(
-    (id: string, mode: "move_to_others" | "delete_all" = "move_to_others") => {
-      setState((prev) => {
-        const target = prev.vendors.find((v) => v.id === id);
-        if (!target) return prev;
-        const oldName = target.name;
-        const nextExpenses =
-          mode === "delete_all"
-            ? prev.expenses.filter((e) => {
-                if (e.vendorName) return e.vendorName !== oldName;
-                if (target.category === "Milk" && e.category === "Milk") return false;
-                if (target.category === "Kirana" && e.category === "Kirana") return false;
-                if (target.category === "Maid" && e.category === "Maid") return false;
-                return true;
-              })
-            : prev.expenses.map((e) => {
-                const matchExplicit = e.vendorName === oldName;
-                const matchImplicit =
-                  !e.vendorName &&
-                  ((target.category === "Milk" && e.category === "Milk") ||
-                    (target.category === "Kirana" && e.category === "Kirana") ||
-                    (target.category === "Maid" && e.category === "Maid"));
-                if (matchExplicit || matchImplicit) {
-                  return { ...e, vendorName: "Others", category: "Other" as ExpenseCategory };
-                }
-                return e;
-              });
+  const archiveVendor = useCallback((id: string, archived: boolean) => {
+    setState((prev) => ({
+      ...prev,
+      vendors: prev.vendors.map((v) =>
+        v.id === id
+          ? {
+              ...v,
+              archived,
+              archivedAt: archived ? new Date().toISOString() : undefined,
+            }
+          : v
+      ),
+      lastUpdated: new Date().toISOString(),
+    }));
+  }, []);
 
+  /**
+   * Safe vendor deletion: refuses permanent delete if ANY historical transactions exist.
+   * Users should archive vendors with financial history so ledgers remain intact.
+   */
+  const deleteVendor = useCallback(
+    (id: string): { ok: boolean; reason?: "has_history" | "not_found" } => {
+      const target = state.vendors.find((v) => v.id === id);
+      if (!target) return { ok: false, reason: "not_found" };
+      if (vendorHasFinancialHistory(target, state.expenses)) {
+        return { ok: false, reason: "has_history" };
+      }
+      setState((prev) => {
+        const t = prev.vendors.find((v) => v.id === id);
+        if (!t || vendorHasFinancialHistory(t, prev.expenses)) return prev;
         return {
           ...prev,
           vendors: prev.vendors.filter((v) => v.id !== id),
-          expenses: nextExpenses,
           lastUpdated: new Date().toISOString(),
         };
       });
+      return { ok: true };
     },
-    []
+    [state.vendors, state.expenses]
   );
 
   const updateMealReminder = useCallback(
@@ -1213,38 +1206,114 @@ export function SanginiProvider({ children }: { children: React.ReactNode }) {
     }));
   }, []);
 
-  const addExpense = useCallback((entry: AddExpenseInput): ExpenseEntry => {
-    const newEntry: ExpenseEntry = {
-      id: `exp-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-      title: entry.title,
-      amount: entry.amount,
-      category: entry.category,
-      vendorName: entry.vendorName,
-      source: entry.source,
-      note: entry.note,
-      date: new Date().toISOString(),
-    };
-    setState((prev) => ({
-      ...prev,
-      expenses: [newEntry, ...prev.expenses],
-      rewards: {
-        ...prev.rewards,
-        coins: prev.rewards.coins + 5,
-      },
-      lastUpdated: new Date().toISOString(),
-    }));
-    incrementUserAction();
-    return newEntry;
-  }, []);
+  const addExpense = useCallback(
+    (entry: AddExpenseInput): ExpenseEntry => {
+      // Idempotency: prevent duplicate saves when user double-taps or retries confirmation
+      if (entry.clientRequestId) {
+        const existing = state.expenses.find(
+          (e) => e.clientRequestId === entry.clientRequestId
+        );
+        if (existing) return existing;
+      }
+
+      const amountPaise =
+        typeof entry.amountPaise === "number" && Number.isFinite(entry.amountPaise)
+          ? Math.round(entry.amountPaise)
+          : rupeesToPaise(entry.amount);
+      const resolvedType: TransactionType =
+        entry.type ??
+        (entry.vendorId || (entry.vendorName && entry.vendorName !== "Others")
+          ? "vendor_charge"
+          : "expense");
+
+      const dateIso = (() => {
+        if (!entry.date) return new Date().toISOString();
+        if (/^\d{4}-\d{2}-\d{2}$/.test(entry.date)) {
+          return `${entry.date}T12:00:00.000Z`;
+        }
+        return entry.date;
+      })();
+
+      const newEntry: ExpenseEntry = {
+        id: `exp-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        type: resolvedType,
+        title: entry.title,
+        amount: paiseToRupees(amountPaise),
+        amountPaise,
+        category: entry.category,
+        vendorId: entry.vendorId,
+        vendorName: entry.vendorName,
+        adjustmentDirection: entry.adjustmentDirection,
+        adjustmentReason: entry.adjustmentReason,
+        clientRequestId: entry.clientRequestId,
+        source: entry.source,
+        note: entry.note,
+        date: dateIso,
+      };
+      setState((prev) => {
+        if (
+          entry.clientRequestId &&
+          prev.expenses.some((e) => e.clientRequestId === entry.clientRequestId)
+        ) {
+          return prev;
+        }
+        return {
+          ...prev,
+          expenses: [newEntry, ...prev.expenses],
+          rewards:
+            resolvedType === "vendor_payment"
+              ? prev.rewards
+              : {
+                  ...prev.rewards,
+                  coins: prev.rewards.coins + 5,
+                },
+          lastUpdated: new Date().toISOString(),
+        };
+      });
+      incrementUserAction();
+      return newEntry;
+    },
+    [state.expenses]
+  );
 
   const updateExpense = useCallback(
     (
       id: string,
-      patch: Partial<Pick<ExpenseEntry, "title" | "amount" | "category" | "vendorName">>
+      patch: Partial<
+        Pick<
+          ExpenseEntry,
+          | "title"
+          | "amount"
+          | "amountPaise"
+          | "type"
+          | "category"
+          | "vendorId"
+          | "vendorName"
+          | "adjustmentDirection"
+          | "adjustmentReason"
+          | "date"
+          | "note"
+        >
+      >
     ) => {
       setState((prev) => ({
         ...prev,
-        expenses: prev.expenses.map((item) => (item.id === id ? { ...item, ...patch } : item)),
+        expenses: prev.expenses.map((item) => {
+          if (item.id !== id) return item;
+          const nextPaise =
+            patch.amountPaise !== undefined
+              ? Math.round(patch.amountPaise)
+              : patch.amount !== undefined
+              ? rupeesToPaise(patch.amount)
+              : item.amountPaise;
+          return {
+            ...item,
+            ...patch,
+            amountPaise: nextPaise,
+            amount:
+              nextPaise !== undefined ? paiseToRupees(nextPaise) : item.amount,
+          };
+        }),
         lastUpdated: new Date().toISOString(),
       }));
     },
@@ -1728,9 +1797,9 @@ export function SanginiProvider({ children }: { children: React.ReactNode }) {
     }
   }, [state.profile.pinEnabled]);
 
-  // Scoped strictly to the current local calendar month (never all-time!)
+  // Central monthly spending calculation (vendor_payment NEVER double-counts as monthly spending!)
   const { monthlyTotal, todayTotal, categoryTotals } =
-    computeMonthlyExpenseSummary(state.expenses);
+    calculateMonthlySpendingSummary(state.expenses);
 
   if (storageBlocked) {
     return (
@@ -1813,12 +1882,10 @@ export function SanginiProvider({ children }: { children: React.ReactNode }) {
         deleteHomeStaff,
         recordStaffAttendance,
         updateChatMessage,
-        addVendorGroup,
-        updateVendorGroup,
-        deleteVendorGroup,
         addVendor,
         updateVendor,
         updateVendorPhone,
+        archiveVendor,
         deleteVendor,
         clearChat,
         updateMealReminder,

@@ -37,6 +37,7 @@ const EXPENSE_CATEGORIES: ExpenseCategory[] = [
 ];
 
 interface PendingExpenseDraft {
+  clientRequestId: string;
   originalText: string;
   title: string;
   amount: number;
@@ -62,9 +63,10 @@ export function SanginiAIEntryCard() {
   const savingRef = useRef(false);
   const stopRef = useRef<(() => void) | null>(null);
 
+  const activeVendors = (state.vendors || []).filter((v) => !v.archived);
   const vendorNames = Array.from(
     new Set([
-      ...(state.vendors || []).map((v) => v.name),
+      ...activeVendors.map((v) => v.name),
       "Others",
     ])
   );
@@ -99,11 +101,12 @@ export function SanginiAIEntryCard() {
     ) {
       const resolvedCategory: ExpenseCategory = parsed.category || "Other";
       const matchedVendor =
-        (state.vendors || []).find((v) =>
+        activeVendors.find((v) =>
           cleaned.toLowerCase().includes(v.name.toLowerCase())
         )?.name || "";
 
       setPendingExpense({
+        clientRequestId: `home-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
         originalText: cleaned,
         title: parsed.title || cleaned,
         amount: Math.round(parsed.amount),
@@ -155,11 +158,23 @@ export function SanginiAIEntryCard() {
     setIsSaving(true);
 
     try {
+      const selectedVendor =
+        pendingExpense.vendorName && pendingExpense.vendorName !== "Others"
+          ? activeVendors.find(
+              (v) =>
+                v.name.trim().toLowerCase() ===
+                pendingExpense.vendorName.trim().toLowerCase()
+            )
+          : undefined;
       const saved = addExpense({
+        type: selectedVendor ? "vendor_charge" : "expense",
         title: finalTitle,
         amount: finalAmount,
         category: pendingExpense.category,
-        vendorName: pendingExpense.vendorName || undefined,
+        vendorId: selectedVendor?.id,
+        vendorName:
+          selectedVendor?.name || pendingExpense.vendorName || undefined,
+        clientRequestId: pendingExpense.clientRequestId,
         source: pendingExpense.source,
       });
 

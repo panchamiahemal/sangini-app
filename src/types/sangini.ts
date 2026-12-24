@@ -4,6 +4,15 @@ export type ToneMode = "saheli" | "didi";
 
 export type ExpenseCategory = "Milk" | "Kirana" | "Maid" | "Veggies" | "Bills" | "Other";
 
+/** Explicit financial transaction type for Ghar Hisab & vendor ledgers. */
+export type TransactionType =
+  | "expense" // Unassociated or direct household expense (counts toward monthly spending)
+  | "vendor_charge" // Charge/purchase billed to a vendor (increases payable AND counts toward monthly spending)
+  | "vendor_payment" // Payment made against a vendor's balance (decreases payable; does NOT double-count as monthly spending)
+  | "adjustment"; // Explicit balance adjustment with mandatory reason
+
+export type AdjustmentDirection = "increase" | "decrease";
+
 export type DietaryPref = "Veg" | "Jain" | "Swaminarayan" | "Non-Veg" | "Vaishnav";
 
 export type HunarTab = "kala" | "gyan" | "kamai";
@@ -104,47 +113,34 @@ export interface UserProfile {
 
 export interface ExpenseEntry {
   id: string;
+  type?: TransactionType; // defaults safely: vendor_charge if vendor linked, else expense
   title: string;
-  amount: number;
+  amount: number; // INR rupees (kept in sync with amountPaise for backward compat)
+  amountPaise?: number; // exact integer paise (prevents floating-point rounding bugs)
   category: ExpenseCategory;
-  vendorName?: string;
+  vendorId?: string; // stable VendorContact.id reference (optional)
+  vendorName?: string; // historical snapshot preserved even after vendor archive
+  adjustmentDirection?: AdjustmentDirection; // required when type === "adjustment"
+  adjustmentReason?: string; // required when type === "adjustment"
+  clientRequestId?: string; // idempotency key preventing duplicate saves
   date: string; // ISO string
   source: "voice" | "manual" | "chip";
   note?: string;
 }
 
-export type VendorGroupIcon =
-  | "milk"
-  | "maid"
-  | "kirana"
-  | "laundry"
-  | "plumber"
-  | "tailor"
-  | "parlor"
-  | "electrician"
-  | "book"
-  | "heart"
-  | "droplet"
-  | "wallet";
-
-export interface VendorGroup {
-  id: string;
-  name: string;
-  icon: VendorGroupIcon;
-  isSystem?: boolean;
-}
-
+/**
+ * Pure vendor / service-provider ledger contact.
+ * No group or category is required.
+ */
 export interface VendorContact {
   id: string;
-  name: string;
-  role: string;
-  phone: string; // empty string initially until user adds 10-digit WhatsApp number
+  name: string; // mandatory
+  phone?: string; // optional (10-digit or E.164 digits)
+  note?: string; // optional
   upiId?: string; // optional, explicitly saved & validated vendor UPI ID
-  category: string; // matches a VendorGroup.name dynamically
-  quickMessage: string;
-  emoji: string;
-  statusNote: string;
-  reminderIntervalDays?: number;
+  archived?: boolean;
+  archivedAt?: string; // ISO
+  createdAt?: string; // ISO
 }
 
 export interface RecipeItem {
@@ -204,6 +200,30 @@ export interface MealReminderSetting {
 
 export type MealRemindersMap = Record<MealSlotKey, MealReminderSetting>;
 
+export interface ExpenseConfirmPayload {
+  clientRequestId: string;
+  step:
+    | "confirm"
+    | "clarify_type"
+    | "choose_vendor"
+    | "offer_add_vendor"
+    | "done"
+    | "cancelled";
+  type: TransactionType;
+  amountPaise: number;
+  title: string;
+  dateIso: string; // YYYY-MM-DD
+  vendorId?: string;
+  vendorName?: string;
+  vendorQuery?: string;
+  candidateVendors?: { id: string; name: string }[];
+  adjustmentDirection?: AdjustmentDirection;
+  adjustmentReason?: string;
+  source: "voice" | "manual" | "chip";
+  savedEntryId?: string;
+  resolved?: boolean;
+}
+
 export interface ChatMessage {
   id: string;
   sender: "user" | "sangini";
@@ -217,6 +237,7 @@ export interface ChatMessage {
     | "meal_alert"
     | "voice_helper"
     | "vendor_pick"
+    | "expense_confirm"
     | "meal_reminder_card"
     | "organizer_result"
     | "memory_question"
@@ -233,6 +254,7 @@ export interface ChatMessage {
     amount: number;
     source: "voice" | "manual" | "chip";
   };
+  expenseConfirm?: ExpenseConfirmPayload;
   mealReminder?: {
     mealTime: MealSlotKey;
     forTomorrow: boolean;
@@ -281,6 +303,8 @@ export interface ChatMessage {
     step:
       | "confirm_existing"
       | "choose_existing"
+      | "confirm_reactivate"
+      | "choose_inactive"
       | "ask_add_new"
       | "ask_category"
       | "confirm_new"
@@ -292,7 +316,12 @@ export interface ChatMessage {
     category?: StaffCategory;
     selectedStaffId?: string;
     selectedStaffName?: string;
-    candidateStaff?: { id: string; name: string; category: StaffCategory }[];
+    candidateStaff?: {
+      id: string;
+      name: string;
+      category: StaffCategory;
+      active?: boolean;
+    }[];
     resolved?: boolean;
     errorNote?: string;
   };
@@ -343,7 +372,6 @@ export interface SanginiStoreState {
   homeStaff?: StaffMember[];
   maidAttendance: MaidAttendanceLog[];
   expenses: ExpenseEntry[];
-  vendorGroups: VendorGroup[];
   vendors: VendorContact[];
   hunarPosts: HunarPost[];
   hunarOrders: HunarOrder[];

@@ -14,9 +14,9 @@ import { InteractiveMiniTour } from "@/components/guidance/InteractiveMiniTour";
 import { SectionGuidanceTip } from "@/components/guidance/SectionGuidanceTip";
 
 const MORE_SHORTCUTS = [
+  { href: "/staff", label: "સ્ટાફ", icon: Users },
   { href: "/chats", label: "બધી ચેટ", icon: MessageSquare },
   { href: "/rewards", label: "ઈનામ", icon: Award },
-  { href: "/communities", label: "સમુદાય", icon: Users },
   { href: "/guide", label: "માર્ગદર્શિકા", icon: BookOpen },
 ];
 

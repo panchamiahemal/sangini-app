@@ -49,9 +49,15 @@ import { BottomNav } from "@/components/BottomNav";
 import { LanguagePickerSheet } from "@/components/LanguagePickerSheet";
 import { MealReminderChatCard } from "@/components/MealReminderChatCard";
 import { StaffAttendanceChatCard } from "@/components/chat/StaffAttendanceChatCard";
+import { ExpenseConfirmCard } from "@/components/chat/ExpenseConfirmCard";
 import { InstallAppHelper } from "@/components/InstallAppHelper";
 import { formatRelationLabel, getTodayIsoDate } from "@/lib/memoryProfiler";
 import { parseAttendanceIntent, resolveStaffMatch } from "@/lib/homeStaff";
+import {
+  buildExpenseConfirmPrompt,
+  parseConversationalExpense,
+} from "@/lib/expenseIntent";
+import { formatInrFromPaise } from "@/lib/ledger";
 import type {
   DietaryPref,
   ExpenseCategory,
@@ -622,6 +628,44 @@ export default function ChatHubPage() {
         return;
       }
 
+      if (match.kind === "inactive_single") {
+        addChatMessage({
+          sender: "sangini",
+          kind: "staff_prompt",
+          text: `${match.staff.name} (${match.staff.category}) is currently Inactive. Would you like to reactivate and mark ${statusText} on ${todayIso}?`,
+          staffPrompt: {
+            step: "confirm_reactivate",
+            status: attIntent.status,
+            date: todayIso,
+            selectedStaffId: match.staff.id,
+            selectedStaffName: match.staff.name,
+            category: match.staff.category,
+          },
+        });
+        return;
+      }
+
+      if (match.kind === "inactive_multiple") {
+        addChatMessage({
+          sender: "sangini",
+          kind: "staff_prompt",
+          text: `Multiple inactive staff match "${match.queryName}". Select one to reactivate:`,
+          staffPrompt: {
+            step: "choose_inactive",
+            status: attIntent.status,
+            date: todayIso,
+            queryName: match.queryName,
+            candidateStaff: match.candidates.map((c) => ({
+              id: c.id,
+              name: c.name,
+              category: c.category,
+              active: false,
+            })),
+          },
+        });
+        return;
+      }
+
       if (match.kind === "not_found_name") {
         addChatMessage({
           sender: "sangini",
@@ -637,11 +681,11 @@ export default function ChatHubPage() {
         return;
       }
 
-      // not_found_category: offer to add staff under that Gujarati category
+      // not_found_category: offer to add staff under Home Staff
       addChatMessage({
         sender: "sangini",
         kind: "staff_prompt",
-        text: `No active staff found under ${match.category}. You can add them under Ghar Hisab -> Home Staff.`,
+        text: `No active staff found under ${match.category}. You can add them under Home Staff (/staff).`,
         staffPrompt: {
           step: "done",
           status: attIntent.status,
@@ -653,34 +697,108 @@ export default function ChatHubPage() {
       return;
     }
 
-    if (parsed.kind === "vendor_pick" && parsed.amount) {
+    // Conversational Gujarati / Gujlish / English expense, charge, and payment entry
+    // ALWAYS shows mandatory Confirmation Preview Card before saving!
+    const expIntent = parseConversationalExpense(text, state.vendors);
+    if (expIntent.isFinancial && expIntent.amountPaise > 0) {
+      const amountFormatted = formatInrFromPaise(expIntent.amountPaise);
+      const clientRequestId = `chat-exp-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+
+      if (expIntent.vendorMatch.kind === "multiple") {
+        addChatMessage({
+          sender: "sangini",
+          kind: "expense_confirm",
+          text: `Which vendor is this ${amountFormatted} entry for?`,
+          expenseConfirm: {
+            clientRequestId,
+            step: "choose_vendor",
+            type: expIntent.type,
+            amountPaise: expIntent.amountPaise,
+            title: expIntent.title,
+            dateIso: expIntent.dateIso,
+            candidateVendors: expIntent.vendorMatch.candidates.map((v) => ({
+              id: v.id,
+              name: v.name,
+            })),
+            source,
+          },
+        });
+        return;
+      }
+
+      if (expIntent.vendorMatch.kind === "unmatched_name") {
+        const qName = expIntent.vendorMatch.queryName;
+        addChatMessage({
+          sender: "sangini",
+          kind: "expense_confirm",
+          text: `"${qName}" is not in your vendor list. Add as a new vendor or save as a household expense?`,
+          expenseConfirm: {
+            clientRequestId,
+            step: "offer_add_vendor",
+            type: expIntent.type,
+            amountPaise: expIntent.amountPaise,
+            title: expIntent.title,
+            dateIso: expIntent.dateIso,
+            vendorQuery: qName,
+            source,
+          },
+        });
+        return;
+      }
+
+      const matchedVendor =
+        expIntent.vendorMatch.kind === "single"
+          ? expIntent.vendorMatch.vendor
+          : undefined;
+
+      if (expIntent.ambiguousType) {
+        addChatMessage({
+          sender: "sangini",
+          kind: "expense_confirm",
+          text: matchedVendor
+            ? `Is ${amountFormatted} a payment to ${matchedVendor.name} or a new charge/expense?`
+            : `Is ${amountFormatted} a payment or a new household expense?`,
+          expenseConfirm: {
+            clientRequestId,
+            step: "clarify_type",
+            type: expIntent.type,
+            amountPaise: expIntent.amountPaise,
+            title: expIntent.title,
+            dateIso: expIntent.dateIso,
+            vendorId: matchedVendor?.id,
+            vendorName: matchedVendor?.name,
+            source,
+          },
+        });
+        return;
+      }
+
+      const prompt = buildExpenseConfirmPrompt(state.profile.language, {
+        type: expIntent.type,
+        amountFormatted,
+        vendorName: matchedVendor?.name,
+        title: expIntent.title,
+      });
       addChatMessage({
         sender: "sangini",
-        kind: "vendor_pick",
-        text: parsed.replyText,
-        pendingExpense: {
-          title: parsed.title,
-          amount: parsed.amount,
+        kind: "expense_confirm",
+        text: prompt,
+        expenseConfirm: {
+          clientRequestId,
+          step: "confirm",
+          type: expIntent.type,
+          amountPaise: expIntent.amountPaise,
+          title: expIntent.title,
+          dateIso: expIntent.dateIso,
+          vendorId: matchedVendor?.id,
+          vendorName: matchedVendor?.name,
           source,
         },
       });
-    } else if (parsed.kind === "expense" && parsed.amount && parsed.category) {
-      const exp = addExpense({
-        title: parsed.title,
-        amount: parsed.amount,
-        category: parsed.category,
-        source,
-      });
-      addChatMessage({
-        sender: "sangini",
-        kind: "receipt",
-        text: parsed.replyText,
-        expenseId: exp.id,
-      });
-      setTimeout(() => {
-        askNextMemoryQuestion();
-      }, 600);
-    } else if (parsed.kind === "voice_helper") {
+      return;
+    }
+
+    if (parsed.kind === "voice_helper") {
       addChatMessage({
         sender: "sangini",
         kind: "voice_helper",
@@ -1489,6 +1607,17 @@ export default function ChatHubPage() {
               );
             }
 
+            if (msg.kind === "expense_confirm" && msg.expenseConfirm) {
+              return (
+                <div key={msg.id} className="flex justify-start">
+                  <ExpenseConfirmCard
+                    msg={msg}
+                    timestampLabel={formatTime(msg.timestamp)}
+                  />
+                </div>
+              );
+            }
+
             if (msg.kind === "staff_prompt" && msg.staffPrompt) {
               return (
                 <div key={msg.id} className="flex justify-start">
@@ -1536,11 +1665,7 @@ export default function ChatHubPage() {
                                   msg.id,
                                   pending,
                                   v.name,
-                                  v.category === "Milk" ||
-                                    v.category === "Kirana" ||
-                                    v.category === "Maid"
-                                    ? v.category
-                                    : "Other"
+                                  "Other"
                                 )
                               }
                               className="min-h-[36px] rounded-full border border-outline-variant bg-surface-container-low px-3 text-xs font-semibold text-on-surface transition active:scale-95"
@@ -1580,12 +1705,6 @@ export default function ChatHubPage() {
                               if (!newVendorName.trim()) return;
                               const created = addVendor({
                                 name: newVendorName.trim(),
-                                role: "Custom Vendor",
-                                category: "Kirana",
-                                phone: "",
-                                emoji: "👤",
-                                statusNote: "Added from Chat",
-                                quickMessage: `Namaste ${newVendorName.trim()}, `,
                               });
                               setNewVendorName("");
                               setNewVendorForMsg(null);
