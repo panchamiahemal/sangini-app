@@ -1,6 +1,13 @@
 "use client";
 
-import React, { createContext, useContext, useEffect, useState, useCallback } from "react";
+import React, {
+  createContext,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+  useCallback,
+} from "react";
 import type {
   AdjustmentDirection,
   AttendanceStatus,
@@ -36,6 +43,7 @@ import {
   rupeesToPaise,
   vendorHasFinancialHistory,
 } from "@/lib/ledger";
+import { applyAddExpenseIdempotent } from "@/lib/expenseConfirmFlow";
 import { speakText } from "@/lib/speech";
 import {
   getRasoiPicks,
@@ -254,6 +262,10 @@ const SanginiContext = createContext<SanginiContextValue | null>(null);
 
 export function SanginiProvider({ children }: { children: React.ReactNode }) {
   const [state, setState] = useState<SanginiStoreState>(() => createCleanInitialState());
+  const expensesRef = useRef<ExpenseEntry[]>(state.expenses);
+  useEffect(() => {
+    expensesRef.current = state.expenses;
+  }, [state.expenses]);
   const [hydrated, setHydrated] = useState(false);
   const [persistenceAllowed, setPersistenceAllowed] = useState(false);
   const [storageBlocked, setStorageBlocked] = useState<{
@@ -342,6 +354,7 @@ export function SanginiProvider({ children }: { children: React.ReactNode }) {
                   .filter((v): v is VendorContact => v !== null)
               : base.vendors,
           };
+          expensesRef.current = merged.expenses;
           setState(merged);
           if (merged.profile.pinEnabled && /^\d{4}$/.test(merged.profile.pinCode)) {
             setIsLocked(true);
@@ -350,6 +363,7 @@ export function SanginiProvider({ children }: { children: React.ReactNode }) {
       } else if (demoActive) {
         const demoSeed = { ...createSeedState(), isDemoMode: true };
         writeNamespacedItem("mainState", JSON.stringify(demoSeed), "demo");
+        expensesRef.current = demoSeed.expenses;
         setState(demoSeed);
       }
       setPersistenceAllowed(gate.persistenceAllowed);
@@ -1206,75 +1220,49 @@ export function SanginiProvider({ children }: { children: React.ReactNode }) {
     }));
   }, []);
 
-  const addExpense = useCallback(
-    (entry: AddExpenseInput): ExpenseEntry => {
-      // Idempotency: prevent duplicate saves when user double-taps or retries confirmation
-      if (entry.clientRequestId) {
-        const existing = state.expenses.find(
-          (e) => e.clientRequestId === entry.clientRequestId
-        );
-        if (existing) return existing;
-      }
+  const addExpense = useCallback((entry: AddExpenseInput): ExpenseEntry => {
+    // Synchronous ref check prevents same-tick duplicate saves, duplicate rewards,
+    // duplicate action counts, and returning an unpersisted entry object.
+    const preCheck = applyAddExpenseIdempotent(
+      expensesRef.current,
+      {
+        coins: 0,
+        streakDays: 0,
+        restDayShields: 0,
+        unlockedBadges: [],
+        redeemedIds: [],
+        restBonusClaimedToday: false,
+      },
+      entry
+    );
+    if (!preCheck.inserted) {
+      return preCheck.savedEntry;
+    }
 
-      const amountPaise =
-        typeof entry.amountPaise === "number" && Number.isFinite(entry.amountPaise)
-          ? Math.round(entry.amountPaise)
-          : rupeesToPaise(entry.amount);
-      const resolvedType: TransactionType =
-        entry.type ??
-        (entry.vendorId || (entry.vendorName && entry.vendorName !== "Others")
-          ? "vendor_charge"
-          : "expense");
+    // Optimistically record in synchronous ref so back-to-back calls in the same tick
+    // return the exact same persisted entry ID without double-counting side effects.
+    const acceptedEntry = preCheck.savedEntry;
+    expensesRef.current = [acceptedEntry, ...expensesRef.current];
 
-      const dateIso = (() => {
-        if (!entry.date) return new Date().toISOString();
-        if (/^\d{4}-\d{2}-\d{2}$/.test(entry.date)) {
-          return `${entry.date}T12:00:00.000Z`;
-        }
-        return entry.date;
-      })();
-
-      const newEntry: ExpenseEntry = {
-        id: `exp-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-        type: resolvedType,
-        title: entry.title,
-        amount: paiseToRupees(amountPaise),
-        amountPaise,
-        category: entry.category,
-        vendorId: entry.vendorId,
-        vendorName: entry.vendorName,
-        adjustmentDirection: entry.adjustmentDirection,
-        adjustmentReason: entry.adjustmentReason,
-        clientRequestId: entry.clientRequestId,
-        source: entry.source,
-        note: entry.note,
-        date: dateIso,
-      };
-      setState((prev) => {
-        if (
-          entry.clientRequestId &&
-          prev.expenses.some((e) => e.clientRequestId === entry.clientRequestId)
-        ) {
-          return prev;
-        }
-        return {
-          ...prev,
-          expenses: [newEntry, ...prev.expenses],
-          rewards:
-            resolvedType === "vendor_payment"
-              ? prev.rewards
-              : {
-                  ...prev.rewards,
-                  coins: prev.rewards.coins + 5,
-                },
-          lastUpdated: new Date().toISOString(),
-        };
+    setState((prev) => {
+      const next = applyAddExpenseIdempotent(prev.expenses, prev.rewards, entry, {
+        nowIso: acceptedEntry.date,
+        generatedId: acceptedEntry.id,
       });
-      incrementUserAction();
-      return newEntry;
-    },
-    [state.expenses]
-  );
+      if (!next.inserted) {
+        return prev;
+      }
+      return {
+        ...prev,
+        expenses: next.expenses,
+        rewards: next.rewards,
+        lastUpdated: new Date().toISOString(),
+      };
+    });
+
+    incrementUserAction();
+    return acceptedEntry;
+  }, []);
 
   const updateExpense = useCallback(
     (
@@ -1661,6 +1649,7 @@ export function SanginiProvider({ children }: { children: React.ReactNode }) {
     clearDemoNamespaceOnly();
     const fresh: SanginiStoreState = { ...createSeedState(), isDemoMode: true };
     writeNamespacedItem("mainState", JSON.stringify(fresh), "demo");
+    expensesRef.current = fresh.expenses;
     setState(fresh);
     setIsLocked(false);
     return true;
@@ -1697,6 +1686,7 @@ export function SanginiProvider({ children }: { children: React.ReactNode }) {
     }
     setIsDemoMode(true);
     setIsLocked(false);
+    expensesRef.current = demoSeed.expenses;
     setState(demoSeed);
   }, []);
 
@@ -1721,9 +1711,13 @@ export function SanginiProvider({ children }: { children: React.ReactNode }) {
         setStorageBlocked(null);
         if (gate.rawMainState) {
           const parsed = JSON.parse(gate.rawMainState) as SanginiStoreState;
-          setState({ ...createCleanInitialState(), ...parsed, isDemoMode: false });
+          const next = { ...createCleanInitialState(), ...parsed, isDemoMode: false };
+          expensesRef.current = next.expenses;
+          setState(next);
         } else {
-          setState(createCleanInitialState());
+          const clean = createCleanInitialState();
+          expensesRef.current = clean.expenses;
+          setState(clean);
         }
         setPersistenceAllowed(true);
         setHydrated(true);

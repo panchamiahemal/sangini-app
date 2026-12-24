@@ -210,6 +210,7 @@ export interface ExpenseConfirmPayload {
     | "done"
     | "cancelled";
   type: TransactionType;
+  ambiguousType?: boolean;
   amountPaise: number;
   title: string;
   dateIso: string; // YYYY-MM-DD

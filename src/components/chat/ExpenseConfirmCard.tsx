@@ -4,8 +4,13 @@ import React, { useRef } from "react";
 import { Check, ReceiptText, UserPlus, X } from "lucide-react";
 import { useSangini } from "@/lib/store";
 import { formatInrFromPaise, paiseToRupees } from "@/lib/ledger";
-import { buildExpenseConfirmPrompt } from "@/lib/expenseIntent";
-import type { ChatMessage, TransactionType } from "@/types/sangini";
+import {
+  cancelExpenseConfirm,
+  completeExpenseConfirm,
+  resolveExpenseTypeChoice,
+  resolveExpenseVendorChoice,
+} from "@/lib/expenseConfirmFlow";
+import type { ChatMessage } from "@/types/sangini";
 
 /**
  * Mandatory confirmation preview card for conversational expense/charge/payment entries.
@@ -37,7 +42,7 @@ export function ExpenseConfirmCard({
       : "ઘર ખર્ચ (Household Expense)";
 
   const handleConfirmSave = () => {
-    if (busyRef.current || ec.resolved) return;
+    if (busyRef.current || ec.resolved || ec.step !== "confirm") return;
     busyRef.current = true;
     try {
       const saved = addExpense({
@@ -54,22 +59,8 @@ export function ExpenseConfirmCard({
         date: ec.dateIso,
         source: ec.source,
       });
-      const who = ec.vendorName || ec.title;
-      const doneText =
-        state.profile.language === "gu"
-          ? `સેવ થઈ ગયું: ${amountStr} (${who}).`
-          : state.profile.language === "gujlish"
-          ? `Saved! ${amountStr} (${who}) entry complete.`
-          : `Saved ${amountStr} (${who}).`;
-      updateChatMessage(msg.id, {
-        text: doneText,
-        expenseConfirm: {
-          ...ec,
-          step: "done",
-          savedEntryId: saved.id,
-          resolved: true,
-        },
-      });
+      const next = completeExpenseConfirm(ec, state.profile.language, saved.id);
+      updateChatMessage(msg.id, next);
     } finally {
       busyRef.current = false;
     }
@@ -77,54 +68,35 @@ export function ExpenseConfirmCard({
 
   const handleCancel = () => {
     if (ec.resolved) return;
-    updateChatMessage(msg.id, {
-      text:
-        state.profile.language === "gu"
-          ? "રદ કર્યું. કોઈ એન્ટ્રી સેવ થઈ નથી."
-          : "Cancelled. No transaction was saved.",
-      expenseConfirm: {
-        ...ec,
-        step: "cancelled",
-        resolved: true,
-      },
-    });
+    updateChatMessage(msg.id, cancelExpenseConfirm(ec, state.profile.language));
   };
 
-  const handlePickType = (chosenType: TransactionType) => {
-    const prompt = buildExpenseConfirmPrompt(state.profile.language, {
-      type: chosenType,
-      amountFormatted: amountStr,
-      vendorName: ec.vendorName,
-      title: ec.title,
-    });
-    updateChatMessage(msg.id, {
-      text: prompt,
-      expenseConfirm: {
-        ...ec,
-        type: chosenType,
-        step: "confirm",
-      },
-    });
+  const handlePickType = (choice: "payment" | "charge_or_expense") => {
+    if (ec.resolved) return;
+    updateChatMessage(
+      msg.id,
+      resolveExpenseTypeChoice(ec, state.profile.language, choice)
+    );
+  };
+
+  const handlePickVendor = (vendor: { id: string; name: string } | null) => {
+    if (ec.resolved) return;
+    updateChatMessage(
+      msg.id,
+      resolveExpenseVendorChoice(ec, state.profile.language, vendor)
+    );
   };
 
   const handleAddVendorAndProceed = () => {
-    if (!ec.vendorQuery?.trim()) return;
+    if (ec.resolved || !ec.vendorQuery?.trim()) return;
     const created = addVendor({ name: ec.vendorQuery.trim() });
-    const prompt = buildExpenseConfirmPrompt(state.profile.language, {
-      type: ec.type,
-      amountFormatted: amountStr,
-      vendorName: created.name,
-      title: ec.title,
-    });
-    updateChatMessage(msg.id, {
-      text: prompt,
-      expenseConfirm: {
-        ...ec,
-        vendorId: created.id,
-        vendorName: created.name,
-        step: "confirm",
-      },
-    });
+    updateChatMessage(
+      msg.id,
+      resolveExpenseVendorChoice(ec, state.profile.language, {
+        id: created.id,
+        name: created.name,
+      })
+    );
   };
 
   return (
@@ -193,19 +165,17 @@ export function ExpenseConfirmCard({
           <div className="grid grid-cols-2 gap-2">
             <button
               type="button"
-              onClick={() => handlePickType("vendor_payment")}
+              onClick={() => handlePickType("payment")}
               className="min-h-[42px] rounded-full bg-primary px-2 text-xs font-semibold text-white"
             >
               Payment (પેમેન્ટ)
             </button>
             <button
               type="button"
-              onClick={() =>
-                handlePickType(ec.vendorId ? "vendor_charge" : "expense")
-              }
+              onClick={() => handlePickType("charge_or_expense")}
               className="min-h-[42px] rounded-full border border-primary/30 bg-mint-soft px-2 text-xs font-semibold text-primary"
             >
-              New Expense / Charge
+              New Charge / Expense
             </button>
           </div>
           <button
@@ -225,52 +195,29 @@ export function ExpenseConfirmCard({
               <button
                 key={cand.id}
                 type="button"
-                onClick={() => {
-                  const prompt = buildExpenseConfirmPrompt(state.profile.language, {
-                    type: ec.type,
-                    amountFormatted: amountStr,
-                    vendorName: cand.name,
-                    title: ec.title,
-                  });
-                  updateChatMessage(msg.id, {
-                    text: prompt,
-                    expenseConfirm: {
-                      ...ec,
-                      vendorId: cand.id,
-                      vendorName: cand.name,
-                      step: "confirm",
-                    },
-                  });
-                }}
+                onClick={() => handlePickVendor(cand)}
                 className="min-h-[40px] rounded-full border border-primary/30 bg-mint-soft px-3.5 text-xs font-semibold text-primary"
               >
                 {cand.name}
               </button>
             ))}
           </div>
-          <button
-            type="button"
-            onClick={() => {
-              const prompt = buildExpenseConfirmPrompt(state.profile.language, {
-                type: "expense",
-                amountFormatted: amountStr,
-                title: ec.title,
-              });
-              updateChatMessage(msg.id, {
-                text: prompt,
-                expenseConfirm: {
-                  ...ec,
-                  type: "expense",
-                  vendorId: undefined,
-                  vendorName: undefined,
-                  step: "confirm",
-                },
-              });
-            }}
-            className="min-h-[38px] w-full rounded-full border border-outline-variant bg-white text-xs font-semibold text-on-surface"
-          >
-            Save without Vendor
-          </button>
+          <div className="grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              onClick={() => handlePickVendor(null)}
+              className="min-h-[38px] rounded-full border border-outline-variant bg-white px-2 text-xs font-semibold text-on-surface"
+            >
+              Save without Vendor
+            </button>
+            <button
+              type="button"
+              onClick={handleCancel}
+              className="min-h-[38px] rounded-full border border-outline-variant bg-white px-2 text-xs font-medium text-on-surface-variant"
+            >
+              Cancel
+            </button>
+          </div>
         </div>
       )}
 
@@ -286,23 +233,7 @@ export function ExpenseConfirmCard({
           <div className="grid grid-cols-2 gap-2">
             <button
               type="button"
-              onClick={() => {
-                const prompt = buildExpenseConfirmPrompt(state.profile.language, {
-                  type: "expense",
-                  amountFormatted: amountStr,
-                  title: ec.title,
-                });
-                updateChatMessage(msg.id, {
-                  text: prompt,
-                  expenseConfirm: {
-                    ...ec,
-                    type: "expense",
-                    vendorId: undefined,
-                    vendorName: undefined,
-                    step: "confirm",
-                  },
-                });
-              }}
+              onClick={() => handlePickVendor(null)}
               className="min-h-[38px] rounded-full border border-outline-variant bg-white text-xs font-semibold text-on-surface"
             >
               No, Save Expense Only

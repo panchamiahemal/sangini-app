@@ -53,11 +53,11 @@ import { ExpenseConfirmCard } from "@/components/chat/ExpenseConfirmCard";
 import { InstallAppHelper } from "@/components/InstallAppHelper";
 import { formatRelationLabel, getTodayIsoDate } from "@/lib/memoryProfiler";
 import { parseAttendanceIntent, resolveStaffMatch } from "@/lib/homeStaff";
+import { parseConversationalExpense } from "@/lib/expenseIntent";
 import {
-  buildExpenseConfirmPrompt,
-  parseConversationalExpense,
-} from "@/lib/expenseIntent";
-import { formatInrFromPaise } from "@/lib/ledger";
+  createInitialExpenseConfirm,
+  filterActiveVendorsForLegacyPick,
+} from "@/lib/expenseConfirmFlow";
 import type {
   DietaryPref,
   ExpenseCategory,
@@ -294,12 +294,24 @@ export default function ChatHubPage() {
     category: ExpenseCategory
   ) => {
     if (resolvedPickIds.includes(msgId)) return;
+    // Safeguard: never assign newly assigned legacy transactions to an archived vendor
+    const matchedVendor =
+      vendorName !== "Others"
+        ? state.vendors.find(
+            (v) => v.name.trim().toLowerCase() === vendorName.trim().toLowerCase()
+          )
+        : undefined;
+    if (matchedVendor?.archived) return;
+
     setResolvedPickIds((prev) => [...prev, msgId]);
     const exp = addExpense({
+      type: matchedVendor ? "vendor_charge" : "expense",
       title: pending.title,
       amount: pending.amount,
       category,
-      vendorName,
+      vendorId: matchedVendor?.id,
+      vendorName: matchedVendor?.name || vendorName,
+      clientRequestId: `legacy-pick-${msgId}`,
       source: pending.source,
     });
     addChatMessage({
@@ -698,102 +710,21 @@ export default function ChatHubPage() {
     }
 
     // Conversational Gujarati / Gujlish / English expense, charge, and payment entry
-    // ALWAYS shows mandatory Confirmation Preview Card before saving!
+    // Strict order: vendor resolution -> ambiguousType clarification -> final confirmation preview
     const expIntent = parseConversationalExpense(text, state.vendors);
     if (expIntent.isFinancial && expIntent.amountPaise > 0) {
-      const amountFormatted = formatInrFromPaise(expIntent.amountPaise);
       const clientRequestId = `chat-exp-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
-
-      if (expIntent.vendorMatch.kind === "multiple") {
-        addChatMessage({
-          sender: "sangini",
-          kind: "expense_confirm",
-          text: `Which vendor is this ${amountFormatted} entry for?`,
-          expenseConfirm: {
-            clientRequestId,
-            step: "choose_vendor",
-            type: expIntent.type,
-            amountPaise: expIntent.amountPaise,
-            title: expIntent.title,
-            dateIso: expIntent.dateIso,
-            candidateVendors: expIntent.vendorMatch.candidates.map((v) => ({
-              id: v.id,
-              name: v.name,
-            })),
-            source,
-          },
-        });
-        return;
-      }
-
-      if (expIntent.vendorMatch.kind === "unmatched_name") {
-        const qName = expIntent.vendorMatch.queryName;
-        addChatMessage({
-          sender: "sangini",
-          kind: "expense_confirm",
-          text: `"${qName}" is not in your vendor list. Add as a new vendor or save as a household expense?`,
-          expenseConfirm: {
-            clientRequestId,
-            step: "offer_add_vendor",
-            type: expIntent.type,
-            amountPaise: expIntent.amountPaise,
-            title: expIntent.title,
-            dateIso: expIntent.dateIso,
-            vendorQuery: qName,
-            source,
-          },
-        });
-        return;
-      }
-
-      const matchedVendor =
-        expIntent.vendorMatch.kind === "single"
-          ? expIntent.vendorMatch.vendor
-          : undefined;
-
-      if (expIntent.ambiguousType) {
-        addChatMessage({
-          sender: "sangini",
-          kind: "expense_confirm",
-          text: matchedVendor
-            ? `Is ${amountFormatted} a payment to ${matchedVendor.name} or a new charge/expense?`
-            : `Is ${amountFormatted} a payment or a new household expense?`,
-          expenseConfirm: {
-            clientRequestId,
-            step: "clarify_type",
-            type: expIntent.type,
-            amountPaise: expIntent.amountPaise,
-            title: expIntent.title,
-            dateIso: expIntent.dateIso,
-            vendorId: matchedVendor?.id,
-            vendorName: matchedVendor?.name,
-            source,
-          },
-        });
-        return;
-      }
-
-      const prompt = buildExpenseConfirmPrompt(state.profile.language, {
-        type: expIntent.type,
-        amountFormatted,
-        vendorName: matchedVendor?.name,
-        title: expIntent.title,
-      });
+      const initial = createInitialExpenseConfirm(
+        expIntent,
+        state.profile.language,
+        clientRequestId,
+        source
+      );
       addChatMessage({
         sender: "sangini",
         kind: "expense_confirm",
-        text: prompt,
-        expenseConfirm: {
-          clientRequestId,
-          step: "confirm",
-          type: expIntent.type,
-          amountPaise: expIntent.amountPaise,
-          title: expIntent.title,
-          dateIso: expIntent.dateIso,
-          vendorId: matchedVendor?.id,
-          vendorName: matchedVendor?.name,
-          source,
-        },
+        text: initial.text,
+        expenseConfirm: initial.expenseConfirm,
       });
       return;
     }
@@ -1656,7 +1587,7 @@ export default function ChatHubPage() {
                     ) : (
                       <div className="mt-3 space-y-2.5">
                         <div className="flex flex-wrap gap-1.5">
-                          {state.vendors.map((v) => (
+                          {filterActiveVendorsForLegacyPick(state.vendors).map((v) => (
                             <button
                               key={v.id}
                               type="button"
