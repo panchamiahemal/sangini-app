@@ -44,3 +44,18 @@ flowchart TD
 3. **VIP authentication:** Validated strictly server-side via `src/lib/vipAuth.ts` against `process.env.FOUNDER_VIP_CODE` (min 6 chars, timing-safe compare), brute-force throttled (5 attempts / 15 min via **atomic Lua `EVAL`** in `src/lib/redisAtomic.ts`), **failing closed (HTTP 503) in production** when Redis is unconfigured/unavailable. Stored only in an `HttpOnly`, `SameSite=Lax`, `Secure` (production) HMAC-SHA256 cookie.
 4. **Organizer validation & atomic limits:** Enforces bounded streaming request-body size (`readBoundedRequestText`) **before** `JSON.parse()`, validates JPEG/PNG/WebP/strict ISO-BMFF AVIF binary signatures and MIME match (`imageValidation.ts`), and reserves slots via **atomic Lua `EVAL`** (`atomicReserveSlot` checks limit + increments + sets TTL on new key in one indivisible script execution). Fails closed in production if Redis is unconfigured/unavailable.
 5. **Proxy IP note:** Prefers Vercel's `x-vercel-forwarded-for` → `x-real-ip` → first `x-forwarded-for`. IP-based abuse protection relies on the hosting platform's trusted proxy headers.
+
+## Authentication & Account Isolation: Current vs. Approved Future Design
+
+### Current Implementation *(As of `0580387`)*
+- **No Google OAuth** is implemented.
+- **No normal-user authentication** or account registration exists (only server-side founder VIP passcode verification for `/api/organize` via `/api/vip/verify`).
+- **No identity registry database** exists (existing Upstash Redis REST integration is strictly for API rate limiting, not user identity storage).
+- **Optional `accountId` persistence scoping** exists in `src/lib/persistence.ts` (with fail-closed validation on invalid explicit IDs), **but is not yet wired to authenticated user accounts**.
+- **Personal household data remains strictly browser-local** (`localStorage`, separated only by `normal` vs `demo` mode).
+
+### Approved Future Design *(Phase 3 — Proposed, Not Implemented)*
+- **Authentication:** Google OAuth 2.0 sign-in (pending Web Client ID and Client Secret; no fake/simulated auth substitutes).
+- **Minimal central identity registry** (database provider **undecided**): stores only Sangini account ID, Google `sub`, Google email, normalized mobile number (globally unique, **unverified** until OTP exists), registration status, and necessary timestamps/security metadata. Zero household, vendor, staff, family, reminder, or Hunar data stored in the registry.
+- **Onboarding order:** Authentication & mandatory unique mobile registration → existing **Option 3 Hybrid Onboarding** (`src/lib/onboarding.ts`, `src/app/page.tsx`) with optional Google-prefilled editable Name → `/home` + live 3-step `InteractiveMiniTour`.
+- **Account-scoped local persistence:** Wire authenticated Sangini account ID to existing `accountId` scope in `persistence.ts`. Logout/switching locks the previous workspace without deleting local data; returning on the same device restores it; new devices start empty; offline access must not bypass authentication. No cloud household-data sync in Phase 3.

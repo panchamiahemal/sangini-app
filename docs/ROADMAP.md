@@ -18,12 +18,72 @@
 - **Stage 2.2 — Stale `expensesRef` Window Fix (2026-12-24, `f4ebe31`):** Synchronous `ExpenseStoreController` keeping `expensesRef` aligned across add/update/delete/split/rename/replace with zero side effects in React state updaters and no stale-overwriting `useEffect`.
 - **Stage 2.3 — Restore Home Staff Attendance Dashboard Card (2026-12-24, `0580387`):** Prominent Gujarati-first `HomeStaffDashboardCard` on `/home` (`min-h-[48px]` touch targets, live Present/Absent/Half Day/Not Marked summary, quick mark with overwrite confirmation, inline Add Staff, compact monthly summary). Verified: 16 test files / 120 passed, migration 23 passed, security 14 passed, `tsc` exit `0`, clean `next build` 22/22 routes.
 
-## Immediate Next Priority (Validation)
+## Immediate Next Priority (Validation & Pre-Phase-3 Preparation)
 - Configure `FOUNDER_VIP_CODE`, `UPSTASH_REDIS_REST_URL`, and `UPSTASH_REDIS_REST_TOKEN` in Vercel Environment Variables.
+- Obtain Google OAuth 2.0 Web Client ID & Client Secret and decide the identity registry database provider before starting Stage 3.2 implementation.
 - Real Android Chrome & installed PWA field testing (soft keyboard, safe-area insets, voice mic permissions, midnight IST date rollover).
 - Execute planned initial pilot validation with homemakers in Jetpur, Gujarat.
 
-## Proposed Future Phases *(Not Yet Approved)*
-- **Phase 3 (Proposal):** Incremental modularisation of `src/app/chat/page.tsx`, multi-month Hisab comparison charts, unit-aware grocery consolidation, self-hosted Gujarati `.woff2` fonts.
-- **Phase 4 (Proposal):** Optional cloud backend (authentication, encrypted/backed-up household sync, cloud media storage for Hunar & Organizer).
-- **Phase 5 (Proposal):** Mature Sangini Earning guided learning journey; integration/linking with separate **Sangini Marketplace** product when ready.
+## Proposed Future Phases *(Not Yet Implemented)*
+
+### Phase 3 — Authentication-Ready Onboarding & Local Account Isolation
+**Status: Proposed — Not Implemented**
+
+#### Stage 3.1 — Identity Registry & Authentication Architecture
+- Define a minimal central identity registry storing **only**:
+  - Sangini account ID
+  - Google provider ID (`sub`)
+  - Google email
+  - Normalized mobile number
+  - Registration status
+  - Necessary timestamps and security/session metadata
+- Enforce database-level uniqueness for Google provider ID and normalized mobile number.
+- Decide the identity registry database provider before implementation (**currently undecided**; do **not** assume the existing Upstash Redis rate-limiting integration is already an identity database).
+- Do **not** store household expenses, family data, preferences, vendor ledgers, Home Staff attendance, reminders, Hunar albums, or application settings in this registry.
+
+#### Stage 3.2 — Authentication & Registration
+- Intended authentication: **Google OAuth sign-in** (status: provisional / pending Google OAuth 2.0 Web Client ID and Client Secret).
+- Do **not** implement fake Google login or simulate successful authentication; if credentials are unavailable, retain only a clearly labelled non-production placeholder or disabled authentication entry point without creating insecure substitute accounts.
+- After successful Google authentication, check whether the identity already has a Sangini account.
+- For new or incomplete registrations, require a mobile number immediately (Google supplies the email identity — do not ask for email separately).
+- Normalize Indian mobile numbers consistently and enforce global uniqueness at the database level.
+- On conflict (number already linked to another account), show a safe conflict message without disclosing that account's information.
+- Make registration retry-safe and resumable.
+- **OTP verification is explicitly deferred** to a future phase; never label the mobile number as verified until OTP exists.
+- Avoid insecure self-service mobile number changes until a verified change flow exists.
+
+#### Stage 3.3 — Preserve and Integrate Hybrid Onboarding (Option 3)
+Authentication must precede the existing first-time user onboarding. After successful account activation, retain the approved Option 3 flow (matching `src/lib/onboarding.ts` and `src/app/page.tsx`):
+1. **Welcome screen:** Gujarati default, Name and optional City (prefill editable Name from Google profile where possible once real OAuth is live).
+2. **Meet Sangini AI:** Show a real sample prompt; allow **Skip**.
+3. Redirect to `/home`.
+4. Show the existing live 3-step `InteractiveMiniTour` (`Next`, `Back`, `Skip`).
+5. Keep contextual `SectionGuidanceTip` cards.
+6. Preserve **Replay Interactive Tour** in Profile.
+- Do **not** reintroduce mandatory family, vendor, expense, or food-preference setup during registration (food preferences remain progressively collected through Rasoi).
+- Returning users must not be forced through first-time onboarding again.
+
+#### Stage 3.4 — Account-Scoped Local Data Isolation
+- Wire the existing optional `accountId` persistence scope (`src/lib/persistence.ts`) to the authenticated Sangini account ID.
+- All personal household and application data remains **local-first** (no household-data cloud database or automatic sync in Phase 3).
+- Account switching and logout must lock the previous workspace and prevent cross-account exposure.
+- Logout must **not** delete local data; returning to the same account on the same device restores its existing local workspace.
+- A new device starts with an empty local workspace (no cross-device sync).
+- Offline functionality must **not** bypass authentication; preserve PWA offline functionality without exposing another account's data.
+- Clearly communicate that local data may be lost if browser storage or the device is lost or cleared.
+- Do **not** add cloud backup or household-data synchronization in Phase 3.
+
+### Phase 4 — Product Engineering & UX Improvements
+- Incremental modularisation of `src/app/chat/page.tsx`.
+- Multi-month Hisab comparison charts.
+- Unit-aware grocery consolidation.
+- Self-hosted Gujarati `.woff2` fonts.
+
+### Phase 5 — Mature Sangini Earning
+- Develop the guided learning journey.
+- Improve skill and service showcasing.
+- Preserve the separation between Sangini and the separate **Sangini Marketplace** product.
+- Never promise guaranteed orders, customers, employment, or income.
+
+### Future — Optional Cloud Services
+- Optional encrypted household-data backup/sync and cloud media storage (for Hunar & Organizer) remain separate from Phase 3 and require a separate explicit product and privacy decision.

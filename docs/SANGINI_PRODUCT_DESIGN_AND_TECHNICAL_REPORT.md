@@ -100,13 +100,22 @@ Supplied by the project owner prior to the inspected git commits:
 
 ---
 
-## 7. Data Architecture and Privacy
+## 7. Data Architecture, Authentication & Privacy
 
-- **Data separation (Phase 2.1):**
-  - **Category A (Personal user data):** Starts empty via `createCleanInitialState()` in `sangini_pwa_state_v1`. Existing `localStorage` data is safely preserved without overwriting.
+- **Authentication & registration status:**
+  - **Current implementation:** No Google OAuth, no normal-user authentication, and no identity registry exist. Optional `accountId` namespace validation exists in `src/lib/persistence.ts` but is not yet wired to authenticated users. Only founder VIP passcode verification (`/api/vip/verify`) exists for `/api/organize`.
+  - **Approved future design (Phase 3 — Proposed, Not Implemented):** Google OAuth sign-in (pending OAuth 2.0 Web Client ID & Client Secret; no fake login substitutes) backed by a **minimal central identity registry** (database provider **undecided**; Upstash Redis rate-limiter is not assumed to be an identity database) storing only Sangini account ID, Google `sub`, Google email, normalized globally unique Indian mobile number (**explicitly unverified until OTP exists in a future phase**), registration status, and required timestamps/security metadata. Zero household data enters the registry.
+- **Data separation (Phase 2.1 + Stage 1–1.2):**
+  - **Category A (Personal user data):** Starts empty via `createCleanInitialState()` in `localStorage`. Protected by versioned Web Locks clean-start (`sangini-clean-start-v1`) and fail-closed `runSafeStartupGate()`.
   - **Category B (App content):** General recipes, meal ideas, and guides are available immediately without pretending they were created by the user.
-  - **Category C (Demonstration content):** Strictly isolated in `sangini_demo_state_v1` via `enterDemoMode()`, clearly labelled with `DemoModeBanner`, and never copied into a normal user's account.
-- **Hybrid Onboarding (Option 3, Phase 2.1):** Step 1 Welcome (Gujarati default, Hindi/English selector, Name, optional City) → Step 2 Meet Sangini AI (real sample prompt or Skip) → `/home` with live 3-step `InteractiveMiniTour` (`Next`, `Back`, `Skip`, replayable from Profile) and dismissible `SectionGuidanceTip` cards.
+  - **Category C (Demonstration content):** Strictly isolated in the `demo` namespace via `enterDemoMode()`, clearly labelled with `DemoModeBanner`, and never copied into a normal user's account.
+- **Proposed Account-Scoped Local Isolation (Phase 3 — Not Implemented):**
+  - Wire existing `accountId` persistence scope to the authenticated Sangini account ID while keeping all household data strictly local-first (no cloud database or cross-device sync in Phase 3).
+  - Account switching/logout locks the previous workspace without deleting local data; returning to the same account on the same device restores its local workspace; new devices start empty.
+  - Offline PWA functionality must not bypass authentication or expose another account's workspace.
+- **Hybrid Onboarding (Option 3):**
+  - **Current implementation (`src/lib/onboarding.ts`, `src/app/page.tsx`):** Step 1 Welcome (Gujarati default, Hindi/English selector, Name, optional City — no fictional defaults) → Step 2 Meet Sangini AI (real sample prompt or Skip) → `/home` with live 3-step `InteractiveMiniTour` (`Next`, `Back`, `Skip`, replayable from Profile) and dismissible `SectionGuidanceTip` cards.
+  - **Approved Phase 3 integration (Not Implemented):** Authentication and unique mobile registration precede Option 3; Name is prefilled (and editable) from the Google profile where available; no mandatory family/vendor/expense/food-preference forms during registration; returning users skip first-time onboarding.
 - **Financial & Privacy rules (Phase 2.1):**
   - `monthlyTotal`, `todayTotal`, and `categoryTotals` are computed strictly for the **current local calendar month** via `src/lib/dateFinance.ts`.
   - Hardcoded UPI IDs (`patel.kirana@upi`, `meera.khakhra@upi`) removed; UPI button disabled until a verified vendor UPI ID exists.
@@ -151,7 +160,7 @@ Verified commit timeline lives in [CHANGELOG.md](./CHANGELOG.md). Summary:
 | Home Staff | Complete for prototype (Stage 2.3) | Separate `/staff` page + prominent `/home` daily attendance card |
 | Sangini Earning | Entry screen complete | Full learning journey is future scope |
 | Security (VIP & Rate Limit) | Hardened in Phase 2 | Requires env vars (`FOUNDER_VIP_CODE`, Upstash Redis) in Vercel production |
-| Backend / Cloud Sync | Planned (Not implemented) | Prototype is 100% client-side `localStorage` |
+| Backend / Auth / Cloud Sync | Not implemented (Phase 3 Proposed) | Phase 3 covers Google OAuth (pending creds), minimal identity registry (provider undecided), and local account isolation — **no cloud household-data sync** |
 | 50-User Field Testing | Planned (Not completed) | Target group in Jetpur, Gujarat |
 
 ---
@@ -170,7 +179,11 @@ Verified commit timeline lives in [CHANGELOG.md](./CHANGELOG.md). Summary:
 
 ## 13. Roadmap
 
-See [ROADMAP.md](./ROADMAP.md) for current, completed, and proposed future phases.
+See [ROADMAP.md](./ROADMAP.md) for completed stages and the official revised proposed sequence:
+- **Phase 3 (Proposed — Not Implemented):** Authentication-Ready Onboarding & Local Account Isolation (Stages 3.1–3.4).
+- **Phase 4 (Proposed — Not Implemented):** Product Engineering & UX Improvements (`chat/page.tsx` modularisation, multi-month Hisab charts, unit-aware grocery consolidation, self-hosted Gujarati `.woff2` fonts).
+- **Phase 5 (Proposed — Not Implemented):** Mature Sangini Earning (guided learning, skill showcasing, separate Sangini Marketplace boundary).
+- **Future (Separate Decision):** Optional encrypted household-data backup/sync and cloud media storage.
 
 ---
 
