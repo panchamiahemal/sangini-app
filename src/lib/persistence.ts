@@ -16,6 +16,43 @@ export const LEGACY_QUARANTINE_KEY = "sangini_legacy_quarantine_v2";
 export const LEGACY_BACKUP_PREFIX = "sangini_legacy_backup_v2_";
 export const QUARANTINE_CHANGE_EVENT = "sangini-quarantine-changed";
 
+export const CLEAN_START_VERSION = 1;
+export const CLEAN_START_META_KEY = "sangini_clean_start_v1";
+
+export type CleanStartStatus =
+  | "not_started"
+  | "in_progress"
+  | "completed"
+  | "failed";
+
+export interface CleanStartMeta {
+  version: number;
+  status: CleanStartStatus;
+  startedAt: string;
+  completedAt?: string;
+  failedAt?: string;
+  failedKey?: string;
+  lastError?: string;
+  removedKeys: string[];
+}
+
+export interface CleanStartReport {
+  ok: boolean;
+  status: CleanStartStatus;
+  hydrationAllowed: boolean;
+  ran: boolean;
+  recoveredFromPartial: boolean;
+  removedKeys: string[];
+  error?: string;
+  failedKey?: string;
+  meta: CleanStartMeta;
+}
+
+export interface StorageNamespace {
+  mode: StorageMode;
+  accountId?: string | null;
+}
+
 export const STORAGE_KEYS = {
   mainState: {
     normal: "sangini_pwa_state_v1",
@@ -199,40 +236,71 @@ export function setActiveStorageMode(mode: StorageMode): void {
   }
 }
 
+/**
+ * Validate a future authenticated account identifier for local namespace isolation.
+ * Returns null when absent, blank, or invalid — never invents a fake account ID.
+ */
+export function normalizeAccountScope(accountId?: string | null): string | null {
+  if (typeof accountId !== "string") return null;
+  const trimmed = accountId.trim();
+  if (!/^[a-zA-Z0-9_-]{3,64}$/.test(trimmed)) return null;
+  return trimmed;
+}
+
+/**
+ * Resolve a storage key with full mode isolation and optional future account scoping.
+ * - Demo Mode ALWAYS uses isolated `STORAGE_KEYS[key].demo` (never mixes with any account).
+ * - Normal Mode with no accountId preserves existing unscoped `STORAGE_KEYS[key].normal` keys.
+ * - Normal Mode with a verified accountId prefixes `sangini_acct_<accountId>_` for future isolation.
+ */
 export function resolveStorageKey(
   key: NamespacedKey,
-  explicitMode?: StorageMode
+  explicitMode?: StorageMode,
+  accountId?: string | null
 ): string {
   const mode = explicitMode ?? getActiveStorageMode();
-  return STORAGE_KEYS[key][mode];
+  if (mode === "demo") {
+    return STORAGE_KEYS[key].demo;
+  }
+  const normalizedAccount = normalizeAccountScope(accountId);
+  if (normalizedAccount) {
+    return `sangini_acct_${normalizedAccount}_${STORAGE_KEYS[key].normal}`;
+  }
+  return STORAGE_KEYS[key].normal;
 }
 
 export function readNamespacedItemStrict(
   key: NamespacedKey,
-  explicitMode?: StorageMode
+  explicitMode?: StorageMode,
+  accountId?: string | null
 ): StorageOpResult<string | null> {
   if (typeof window === "undefined") {
     return { ok: true, value: null };
   }
-  return safeGetItem(resolveStorageKey(key, explicitMode));
+  return safeGetItem(resolveStorageKey(key, explicitMode, accountId));
 }
 
 export function readNamespacedItem(
   key: NamespacedKey,
-  explicitMode?: StorageMode
+  explicitMode?: StorageMode,
+  accountId?: string | null
 ): string | null {
-  const res = readNamespacedItemStrict(key, explicitMode);
+  const res = readNamespacedItemStrict(key, explicitMode, accountId);
   return res.ok ? (res.value ?? null) : null;
 }
 
 export function writeNamespacedItem(
   key: NamespacedKey,
   value: string,
-  explicitMode?: StorageMode
+  explicitMode?: StorageMode,
+  accountId?: string | null
 ): void {
   if (typeof window === "undefined") return;
   try {
-    window.localStorage.setItem(resolveStorageKey(key, explicitMode), value);
+    window.localStorage.setItem(
+      resolveStorageKey(key, explicitMode, accountId),
+      value
+    );
   } catch {
     // ignore quota errors for non-migration writes
   }
@@ -240,14 +308,269 @@ export function writeNamespacedItem(
 
 export function removeNamespacedItem(
   key: NamespacedKey,
-  explicitMode?: StorageMode
+  explicitMode?: StorageMode,
+  accountId?: string | null
 ): void {
   if (typeof window === "undefined") return;
   try {
-    window.localStorage.removeItem(resolveStorageKey(key, explicitMode));
+    window.localStorage.removeItem(
+      resolveStorageKey(key, explicitMode, accountId)
+    );
   } catch {
     // ignore errors
   }
+}
+
+/**
+ * Explicit allowlist of obsolete Sangini-owned localStorage keys cleared by the
+ * one-time Stage 1 clean start. Never uses `localStorage.clear()` or touches
+ * unrelated browser/third-party keys, PWA caches, or app configuration.
+ */
+export function getCleanStartTargetKeys(): string[] {
+  const targets: string[] = [];
+  for (const key of ALL_NAMESPACED_KEYS) {
+    targets.push(STORAGE_KEYS[key].normal);
+    targets.push(STORAGE_KEYS[key].demo);
+  }
+  targets.push(MIGRATION_META_KEY);
+  targets.push(LEGACY_QUARANTINE_KEY);
+  for (const key of ALL_NAMESPACED_KEYS) {
+    targets.push(`${LEGACY_BACKUP_PREFIX}${key}`);
+  }
+  return targets;
+}
+
+export function readCleanStartMeta(): CleanStartMeta | null {
+  if (typeof window === "undefined") return null;
+  const rawRes = safeGetItem(CLEAN_START_META_KEY);
+  if (!rawRes.ok || !rawRes.value) return null;
+  try {
+    const parsed = JSON.parse(rawRes.value) as Partial<CleanStartMeta>;
+    const valid: CleanStartStatus[] = [
+      "not_started",
+      "in_progress",
+      "completed",
+      "failed",
+    ];
+    if (
+      typeof parsed.version !== "number" ||
+      !parsed.status ||
+      !valid.includes(parsed.status)
+    ) {
+      return null;
+    }
+    return {
+      version: parsed.version,
+      status: parsed.status,
+      startedAt:
+        typeof parsed.startedAt === "string"
+          ? parsed.startedAt
+          : new Date().toISOString(),
+      completedAt:
+        typeof parsed.completedAt === "string" ? parsed.completedAt : undefined,
+      failedAt: typeof parsed.failedAt === "string" ? parsed.failedAt : undefined,
+      failedKey: typeof parsed.failedKey === "string" ? parsed.failedKey : undefined,
+      lastError: typeof parsed.lastError === "string" ? parsed.lastError : undefined,
+      removedKeys: Array.isArray(parsed.removedKeys) ? parsed.removedKeys : [],
+    };
+  } catch {
+    return null;
+  }
+}
+
+function writeCleanStartMeta(meta: CleanStartMeta): StorageOpResult {
+  const res = writeAndVerifyItem(CLEAN_START_META_KEY, JSON.stringify(meta));
+  if (!res.ok) {
+    return { ok: false, error: `clean_start_meta_write_failed:${res.error}` };
+  }
+  return { ok: true };
+}
+
+/**
+ * One-time versioned clean-start reset removing ONLY explicit obsolete Sangini-owned
+ * user/test/demo/legacy keys.
+ *
+ * Guarantees:
+ *  - Runs exactly once per version; subsequent launches are strict no-ops.
+ *  - Never calls `localStorage.clear()` or touches unrelated browser keys / PWA caches.
+ *  - Aborts BEFORE deleting any key if initial `in_progress` marker cannot be written & verified.
+ *  - Every deletion is verified via read-back (`getItem(key) === null`).
+ *  - Safe to retry after interruption or storage failure.
+ *  - Blocks hydration (`hydrationAllowed: false`) on any failure.
+ */
+export function runOneTimeCleanStart(): CleanStartReport {
+  const nowIso = new Date().toISOString();
+  const baseMeta: CleanStartMeta = {
+    version: CLEAN_START_VERSION,
+    status: "not_started",
+    startedAt: nowIso,
+    removedKeys: [],
+  };
+
+  if (typeof window === "undefined") {
+    return {
+      ok: true,
+      status: "completed",
+      hydrationAllowed: true,
+      ran: false,
+      recoveredFromPartial: false,
+      removedKeys: [],
+      meta: { ...baseMeta, status: "completed", completedAt: nowIso },
+    };
+  }
+
+  const metaRead = safeGetItem(CLEAN_START_META_KEY);
+  if (!metaRead.ok) {
+    return {
+      ok: false,
+      status: "failed",
+      hydrationAllowed: false,
+      ran: true,
+      recoveredFromPartial: false,
+      removedKeys: [],
+      error: metaRead.error,
+      failedKey: CLEAN_START_META_KEY,
+      meta: {
+        ...baseMeta,
+        status: "failed",
+        failedAt: nowIso,
+        failedKey: CLEAN_START_META_KEY,
+        lastError: metaRead.error,
+      },
+    };
+  }
+
+  const existing = readCleanStartMeta();
+  if (
+    existing &&
+    existing.version >= CLEAN_START_VERSION &&
+    existing.status === "completed"
+  ) {
+    return {
+      ok: true,
+      status: "completed",
+      hydrationAllowed: true,
+      ran: false,
+      recoveredFromPartial: false,
+      removedKeys: [],
+      meta: existing,
+    };
+  }
+
+  const recoveredFromPartial =
+    existing !== null &&
+    (existing.status === "in_progress" || existing.status === "failed");
+
+  const meta: CleanStartMeta = recoveredFromPartial
+    ? {
+        ...existing,
+        version: CLEAN_START_VERSION,
+        status: "in_progress",
+        failedAt: undefined,
+        failedKey: undefined,
+        lastError: undefined,
+      }
+    : { ...baseMeta, status: "in_progress" };
+
+  const failCleanStart = (failedKey: string, error: string): CleanStartReport => {
+    const failedMeta: CleanStartMeta = {
+      ...meta,
+      status: "failed",
+      failedAt: new Date().toISOString(),
+      failedKey,
+      lastError: error,
+    };
+    // Best effort: persist failed state without hiding the real error
+    writeCleanStartMeta(failedMeta);
+    return {
+      ok: false,
+      status: "failed",
+      hydrationAllowed: false,
+      ran: true,
+      recoveredFromPartial,
+      removedKeys: [...meta.removedKeys],
+      error,
+      failedKey,
+      meta: failedMeta,
+    };
+  };
+
+  // Step 1: Write & verify `in_progress` marker BEFORE deleting any key
+  const initRes = writeCleanStartMeta(meta);
+  if (!initRes.ok) {
+    return {
+      ok: false,
+      status: "failed",
+      hydrationAllowed: false,
+      ran: true,
+      recoveredFromPartial,
+      removedKeys: [],
+      error: initRes.error,
+      failedKey: CLEAN_START_META_KEY,
+      meta: {
+        ...meta,
+        status: "failed",
+        failedAt: new Date().toISOString(),
+        failedKey: CLEAN_START_META_KEY,
+        lastError: initRes.error,
+      },
+    };
+  }
+
+  // Step 2: Explicitly delete & verify ONLY Sangini-owned obsolete keys
+  const targets = getCleanStartTargetKeys();
+  for (const targetKey of targets) {
+    const readRes = safeGetItem(targetKey);
+    if (!readRes.ok) {
+      return failCleanStart(targetKey, readRes.error || "read_failed");
+    }
+    if (readRes.value === null) continue;
+
+    const rmRes = removeAndVerifyItem(targetKey);
+    if (!rmRes.ok) {
+      return failCleanStart(targetKey, rmRes.error || "remove_failed");
+    }
+    if (!meta.removedKeys.includes(targetKey)) {
+      meta.removedKeys.push(targetKey);
+    }
+    const progressRes = writeCleanStartMeta(meta);
+    if (!progressRes.ok) {
+      return failCleanStart(CLEAN_START_META_KEY, progressRes.error || "progress_meta_failed");
+    }
+  }
+
+  // Step 3: Persist & read-back verify final `completed` marker
+  const completedMeta: CleanStartMeta = {
+    ...meta,
+    status: "completed",
+    completedAt: new Date().toISOString(),
+    failedAt: undefined,
+    failedKey: undefined,
+    lastError: undefined,
+  };
+  const finalRes = writeCleanStartMeta(completedMeta);
+  if (!finalRes.ok) {
+    return failCleanStart(CLEAN_START_META_KEY, finalRes.error || "final_meta_failed");
+  }
+
+  const verifiedFinal = readCleanStartMeta();
+  if (
+    !verifiedFinal ||
+    verifiedFinal.version < CLEAN_START_VERSION ||
+    verifiedFinal.status !== "completed"
+  ) {
+    return failCleanStart(CLEAN_START_META_KEY, "final_clean_start_status_mismatch");
+  }
+
+  return {
+    ok: true,
+    status: "completed",
+    hydrationAllowed: true,
+    ran: true,
+    recoveredFromPartial,
+    removedKeys: [...verifiedFinal.removedKeys],
+    meta: verifiedFinal,
+  };
 }
 
 export function readAppItem(key: AppKey): string | null {

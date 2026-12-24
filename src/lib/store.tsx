@@ -250,8 +250,8 @@ export function SanginiProvider({ children }: { children: React.ReactNode }) {
         setPersistenceAllowed(false);
         setHydrated(false);
         setStorageBlocked({
-          status: gate.migration.status,
-          error: gate.error || "migration_failed",
+          status: !gate.cleanStart.ok ? gate.cleanStart.status : gate.migration.status,
+          error: gate.error || "storage_safety_failed",
         });
         return;
       }
@@ -1636,8 +1636,8 @@ export function SanginiProvider({ children }: { children: React.ReactNode }) {
       setPersistenceAllowed(false);
       setHydrated(false);
       setStorageBlocked({
-        status: gate.migration.status,
-        error: gate.error || "migration_failed",
+        status: !gate.cleanStart.ok ? gate.cleanStart.status : gate.migration.status,
+        error: gate.error || "storage_safety_failed",
       });
       setIsDemoMode(false);
       setIsLocked(false);

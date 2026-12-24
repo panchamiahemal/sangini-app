@@ -1,5 +1,7 @@
 import { describe, it, expect, beforeEach } from "vitest";
 import {
+  CLEAN_START_META_KEY,
+  CLEAN_START_VERSION,
   clearDemoNamespaceOnly,
   getLegacyBackup,
   getLegacyQuarantine,
@@ -81,6 +83,17 @@ describe("Phase 2.1.3 — Migration failure injection & recovery", () => {
       sessionStorage: session.storage,
       dispatchEvent: () => true,
     };
+    // Simulate post-clean-start state when testing retained migration/quarantine safeguards
+    fs.map.set(
+      CLEAN_START_META_KEY,
+      JSON.stringify({
+        version: CLEAN_START_VERSION,
+        status: "completed",
+        startedAt: "2026-12-24T00:00:00.000Z",
+        completedAt: "2026-12-24T00:00:00.000Z",
+        removedKeys: [],
+      })
+    );
   });
 
   const makeAmbiguousMain = () =>
