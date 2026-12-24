@@ -71,10 +71,30 @@ const EXPENSE_CATEGORIES: ExpenseCategory[] = [
 
 function formatTime(iso: string) {
   try {
-    return new Date(iso).toLocaleTimeString("en-IN", {
+    const dt = new Date(iso);
+    if (Number.isNaN(dt.getTime())) return "";
+    const now = new Date();
+    const sameDay =
+      dt.getFullYear() === now.getFullYear() &&
+      dt.getMonth() === now.getMonth() &&
+      dt.getDate() === now.getDate();
+    const yesterday = new Date(now);
+    yesterday.setDate(now.getDate() - 1);
+    const isYesterday =
+      dt.getFullYear() === yesterday.getFullYear() &&
+      dt.getMonth() === yesterday.getMonth() &&
+      dt.getDate() === yesterday.getDate();
+    const timeStr = dt.toLocaleTimeString("en-IN", {
       hour: "numeric",
       minute: "2-digit",
     });
+    if (sameDay) return `Today, ${timeStr}`;
+    if (isYesterday) return `Yesterday, ${timeStr}`;
+    const dateStr = dt.toLocaleDateString("en-IN", {
+      day: "numeric",
+      month: "short",
+    });
+    return `${dateStr}, ${timeStr}`;
   } catch {
     return "";
   }
@@ -83,11 +103,13 @@ function formatTime(iso: string) {
 function ReceiptCard({
   expense,
   monthlyTotal,
+  timestampLabel,
   onUpdate,
   onUndo,
 }: {
   expense: ExpenseEntry;
   monthlyTotal: number;
+  timestampLabel?: string;
   onUpdate: (patch: Partial<Pick<ExpenseEntry, "title" | "amount" | "category">>) => void;
   onUndo: () => void;
 }) {
@@ -195,6 +217,11 @@ function ReceiptCard({
             </button>
           </div>
         </>
+      )}
+      {timestampLabel && (
+        <p className="mt-1.5 text-right text-[10px] text-on-surface-variant tabular-nums">
+          {timestampLabel}
+        </p>
       )}
     </article>
   );
@@ -468,8 +495,13 @@ export default function ChatHubPage() {
 
   const handlePinClick = () => {
     if (!state.profile.pinEnabled) {
+      if (!/^\d{4}$/.test(state.profile.pinCode)) {
+        setVoiceNotice("Set a 4-digit PIN in Profile -> Privacy Lock first.");
+        setTimeout(() => setVoiceNotice(null), 3200);
+        return;
+      }
       updateProfile({ pinEnabled: true });
-      setVoiceNotice(`4-Digit PIN Lock enabled (PIN: ${state.profile.pinCode}). Tap again to lock.`);
+      setVoiceNotice("4-Digit PIN Lock enabled. Tap again to lock.");
       setTimeout(() => setVoiceNotice(null), 3200);
       return;
     }
@@ -748,18 +780,24 @@ export default function ChatHubPage() {
                     Sangini • Daily Chat
                   </span>
                   <span className="shrink-0 text-[11px] font-medium text-success tabular-nums">
-                    10:42 AM
+                    {state.chat.length > 0
+                      ? formatTime(state.chat[state.chat.length - 1].timestamp)
+                      : ""}
                   </span>
                 </div>
                 <div className="mt-0.5 flex items-center justify-between gap-2">
                   <p className="truncate text-[13px] text-on-surface-variant">
-                    Quick check-in, {firstName}: which food tradition...
+                    {state.chat.length > 0
+                      ? state.chat[state.chat.length - 1].text
+                      : "No messages yet. Tap to talk with Sangini."}
                   </p>
                   <div className="flex shrink-0 items-center gap-1.5">
                     <Pin className="h-3.5 w-3.5 text-on-surface-variant" />
-                    <span className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-voice-mic text-[11px] font-semibold text-on-surface tabular-nums">
-                      2
-                    </span>
+                    {state.chat.length > 0 && (
+                      <span className="inline-flex h-5 min-w-[20px] items-center justify-center rounded-full bg-voice-mic px-1 text-[11px] font-semibold text-on-surface tabular-nums">
+                        {state.chat.length}
+                      </span>
+                    )}
                   </div>
                 </div>
               </div>
@@ -782,18 +820,15 @@ export default function ChatHubPage() {
                     Aaj Ki Rasoi
                   </span>
                   <span className="shrink-0 text-[11px] font-medium text-success tabular-nums">
-                    9:30 AM
+                    Rasoi
                   </span>
                 </div>
                 <div className="mt-0.5 flex items-center justify-between gap-2">
                   <p className="truncate text-[13px] text-on-surface-variant">
-                    Ekadashi: Sabudana Khichdi &amp; Curd • ₹85
+                    Daily menu, Tithi &amp; Family Poll
                   </p>
                   <div className="flex shrink-0 items-center gap-1.5">
                     <Pin className="h-3.5 w-3.5 text-on-surface-variant" />
-                    <span className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-voice-mic text-[11px] font-semibold text-on-surface tabular-nums">
-                      1
-                    </span>
                   </div>
                 </div>
               </div>
@@ -845,10 +880,12 @@ export default function ChatHubPage() {
                   <span className="truncate text-[15px] font-semibold text-on-surface">
                     Organizer
                   </span>
-                  <span className="shrink-0 text-[11px] text-on-surface-variant">Yesterday</span>
+                  <span className="shrink-0 text-[11px] text-on-surface-variant">
+                    AI Vision
+                  </span>
                 </div>
                 <p className="mt-0.5 truncate text-[13px] text-on-surface-variant">
-                  Kitchen makeover ready • 1 free scan left
+                  Snap a photo for Before/After organizing steps
                 </p>
               </div>
             </Link>
@@ -1292,159 +1329,31 @@ export default function ChatHubPage() {
       )}
 
       <main className="flex flex-1 flex-col gap-3 overflow-y-auto px-3 pb-36 pt-4">
-        {/* Date / Tithi & Season Pill */}
-        <div className="flex flex-col items-center gap-1">
-          <span className="rounded-full bg-surface-container px-3 py-1 text-[11px] font-medium text-on-surface-variant shadow-sm">
-            TODAY • SHRAVANA EKADASHI • {season.emoji} {season.label.split(" • ")[0]}
-          </span>
-        </div>
-
-        {/* Timely Sangini Meal-Picker Notification Card (Live Clock + Demo Preview) */}
-        <div className="max-w-[94%] self-start rounded-2xl rounded-tl-sm border border-secondary/35 bg-saffron-soft p-3.5 shadow-sm">
-          <div className="mb-1 flex items-center justify-between gap-2">
-            <span className="inline-flex items-center gap-1 rounded-full bg-secondary px-2 py-0.5 text-[10px] font-semibold text-white">
-              <Bell className="h-3 w-3" />
-              {timelyAlert.title}
-            </span>
-            <button
-              type="button"
-              onClick={() => setAlertSheetOpen(true)}
-              className="text-[10px] font-semibold text-secondary underline"
-            >
-              Preview Timely Meal Alert
-            </button>
-          </div>
-          <p className="text-sm font-semibold leading-snug text-on-surface">
-            {timelyAlert.message}
-          </p>
-          <div className="mt-2.5 flex flex-wrap items-center gap-2">
-            <Link
-              href="/rasoi"
-              className="inline-flex min-h-[36px] items-center rounded-full bg-primary px-3.5 text-[11px] font-semibold text-white"
-            >
-              View Full Thali
-            </Link>
-            <button
-              type="button"
-              onClick={handleFamilyPoll}
-              className="inline-flex min-h-[36px] items-center gap-1 rounded-full border border-primary/25 bg-white px-3 text-[11px] font-semibold text-primary"
-            >
-              <Share2 className="h-3.5 w-3.5" />
-              Send Family Poll
-            </button>
-            <span className="text-[10px] font-medium text-secondary">
-              {foodType} mode
-            </span>
-          </div>
-        </div>
-
-        {/* Progressive 1-Question Check-In */}
-        <div className="max-w-[88%] self-start rounded-2xl rounded-tl-sm border border-outline-variant bg-bubble-incoming p-3.5 shadow-sm">
-          <p className="text-sm text-on-surface">
-            Quick check-in, {firstName}: which food tradition does your family follow?
-          </p>
-          <div className="mt-2.5 flex flex-wrap gap-1.5">
-            {DIETARY_CHIPS.map((pref) => {
-              const active = state.profile.dietary.includes(pref);
-              return (
-                <button
-                  key={pref}
-                  type="button"
-                  onClick={() => toggleDietary(pref)}
-                  className={`rounded-full border px-3 py-1 text-xs font-medium transition ${
-                    active
-                      ? "border-primary bg-mint-soft text-primary"
-                      : "border-outline-variant bg-surface-container-lowest text-on-surface"
-                  }`}
-                >
-                  {pref}
-                </button>
-              );
-            })}
-          </div>
-        </div>
-
-        {/* Photo-backed MealSuggestionCard (strictly respects meal type & food preference) */}
-        <article className="max-w-[92%] self-start rounded-2xl rounded-tl-sm border border-outline-variant bg-bubble-incoming p-3.5 shadow-sm">
-          <div className="mb-2 flex items-center justify-between gap-2">
-            <span className="rounded-full bg-saffron-soft px-2.5 py-0.5 text-[11px] font-medium text-secondary">
-              {topMealPick.dietBadge} • {season.emoji}
-            </span>
-            <span className="text-[11px] text-on-surface-variant tabular-nums">
-              {topMealPick.meta}
-            </span>
-          </div>
-          <img
-            src={topMealPick.image}
-            alt={topMealPick.name}
-            className="h-36 w-full rounded-xl object-cover"
-          />
-          <h3 className="mt-2 text-base font-semibold text-on-surface">
-            {topMealPick.name}
-          </h3>
-          <p className="text-xs text-on-surface-variant">
-            Home cook cost:{" "}
-            <span className="font-mono font-semibold text-success tabular-nums">
-              ₹{topMealPick.homeCost}
-            </span>{" "}
-            • Order-in est:{" "}
-            <span className="font-mono font-semibold text-on-surface tabular-nums">
-              ₹{topMealPick.orderCost}
-            </span>
-          </p>
-          <div className="mt-3 flex flex-wrap gap-2">
-            <a
-              href={`https://www.youtube.com/results?search_query=${encodeURIComponent(
-                `${topMealPick.name} recipe`
-              )}`}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-full bg-primary px-3.5 text-xs font-semibold text-white"
-            >
-              <Play className="h-3.5 w-3.5" />
-              Play Recipe
-            </a>
-            <button
-              type="button"
-              onClick={handleFamilyPoll}
-              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-full bg-saffron-soft px-3.5 text-xs font-semibold text-secondary"
-            >
-              <Share2 className="h-3.5 w-3.5" />
-              Family Poll
-            </button>
-          </div>
-        </article>
-
-        {/* OrganizedRoomCard Preview */}
-        <Link
-          href="/organizer"
-          className="max-w-[92%] self-start rounded-2xl rounded-tl-sm border border-outline-variant bg-bubble-incoming p-3.5 shadow-sm transition active:scale-[0.99]"
-        >
-          <div className="mb-2 flex items-center justify-between">
-            <h3 className="text-sm font-semibold text-on-surface">Kitchen Makeover</h3>
-            <span className="rounded-full bg-mint-soft px-2.5 py-0.5 text-[11px] font-medium text-primary">
-              AI Ready
-            </span>
-          </div>
-          <img
-            src={STITCH_MEDIA.kitchenAfter}
-            alt="Organized Indian kitchen counter with labeled steel dabbas"
-            className="h-32 w-full rounded-xl object-cover"
-          />
-          <p className="mt-2 text-xs text-on-surface-variant">
-            3 easy steps to group steel dabbas and free up prep space. Tap to compare Before/After →
-          </p>
-        </Link>
-
-        {/* Dynamic Chat Stream (Voice/Text entries & live Receipts) */}
-        {state.chat
-          .filter((m) => m.kind !== "tithi" && m.kind !== "dishes")
-          .filter(
-            (m) =>
-              !threadSearch.trim() ||
-              m.text.toLowerCase().includes(threadSearch.trim().toLowerCase())
-          )
-          .map((msg) => {
+        {/* Dynamic Chat Stream (Voice/Text entries, reminders & live Receipts — zero hardcoded sample cards) */}
+        {(() => {
+          const visibleMessages = state.chat
+            .filter((m) => m.kind !== "tithi" && m.kind !== "dishes")
+            .filter(
+              (m) =>
+                !threadSearch.trim() ||
+                m.text.toLowerCase().includes(threadSearch.trim().toLowerCase())
+            );
+          if (visibleMessages.length === 0) {
+            return (
+              <div className="my-auto flex flex-col items-center justify-center px-6 py-16 text-center">
+                <p className="text-sm font-semibold text-on-surface">
+                  {threadSearch.trim()
+                    ? "No matching messages found."
+                    : state.profile.language === "gu" || state.profile.language === "gujlish"
+                    ? "કોઈ સંદેશ નથી. નીચે લખીને અથવા માઈક દબાવીને સંગીની સાથે વાત કરો."
+                    : state.profile.language === "hi" || state.profile.language === "hinglish"
+                    ? "अभी कोई संदेश नहीं है। नीचे लिखकर या माइक दबाकर संगीनी से बात करें।"
+                    : "No messages yet. Type or tap the mic below to chat with Sangini."}
+                </p>
+              </div>
+            );
+          }
+          return visibleMessages.map((msg) => {
             if (msg.sender === "user") {
               return (
                 <div key={msg.id} className="flex justify-end">
@@ -1470,6 +1379,7 @@ export default function ChatHubPage() {
                   <ReceiptCard
                     expense={expense}
                     monthlyTotal={monthlyTotal}
+                    timestampLabel={formatTime(msg.timestamp)}
                     onUpdate={(patch) => updateExpense(expense.id, patch)}
                     onUndo={() => deleteExpense(expense.id)}
                   />
@@ -1484,6 +1394,7 @@ export default function ChatHubPage() {
                     mealTime={msg.mealReminder.mealTime}
                     forTomorrow={msg.mealReminder.forTomorrow}
                     dayIndex={msg.mealReminder.dayIndex}
+                    timestampLabel={formatTime(msg.timestamp)}
                   />
                 </div>
               );
@@ -1587,6 +1498,9 @@ export default function ChatHubPage() {
                         )}
                       </div>
                     )}
+                    <p className="mt-1.5 text-right text-[10px] text-on-surface-variant tabular-nums">
+                      {formatTime(msg.timestamp)}
+                    </p>
                   </div>
                 </div>
               );
@@ -1692,6 +1606,9 @@ export default function ChatHubPage() {
                         Cooked Today: {ci.chosenDish}
                       </p>
                     )}
+                    <p className="mt-1.5 text-right text-[10px] text-on-surface-variant tabular-nums">
+                      {formatTime(msg.timestamp)}
+                    </p>
                   </div>
                 </div>
               );
@@ -1846,6 +1763,9 @@ export default function ChatHubPage() {
                         Noted in Smart Rasoi memory.
                       </p>
                     )}
+                    <p className="mt-1.5 text-right text-[10px] text-on-surface-variant tabular-nums">
+                      {formatTime(msg.timestamp)}
+                    </p>
                   </div>
                 </div>
               );
@@ -1932,6 +1852,9 @@ export default function ChatHubPage() {
                         </button>
                       </div>
                     )}
+                    <p className="mt-1.5 text-right text-[10px] text-on-surface-variant tabular-nums">
+                      {formatTime(msg.timestamp)}
+                    </p>
                   </div>
                 </div>
               );
@@ -2075,6 +1998,9 @@ export default function ChatHubPage() {
                         Completed
                       </p>
                     )}
+                    <p className="mt-1.5 text-right text-[10px] text-on-surface-variant tabular-nums">
+                      {formatTime(msg.timestamp)}
+                    </p>
                   </div>
                 </div>
               );
@@ -2140,6 +2066,9 @@ export default function ChatHubPage() {
                       >
                         View &amp; Download After Photo
                       </Link>
+                      <p className="pt-0.5 text-right text-[10px] text-on-surface-variant tabular-nums">
+                        {formatTime(msg.timestamp)}
+                      </p>
                     </div>
                   </div>
                 </div>
@@ -2178,6 +2107,9 @@ export default function ChatHubPage() {
                     >
                       📖 Open Full App Guide
                     </Link>
+                    <p className="mt-1.5 text-right text-[10px] text-on-surface-variant tabular-nums">
+                      {formatTime(msg.timestamp)}
+                    </p>
                   </div>
                 </div>
               );
@@ -2188,6 +2120,9 @@ export default function ChatHubPage() {
                 <div key={msg.id} className="flex flex-col items-start gap-2">
                   <div className="max-w-[90%] rounded-2xl rounded-tl-sm border border-primary/20 bg-bubble-incoming p-3.5 text-sm leading-relaxed text-on-surface shadow-sm">
                     <p>{msg.text}</p>
+                    <p className="mt-1 text-right text-[10px] text-on-surface-variant tabular-nums">
+                      {formatTime(msg.timestamp)}
+                    </p>
                   </div>
                   <div className="flex flex-wrap gap-1.5">
                     <Link
@@ -2221,6 +2156,9 @@ export default function ChatHubPage() {
                       ✓ {msg.noteTag || "Note Saved"}
                     </span>
                     <p className="mt-1 text-sm text-on-surface">{msg.text}</p>
+                    <p className="mt-1 text-right text-[10px] text-on-surface-variant tabular-nums">
+                      {formatTime(msg.timestamp)}
+                    </p>
                   </div>
                 </div>
               );
@@ -2229,11 +2167,15 @@ export default function ChatHubPage() {
             return (
               <div key={msg.id} className="flex justify-start">
                 <div className="max-w-[86%] rounded-2xl rounded-tl-sm border border-outline-variant bg-bubble-incoming px-3.5 py-2.5 text-sm text-on-surface shadow-sm">
-                  {msg.text}
+                  <p>{msg.text}</p>
+                  <p className="mt-1 text-right text-[10px] text-on-surface-variant tabular-nums">
+                    {formatTime(msg.timestamp)}
+                  </p>
                 </div>
               </div>
             );
-          })}
+          });
+        })()}
 
         <div ref={bottomRef} />
       </main>

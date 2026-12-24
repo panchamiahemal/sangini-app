@@ -17,10 +17,12 @@ export function MealReminderChatCard({
   mealTime,
   forTomorrow,
   dayIndex,
+  timestampLabel,
 }: {
   mealTime: MealSlotKey;
   forTomorrow: boolean;
   dayIndex: number;
+  timestampLabel?: string;
 }) {
   const { state } = useSangini();
   const [selectedIdx, setSelectedIdx] = useState(0);
@@ -137,6 +139,11 @@ export function MealReminderChatCard({
       >
         Open Full Thali Menu
       </Link>
+      {timestampLabel && (
+        <p className="mt-1.5 text-right text-[10px] text-on-surface-variant tabular-nums">
+          {timestampLabel}
+        </p>
+      )}
     </article>
   );
 }

@@ -893,28 +893,11 @@ export function SanginiProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const clearChat = useCallback(() => {
-    setState((prev) => {
-      const lang = prev.profile.language;
-      const freshGreeting =
-        lang === "gu" || lang === "gujlish"
-          ? "નમસ્તે! નવી શરૂઆત માટે તૈયાર છું. આજે રસોઈ કે ઘર હિસાબમાં શું મદદ કરું?"
-          : lang === "hi" || lang === "hinglish"
-          ? "नमस्ते! नई शुरुआत के लिए तैयार हूँ। आज रसोई या घर हिसाब में क्या मदद करूँ?"
-          : "Hello! Fresh start ready. How can I help you with meals or Ghar Hisab today?";
-      return {
-        ...prev,
-        chat: [
-          {
-            id: `msg-welcome-${Date.now()}`,
-            sender: "sangini",
-            kind: "text",
-            text: freshGreeting,
-            timestamp: new Date().toISOString(),
-          },
-        ],
-        lastUpdated: new Date().toISOString(),
-      };
-    });
+    setState((prev) => ({
+      ...prev,
+      chat: [],
+      lastUpdated: new Date().toISOString(),
+    }));
   }, []);
 
   const splitExpense = useCallback(

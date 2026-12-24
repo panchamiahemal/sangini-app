@@ -495,29 +495,7 @@ export function createSeedState(): SanginiStoreState {
         upiId: "meera.khakhra@upi",
       },
     ],
-    chat: [
-      {
-        id: "msg-tithi",
-        sender: "sangini",
-        kind: "tithi",
-        text: "Shravana Ekadashi • Today is auspicious for light sattvik food and peaceful family time.",
-        timestamp: new Date(now - 3 * hour).toISOString(),
-      },
-      {
-        id: "msg-dishes",
-        sender: "sangini",
-        kind: "dishes",
-        text: "Here are 2 fresh ideas for your family of 4 today:",
-        timestamp: new Date(now - 2.9 * hour).toISOString(),
-      },
-      {
-        id: "msg-welcome-tip",
-        sender: "sangini",
-        kind: "text",
-        text: "Tap or hold the green Mic button below to log milk, kirana, or maid leave in seconds — or tap a quick voice chip!",
-        timestamp: new Date(now - 2.5 * hour).toISOString(),
-      },
-    ],
+    chat: [],
     rewards: {
       coins: 420,
       streakDays: 14,
