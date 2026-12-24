@@ -4,6 +4,7 @@ import React, {
   createContext,
   useContext,
   useEffect,
+  useMemo,
   useRef,
   useState,
   useCallback,
@@ -39,11 +40,16 @@ import {
   calculateMonthlySpendingSummary,
   normalizeLegacyExpense,
   normalizeLegacyVendor,
-  paiseToRupees,
-  rupeesToPaise,
   vendorHasFinancialHistory,
 } from "@/lib/ledger";
-import { applyAddExpenseIdempotent } from "@/lib/expenseConfirmFlow";
+import {
+  applyAddExpenseIdempotent,
+  applyDeleteExpense,
+  applySplitExpense,
+  applyUpdateExpense,
+  applyVendorRenameToExpenses,
+  createExpenseStoreController,
+} from "@/lib/expenseConfirmFlow";
 import { speakText } from "@/lib/speech";
 import {
   getRasoiPicks,
@@ -263,9 +269,75 @@ const SanginiContext = createContext<SanginiContextValue | null>(null);
 export function SanginiProvider({ children }: { children: React.ReactNode }) {
   const [state, setState] = useState<SanginiStoreState>(() => createCleanInitialState());
   const expensesRef = useRef<ExpenseEntry[]>(state.expenses);
-  useEffect(() => {
-    expensesRef.current = state.expenses;
-  }, [state.expenses]);
+  const vendorsRef = useRef<VendorContact[]>(state.vendors);
+  // No useEffect syncing state.expenses back into expensesRef — every expense mutation
+  // updates expensesRef synchronously via expenseController so a delayed effect from an
+  // older render can never overwrite a newer optimistic reference with stale data.
+  const expenseController = useMemo(
+    () =>
+      createExpenseStoreController({
+        getRef: () => expensesRef.current,
+        setRef: (next) => {
+          expensesRef.current = next;
+        },
+        enqueueAdd: (entry, options) => {
+          setState((prev) => {
+            const next = applyAddExpenseIdempotent(
+              prev.expenses,
+              prev.rewards,
+              entry,
+              options
+            );
+            if (!next.inserted) return prev;
+            return {
+              ...prev,
+              expenses: next.expenses,
+              rewards: next.rewards,
+              lastUpdated: new Date().toISOString(),
+            };
+          });
+        },
+        enqueueUpdate: (id, patch) => {
+          setState((prev) => {
+            const nextExpenses = applyUpdateExpense(prev.expenses, id, patch);
+            if (nextExpenses === prev.expenses) return prev;
+            return {
+              ...prev,
+              expenses: nextExpenses,
+              lastUpdated: new Date().toISOString(),
+            };
+          });
+        },
+        enqueueDelete: (id) => {
+          setState((prev) => ({
+            ...prev,
+            expenses: applyDeleteExpense(prev.expenses, id),
+            chat: prev.chat.filter((msg) => msg.expenseId !== id),
+            lastUpdated: new Date().toISOString(),
+          }));
+        },
+        enqueueSplit: (expenseId, splits, nowMs) => {
+          setState((prev) => {
+            const nextExpenses = applySplitExpense(
+              prev.expenses,
+              expenseId,
+              splits,
+              nowMs
+            );
+            if (nextExpenses === prev.expenses) return prev;
+            return {
+              ...prev,
+              expenses: nextExpenses,
+              lastUpdated: new Date().toISOString(),
+            };
+          });
+        },
+        onActionAccepted: () => {
+          incrementUserAction();
+        },
+      }),
+    []
+  );
   const [hydrated, setHydrated] = useState(false);
   const [persistenceAllowed, setPersistenceAllowed] = useState(false);
   const [storageBlocked, setStorageBlocked] = useState<{
@@ -354,7 +426,8 @@ export function SanginiProvider({ children }: { children: React.ReactNode }) {
                   .filter((v): v is VendorContact => v !== null)
               : base.vendors,
           };
-          expensesRef.current = merged.expenses;
+          expenseController.replaceExpenses(merged.expenses);
+          vendorsRef.current = merged.vendors;
           setState(merged);
           if (merged.profile.pinEnabled && /^\d{4}$/.test(merged.profile.pinCode)) {
             setIsLocked(true);
@@ -363,7 +436,8 @@ export function SanginiProvider({ children }: { children: React.ReactNode }) {
       } else if (demoActive) {
         const demoSeed = { ...createSeedState(), isDemoMode: true };
         writeNamespacedItem("mainState", JSON.stringify(demoSeed), "demo");
-        expensesRef.current = demoSeed.expenses;
+        expenseController.replaceExpenses(demoSeed.expenses);
+        vendorsRef.current = demoSeed.vendors;
         setState(demoSeed);
       }
       setPersistenceAllowed(gate.persistenceAllowed);
@@ -929,6 +1003,7 @@ export function SanginiProvider({ children }: { children: React.ReactNode }) {
       archived: false,
       createdAt: new Date().toISOString(),
     };
+    vendorsRef.current = [created, ...vendorsRef.current];
     setState((prev) => ({
       ...prev,
       vendors: [created, ...prev.vendors],
@@ -941,6 +1016,9 @@ export function SanginiProvider({ children }: { children: React.ReactNode }) {
   const updateVendorPhone = useCallback((id: string, phone: string) => {
     const clean = phone.replace(/[^\d]/g, "");
     const normalized = clean ? (clean.length === 10 ? `91${clean}` : clean) : undefined;
+    vendorsRef.current = vendorsRef.current.map((v) =>
+      v.id === id ? { ...v, phone: normalized } : v
+    );
     setState((prev) => ({
       ...prev,
       vendors: prev.vendors.map((v) =>
@@ -955,73 +1033,65 @@ export function SanginiProvider({ children }: { children: React.ReactNode }) {
       id: string,
       patch: Partial<Pick<VendorContact, "name" | "phone" | "note" | "upiId">>
     ) => {
+      const existing = vendorsRef.current.find((v) => v.id === id);
+      if (!existing) return;
+      const oldName = existing.name;
+      const newName = patch.name?.trim() || oldName;
+      const cleanPhone =
+        patch.phone !== undefined
+          ? (() => {
+              const digits = patch.phone.replace(/[^\d]/g, "");
+              if (!digits) return undefined;
+              return digits.length === 10 ? `91${digits}` : digits;
+            })()
+          : existing.phone;
+      const nextNote =
+        patch.note !== undefined ? patch.note.trim() || undefined : existing.note;
+      const nextUpi =
+        patch.upiId !== undefined ? patch.upiId.trim() || undefined : existing.upiId;
+
+      vendorsRef.current = vendorsRef.current.map((v) =>
+        v.id === id
+          ? { ...v, name: newName, phone: cleanPhone, note: nextNote, upiId: nextUpi }
+          : v
+      );
+      if (newName !== oldName) {
+        expenseController.syncVendorRename(id, oldName, newName);
+      }
+
       setState((prev) => {
         const target = prev.vendors.find((v) => v.id === id);
         if (!target) return prev;
-        const oldName = target.name;
-        const newName = patch.name?.trim() || oldName;
-        const cleanPhone =
-          patch.phone !== undefined
-            ? (() => {
-                const digits = patch.phone.replace(/[^\d]/g, "");
-                if (!digits) return undefined;
-                return digits.length === 10 ? `91${digits}` : digits;
-              })()
-            : target.phone;
         return {
           ...prev,
           vendors: prev.vendors.map((v) =>
             v.id === id
-              ? {
-                  ...v,
-                  name: newName,
-                  phone: cleanPhone,
-                  note:
-                    patch.note !== undefined
-                      ? patch.note.trim() || undefined
-                      : v.note,
-                  upiId:
-                    patch.upiId !== undefined
-                      ? patch.upiId.trim() || undefined
-                      : v.upiId,
-                }
+              ? { ...v, name: newName, phone: cleanPhone, note: nextNote, upiId: nextUpi }
               : v
           ),
           // Keep vendorName snapshot synced (and backfill vendorId for legacy name-matched entries)
-          expenses:
-            newName !== oldName
-              ? prev.expenses.map((e) => {
-                  if (e.vendorId === id) {
-                    return { ...e, vendorName: newName };
-                  }
-                  if (
-                    !e.vendorId &&
-                    e.vendorName &&
-                    e.vendorName.trim().toLowerCase() === oldName.trim().toLowerCase()
-                  ) {
-                    return { ...e, vendorId: id, vendorName: newName };
-                  }
-                  return e;
-                })
-              : prev.expenses,
+          expenses: applyVendorRenameToExpenses(
+            prev.expenses,
+            id,
+            target.name,
+            newName
+          ),
           lastUpdated: new Date().toISOString(),
         };
       });
     },
-    []
+    [expenseController]
   );
 
   const archiveVendor = useCallback((id: string, archived: boolean) => {
+    const archivedAt = archived ? new Date().toISOString() : undefined;
+    vendorsRef.current = vendorsRef.current.map((v) =>
+      v.id === id ? { ...v, archived, archivedAt } : v
+    );
     setState((prev) => ({
       ...prev,
       vendors: prev.vendors.map((v) =>
-        v.id === id
-          ? {
-              ...v,
-              archived,
-              archivedAt: archived ? new Date().toISOString() : undefined,
-            }
-          : v
+        v.id === id ? { ...v, archived, archivedAt } : v
       ),
       lastUpdated: new Date().toISOString(),
     }));
@@ -1033,11 +1103,12 @@ export function SanginiProvider({ children }: { children: React.ReactNode }) {
    */
   const deleteVendor = useCallback(
     (id: string): { ok: boolean; reason?: "has_history" | "not_found" } => {
-      const target = state.vendors.find((v) => v.id === id);
+      const target = vendorsRef.current.find((v) => v.id === id);
       if (!target) return { ok: false, reason: "not_found" };
-      if (vendorHasFinancialHistory(target, state.expenses)) {
+      if (vendorHasFinancialHistory(target, expenseController.getExpenses())) {
         return { ok: false, reason: "has_history" };
       }
+      vendorsRef.current = vendorsRef.current.filter((v) => v.id !== id);
       setState((prev) => {
         const t = prev.vendors.find((v) => v.id === id);
         if (!t || vendorHasFinancialHistory(t, prev.expenses)) return prev;
@@ -1049,7 +1120,7 @@ export function SanginiProvider({ children }: { children: React.ReactNode }) {
       });
       return { ok: true };
     },
-    [state.vendors, state.expenses]
+    [expenseController]
   );
 
   const updateMealReminder = useCallback(
@@ -1157,39 +1228,9 @@ export function SanginiProvider({ children }: { children: React.ReactNode }) {
       expenseId: string,
       splits: { vendorName: string; category: ExpenseCategory; amount: number }[]
     ) => {
-      setState((prev) => {
-        const target = prev.expenses.find((e) => e.id === expenseId);
-        if (!target) return prev;
-        const validSplits = splits.filter((s) => s.amount > 0);
-        const totalSplit = validSplits.reduce((sum, s) => sum + s.amount, 0);
-        if (totalSplit <= 0 || totalSplit > target.amount) return prev;
-
-        const remaining = target.amount - totalSplit;
-        const created: ExpenseEntry[] = validSplits.map((s, idx) => ({
-          id: `exp-split-${Date.now()}-${idx}`,
-          title: `${target.title} (Split)`,
-          amount: Math.round(s.amount),
-          category: s.category,
-          vendorName: s.vendorName,
-          date: target.date,
-          source: target.source,
-        }));
-
-        const updatedList =
-          remaining > 0
-            ? prev.expenses.map((e) =>
-                e.id === expenseId ? { ...e, amount: Math.round(remaining) } : e
-              )
-            : prev.expenses.filter((e) => e.id !== expenseId);
-
-        return {
-          ...prev,
-          expenses: [...created, ...updatedList],
-          lastUpdated: new Date().toISOString(),
-        };
-      });
+      expenseController.splitExpense(expenseId, splits);
     },
-    []
+    [expenseController]
   );
 
   const addHunarOrder = useCallback((order: Omit<HunarOrder, "id">) => {
@@ -1220,49 +1261,10 @@ export function SanginiProvider({ children }: { children: React.ReactNode }) {
     }));
   }, []);
 
-  const addExpense = useCallback((entry: AddExpenseInput): ExpenseEntry => {
-    // Synchronous ref check prevents same-tick duplicate saves, duplicate rewards,
-    // duplicate action counts, and returning an unpersisted entry object.
-    const preCheck = applyAddExpenseIdempotent(
-      expensesRef.current,
-      {
-        coins: 0,
-        streakDays: 0,
-        restDayShields: 0,
-        unlockedBadges: [],
-        redeemedIds: [],
-        restBonusClaimedToday: false,
-      },
-      entry
-    );
-    if (!preCheck.inserted) {
-      return preCheck.savedEntry;
-    }
-
-    // Optimistically record in synchronous ref so back-to-back calls in the same tick
-    // return the exact same persisted entry ID without double-counting side effects.
-    const acceptedEntry = preCheck.savedEntry;
-    expensesRef.current = [acceptedEntry, ...expensesRef.current];
-
-    setState((prev) => {
-      const next = applyAddExpenseIdempotent(prev.expenses, prev.rewards, entry, {
-        nowIso: acceptedEntry.date,
-        generatedId: acceptedEntry.id,
-      });
-      if (!next.inserted) {
-        return prev;
-      }
-      return {
-        ...prev,
-        expenses: next.expenses,
-        rewards: next.rewards,
-        lastUpdated: new Date().toISOString(),
-      };
-    });
-
-    incrementUserAction();
-    return acceptedEntry;
-  }, []);
+  const addExpense = useCallback(
+    (entry: AddExpenseInput): ExpenseEntry => expenseController.addExpense(entry),
+    [expenseController]
+  );
 
   const updateExpense = useCallback(
     (
@@ -1284,38 +1286,17 @@ export function SanginiProvider({ children }: { children: React.ReactNode }) {
         >
       >
     ) => {
-      setState((prev) => ({
-        ...prev,
-        expenses: prev.expenses.map((item) => {
-          if (item.id !== id) return item;
-          const nextPaise =
-            patch.amountPaise !== undefined
-              ? Math.round(patch.amountPaise)
-              : patch.amount !== undefined
-              ? rupeesToPaise(patch.amount)
-              : item.amountPaise;
-          return {
-            ...item,
-            ...patch,
-            amountPaise: nextPaise,
-            amount:
-              nextPaise !== undefined ? paiseToRupees(nextPaise) : item.amount,
-          };
-        }),
-        lastUpdated: new Date().toISOString(),
-      }));
+      expenseController.updateExpense(id, patch);
     },
-    []
+    [expenseController]
   );
 
-  const deleteExpense = useCallback((id: string) => {
-    setState((prev) => ({
-      ...prev,
-      expenses: prev.expenses.filter((item) => item.id !== id),
-      chat: prev.chat.filter((msg) => msg.expenseId !== id),
-      lastUpdated: new Date().toISOString(),
-    }));
-  }, []);
+  const deleteExpense = useCallback(
+    (id: string) => {
+      expenseController.deleteExpense(id);
+    },
+    [expenseController]
+  );
 
   const addChatMessage = useCallback(
     (msg: Omit<ChatMessage, "id" | "timestamp">): ChatMessage => {
@@ -1649,7 +1630,8 @@ export function SanginiProvider({ children }: { children: React.ReactNode }) {
     clearDemoNamespaceOnly();
     const fresh: SanginiStoreState = { ...createSeedState(), isDemoMode: true };
     writeNamespacedItem("mainState", JSON.stringify(fresh), "demo");
-    expensesRef.current = fresh.expenses;
+    expenseController.replaceExpenses(fresh.expenses);
+    vendorsRef.current = fresh.vendors;
     setState(fresh);
     setIsLocked(false);
     return true;
@@ -1686,7 +1668,8 @@ export function SanginiProvider({ children }: { children: React.ReactNode }) {
     }
     setIsDemoMode(true);
     setIsLocked(false);
-    expensesRef.current = demoSeed.expenses;
+    expenseController.replaceExpenses(demoSeed.expenses);
+    vendorsRef.current = demoSeed.vendors;
     setState(demoSeed);
   }, []);
 
@@ -1712,11 +1695,13 @@ export function SanginiProvider({ children }: { children: React.ReactNode }) {
         if (gate.rawMainState) {
           const parsed = JSON.parse(gate.rawMainState) as SanginiStoreState;
           const next = { ...createCleanInitialState(), ...parsed, isDemoMode: false };
-          expensesRef.current = next.expenses;
+          expenseController.replaceExpenses(next.expenses);
+          vendorsRef.current = next.vendors;
           setState(next);
         } else {
           const clean = createCleanInitialState();
-          expensesRef.current = clean.expenses;
+          expenseController.replaceExpenses(clean.expenses);
+          vendorsRef.current = clean.vendors;
           setState(clean);
         }
         setPersistenceAllowed(true);

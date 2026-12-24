@@ -440,3 +440,228 @@ export function applyAddExpenseIdempotent(
           },
   };
 }
+
+export type ExpensePatch = Partial<
+  Pick<
+    ExpenseEntry,
+    | "title"
+    | "amount"
+    | "amountPaise"
+    | "type"
+    | "category"
+    | "vendorId"
+    | "vendorName"
+    | "adjustmentDirection"
+    | "adjustmentReason"
+    | "date"
+    | "note"
+  >
+>;
+
+/** Pure helper: apply a partial update to a matching expense entry (keeps amount & amountPaise synced). */
+export function applyUpdateExpense(
+  expenses: ExpenseEntry[],
+  id: string,
+  patch: ExpensePatch
+): ExpenseEntry[] {
+  let changed = false;
+  const next = expenses.map((item) => {
+    if (item.id !== id) return item;
+    changed = true;
+    const nextPaise =
+      patch.amountPaise !== undefined
+        ? Math.round(patch.amountPaise)
+        : patch.amount !== undefined
+        ? rupeesToPaise(patch.amount)
+        : item.amountPaise;
+    return {
+      ...item,
+      ...patch,
+      amountPaise: nextPaise,
+      amount: nextPaise !== undefined ? paiseToRupees(nextPaise) : item.amount,
+    };
+  });
+  return changed ? next : expenses;
+}
+
+/** Pure helper: delete an expense entry by ID. */
+export function applyDeleteExpense(
+  expenses: ExpenseEntry[],
+  id: string
+): ExpenseEntry[] {
+  const next = expenses.filter((item) => item.id !== id);
+  return next.length === expenses.length ? expenses : next;
+}
+
+/** Pure helper: split an expense entry into multiple category/vendor entries. */
+export function applySplitExpense(
+  expenses: ExpenseEntry[],
+  expenseId: string,
+  splits: { vendorName: string; category: ExpenseCategory; amount: number }[],
+  nowMs: number = Date.now()
+): ExpenseEntry[] {
+  const target = expenses.find((e) => e.id === expenseId);
+  if (!target) return expenses;
+  const validSplits = splits.filter((s) => s.amount > 0);
+  const totalSplit = validSplits.reduce((sum, s) => sum + s.amount, 0);
+  if (totalSplit <= 0 || totalSplit > target.amount) return expenses;
+
+  const remaining = target.amount - totalSplit;
+  const created: ExpenseEntry[] = validSplits.map((s, idx) => ({
+    id: `exp-split-${nowMs}-${idx}`,
+    title: `${target.title} (Split)`,
+    amount: Math.round(s.amount),
+    category: s.category,
+    vendorName: s.vendorName,
+    date: target.date,
+    source: target.source,
+  }));
+
+  const updatedList =
+    remaining > 0
+      ? expenses.map((e) =>
+          e.id === expenseId ? { ...e, amount: Math.round(remaining) } : e
+        )
+      : expenses.filter((e) => e.id !== expenseId);
+
+  return [...created, ...updatedList];
+}
+
+/** Pure helper: keep vendorName snapshot synced (and backfill vendorId for legacy name-matched entries). */
+export function applyVendorRenameToExpenses(
+  expenses: ExpenseEntry[],
+  vendorId: string,
+  oldName: string,
+  newName: string
+): ExpenseEntry[] {
+  if (newName === oldName) return expenses;
+  const normOld = oldName.trim().toLowerCase();
+  let changed = false;
+  const next = expenses.map((e) => {
+    if (e.vendorId === vendorId) {
+      changed = true;
+      return { ...e, vendorName: newName };
+    }
+    if (!e.vendorId && e.vendorName && e.vendorName.trim().toLowerCase() === normOld) {
+      changed = true;
+      return { ...e, vendorId, vendorName: newName };
+    }
+    return e;
+  });
+  return changed ? next : expenses;
+}
+
+export interface ExpenseStateSlice {
+  expenses: ExpenseEntry[];
+  rewards: RewardState;
+}
+
+export interface ExpenseStoreControllerDeps {
+  getRef: () => ExpenseEntry[];
+  setRef: (next: ExpenseEntry[]) => void;
+  enqueueAdd: (
+    entry: IdempotentExpenseInput,
+    options: { nowIso: string; generatedId: string }
+  ) => void;
+  enqueueUpdate: (id: string, patch: ExpensePatch) => void;
+  enqueueDelete: (id: string) => void;
+  enqueueSplit: (
+    expenseId: string,
+    splits: { vendorName: string; category: ExpenseCategory; amount: number }[],
+    nowMs: number
+  ) => void;
+  onActionAccepted: () => void;
+}
+
+/**
+ * Synchronous coordinator backing `SanginiProvider`'s expense operations.
+ * - Keeps `expensesRef` strictly aligned across add, update, delete, split,
+ *   vendor rename, and storage replace — with NO `useEffect` that could
+ *   overwrite a newer optimistic reference with stale render state.
+ * - Never performs ref mutations or side effects inside React state updaters.
+ * - Fires `onActionAccepted()` strictly once per newly accepted transaction.
+ */
+export function createExpenseStoreController(deps: ExpenseStoreControllerDeps) {
+  const zeroRewards: RewardState = {
+    coins: 0,
+    streakDays: 0,
+    restDayShields: 0,
+    unlockedBadges: [],
+    redeemedIds: [],
+    restBonusClaimedToday: false,
+  };
+
+  return {
+    getExpenses(): ExpenseEntry[] {
+      return deps.getRef();
+    },
+
+    replaceExpenses(next: ExpenseEntry[]): void {
+      deps.setRef(next);
+    },
+
+    addExpense(
+      entry: IdempotentExpenseInput,
+      options?: { nowIso?: string; generatedId?: string }
+    ): ExpenseEntry {
+      const preCheck = applyAddExpenseIdempotent(
+        deps.getRef(),
+        zeroRewards,
+        entry,
+        options
+      );
+      if (!preCheck.inserted) {
+        return preCheck.savedEntry;
+      }
+
+      const acceptedEntry = preCheck.savedEntry;
+      deps.setRef(preCheck.expenses);
+      deps.enqueueAdd(entry, {
+        nowIso: acceptedEntry.date,
+        generatedId: acceptedEntry.id,
+      });
+      deps.onActionAccepted();
+      return acceptedEntry;
+    },
+
+    updateExpense(id: string, patch: ExpensePatch): void {
+      const next = applyUpdateExpense(deps.getRef(), id, patch);
+      if (next !== deps.getRef()) {
+        deps.setRef(next);
+      }
+      deps.enqueueUpdate(id, patch);
+    },
+
+    deleteExpense(id: string): void {
+      const next = applyDeleteExpense(deps.getRef(), id);
+      if (next !== deps.getRef()) {
+        deps.setRef(next);
+      }
+      deps.enqueueDelete(id);
+    },
+
+    splitExpense(
+      expenseId: string,
+      splits: { vendorName: string; category: ExpenseCategory; amount: number }[],
+      nowMs: number = Date.now()
+    ): void {
+      const next = applySplitExpense(deps.getRef(), expenseId, splits, nowMs);
+      if (next !== deps.getRef()) {
+        deps.setRef(next);
+      }
+      deps.enqueueSplit(expenseId, splits, nowMs);
+    },
+
+    syncVendorRename(vendorId: string, oldName: string, newName: string): void {
+      const next = applyVendorRenameToExpenses(
+        deps.getRef(),
+        vendorId,
+        oldName,
+        newName
+      );
+      if (next !== deps.getRef()) {
+        deps.setRef(next);
+      }
+    },
+  };
+}

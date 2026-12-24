@@ -2,8 +2,13 @@ import { describe, it, expect, vi } from "vitest";
 import { parseConversationalExpense } from "@/lib/expenseIntent";
 import {
   applyAddExpenseIdempotent,
+  applyDeleteExpense,
+  applySplitExpense,
+  applyUpdateExpense,
+  applyVendorRenameToExpenses,
   cancelExpenseConfirm,
   completeExpenseConfirm,
+  createExpenseStoreController,
   createInitialExpenseConfirm,
   filterActiveVendorsForLegacyPick,
   resolveExpenseTypeChoice,
@@ -264,6 +269,203 @@ describe("Stage 2.1 — Idempotent addExpense Behavior", () => {
     expect(retry.savedEntry.id).toBe("exp-pay-1");
     expect(retry.expenses).toHaveLength(1);
     expect(retry.rewards.coins).toBe(100);
+  });
+
+  it("drives actual createExpenseStoreController with queued React-style updaters (add, retry, update, delete, reuse, split, rename, Strict Mode)", () => {
+    type StoreSlice = { expenses: ExpenseEntry[]; rewards: RewardState };
+    let committed: StoreSlice = { expenses: [], rewards: { ...INITIAL_REWARDS } };
+    let queue: Array<(prev: StoreSlice) => StoreSlice> = [];
+    let refExpenses: ExpenseEntry[] = committed.expenses;
+    const onActionAccepted = vi.fn();
+
+    const controller = createExpenseStoreController({
+      getRef: () => refExpenses,
+      setRef: (next) => {
+        refExpenses = next;
+      },
+      enqueueAdd: (entry, options) => {
+        queue.push((prev) => {
+          const next = applyAddExpenseIdempotent(
+            prev.expenses,
+            prev.rewards,
+            entry,
+            options
+          );
+          if (!next.inserted) return prev;
+          return { expenses: next.expenses, rewards: next.rewards };
+        });
+      },
+      enqueueUpdate: (id, patch) => {
+        queue.push((prev) => {
+          const nextExpenses = applyUpdateExpense(prev.expenses, id, patch);
+          return nextExpenses === prev.expenses
+            ? prev
+            : { ...prev, expenses: nextExpenses };
+        });
+      },
+      enqueueDelete: (id) => {
+        queue.push((prev) => ({
+          ...prev,
+          expenses: applyDeleteExpense(prev.expenses, id),
+        }));
+      },
+      enqueueSplit: (expenseId, splits, nowMs) => {
+        queue.push((prev) => {
+          const nextExpenses = applySplitExpense(
+            prev.expenses,
+            expenseId,
+            splits,
+            nowMs
+          );
+          return nextExpenses === prev.expenses
+            ? prev
+            : { ...prev, expenses: nextExpenses };
+        });
+      },
+      onActionAccepted,
+    });
+
+    const flushStrictMode = () => {
+      let next = committed;
+      for (const updater of queue) {
+        // React Strict Mode runs updater twice — verify both runs match identically
+        const firstRun = updater(next);
+        const secondRun = updater(next);
+        expect(secondRun).toEqual(firstRun);
+        next = firstRun;
+      }
+      committed = next;
+      queue = [];
+    };
+
+    // 1. Add an expense, then immediately retry its request ID (same tick, before flush)
+    const first = controller.addExpense(
+      {
+        type: "vendor_charge",
+        title: "Milk week 1",
+        amount: 300,
+        category: "Milk",
+        vendorId: "v1",
+        vendorName: "Ramesh Dudhwala",
+        clientRequestId: "req-cycle-1",
+        source: "manual",
+      },
+      { nowIso: "2026-12-24T10:00:00.000Z", generatedId: "exp-1" }
+    );
+    const backToBack = controller.addExpense(
+      {
+        type: "vendor_charge",
+        title: "Milk week 1",
+        amount: 300,
+        category: "Milk",
+        vendorId: "v1",
+        vendorName: "Ramesh Dudhwala",
+        clientRequestId: "req-cycle-1",
+        source: "manual",
+      },
+      { nowIso: "2026-12-24T10:00:01.000Z", generatedId: "exp-dup-ignored" }
+    );
+    expect(backToBack.id).toBe(first.id);
+    expect(controller.getExpenses()).toHaveLength(1);
+    expect(onActionAccepted).toHaveBeenCalledTimes(1);
+
+    // 2. Update the expense synchronously, then immediately retry its request ID (before flush!)
+    controller.updateExpense(first.id, { title: "Milk week 1 edited", amount: 350 });
+    const afterUpdateRetry = controller.addExpense(
+      {
+        type: "vendor_charge",
+        title: "Milk week 1",
+        amount: 300,
+        category: "Milk",
+        vendorId: "v1",
+        vendorName: "Ramesh Dudhwala",
+        clientRequestId: "req-cycle-1",
+        source: "manual",
+      },
+      { generatedId: "exp-dup-after-update" }
+    );
+    expect(afterUpdateRetry.id).toBe("exp-1");
+    expect(afterUpdateRetry.title).toBe("Milk week 1 edited");
+    expect(afterUpdateRetry.amount).toBe(350);
+    expect(afterUpdateRetry.amountPaise).toBe(35000);
+    expect(controller.getExpenses()).toHaveLength(1);
+    expect(onActionAccepted).toHaveBeenCalledTimes(1);
+
+    // 3. Delete the expense synchronously, then immediately reuse its request ID (before flush!)
+    controller.deleteExpense(first.id);
+    expect(controller.getExpenses()).toHaveLength(0);
+    const reusedAfterDelete = controller.addExpense(
+      {
+        type: "vendor_charge",
+        title: "Milk recreated",
+        amount: 400,
+        category: "Milk",
+        vendorId: "v1",
+        vendorName: "Ramesh Dudhwala",
+        clientRequestId: "req-cycle-1",
+        source: "manual",
+      },
+      { nowIso: "2026-12-24T10:05:00.000Z", generatedId: "exp-recreated" }
+    );
+    expect(reusedAfterDelete.id).toBe("exp-recreated");
+    expect(controller.getExpenses()).toHaveLength(1);
+    expect(onActionAccepted).toHaveBeenCalledTimes(2);
+
+    // 4. Different request ID creates a separate entry
+    const separate = controller.addExpense(
+      {
+        type: "expense",
+        title: "Veggies",
+        amount: 120,
+        category: "Veggies",
+        clientRequestId: "req-distinct-2",
+        source: "manual",
+      },
+      { nowIso: "2026-12-24T10:06:00.000Z", generatedId: "exp-veg" }
+    );
+    expect(separate.id).toBe("exp-veg");
+    expect(controller.getExpenses()).toHaveLength(2);
+    expect(onActionAccepted).toHaveBeenCalledTimes(3);
+
+    // Flush queued React updaters with Strict Mode double-invocation check
+    flushStrictMode();
+    expect(committed.expenses).toEqual(controller.getExpenses());
+    expect(committed.expenses.map((e) => e.id)).toEqual(["exp-veg", "exp-recreated"]);
+    expect(committed.rewards.coins).toBe(115); // +5 exp-1, +5 exp-recreated, +5 exp-veg (retries gave 0)
+
+    // 5. Vendor rename & split keep synchronous ref aligned with queued state
+    controller.syncVendorRename("v1", "Ramesh Dudhwala", "Suresh Dairy");
+    queue.push((prev) => ({
+      ...prev,
+      expenses: applyVendorRenameToExpenses(
+        prev.expenses,
+        "v1",
+        "Ramesh Dudhwala",
+        "Suresh Dairy"
+      ),
+    }));
+    const renamedRetry = controller.addExpense({
+      type: "vendor_charge",
+      title: "Milk recreated",
+      amount: 400,
+      category: "Milk",
+      vendorId: "v1",
+      vendorName: "Ramesh Dudhwala",
+      clientRequestId: "req-cycle-1",
+      source: "manual",
+    });
+    expect(renamedRetry.id).toBe("exp-recreated");
+    expect(renamedRetry.vendorName).toBe("Suresh Dairy");
+    expect(onActionAccepted).toHaveBeenCalledTimes(3);
+
+    controller.splitExpense(
+      "exp-veg",
+      [{ vendorName: "Subziwala", category: "Veggies", amount: 50 }],
+      1700000000000
+    );
+    flushStrictMode();
+    expect(committed.expenses).toEqual(controller.getExpenses());
+    expect(committed.expenses.find((e) => e.id === "exp-veg")?.amount).toBe(70);
   });
 });
 
