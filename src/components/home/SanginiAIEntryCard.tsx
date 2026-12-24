@@ -3,13 +3,23 @@
 import React, { useState, useRef } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Mic, MicOff, Send, MessageCircle } from "lucide-react";
+import {
+  Check,
+  CheckCircle2,
+  MessageCircle,
+  Mic,
+  MicOff,
+  Pencil,
+  Send,
+  X,
+} from "lucide-react";
 import { useSangini } from "@/lib/store";
-import { parseMultilingualInput } from "@/lib/i18n";
+import { LANG_PACKS, parseMultilingualInput } from "@/lib/i18n";
 import {
   isSpeechRecognitionSupported,
   startVoiceRecognition,
 } from "@/lib/speech";
+import type { ExpenseCategory } from "@/types/sangini";
 
 const EXAMPLE_PROMPTS = [
   "આજનો ઘરનો ખર્ચ લખો.",
@@ -17,65 +27,153 @@ const EXAMPLE_PROMPTS = [
   "મને ઘર ગોઠવવામાં મદદ કરો.",
 ];
 
+const EXPENSE_CATEGORIES: ExpenseCategory[] = [
+  "Milk",
+  "Kirana",
+  "Maid",
+  "Veggies",
+  "Bills",
+  "Other",
+];
+
+interface PendingExpenseDraft {
+  originalText: string;
+  title: string;
+  amount: number;
+  category: ExpenseCategory;
+  vendorName: string;
+  source: "voice" | "manual" | "chip";
+  needsVendorPick: boolean;
+}
+
 export function SanginiAIEntryCard() {
   const router = useRouter();
-  const { state, addExpense, addChatMessage } = useSangini();
+  const { state, addExpense, addChatMessage, monthlyTotal } = useSangini();
   const [text, setText] = useState("");
   const [listening, setListening] = useState(false);
   const [voiceNote, setVoiceNote] = useState<string | null>(null);
+  const [pendingExpense, setPendingExpense] =
+    useState<PendingExpenseDraft | null>(null);
+  const [isEditingDraft, setIsEditingDraft] = useState(false);
+  const [amountDraft, setAmountDraft] = useState("");
+  const [isSaving, setIsSaving] = useState(false);
+  const [savedBanner, setSavedBanner] = useState<string | null>(null);
+  const savingRef = useRef(false);
   const stopRef = useRef<(() => void) | null>(null);
 
-  const sendToSangini = (
+  const vendorNames = Array.from(
+    new Set([
+      ...(state.vendors || []).map((v) => v.name),
+      "Others",
+    ])
+  );
+
+  const handlePromptInput = (
     raw: string,
     source: "voice" | "manual" | "chip"
   ) => {
     const cleaned = raw.trim();
     if (!cleaned) return;
     setText("");
-
-    // Reuse existing Sangini chat store & multilingual parser
-    addChatMessage({ sender: "user", kind: "text", text: cleaned });
+    setSavedBanner(null);
 
     const parsed = parseMultilingualInput(cleaned, state.profile.language);
-    if (parsed.kind === "vendor_pick" && parsed.amount) {
-      addChatMessage({
-        sender: "sangini",
-        kind: "vendor_pick",
-        text: parsed.replyText,
-        pendingExpense: {
-          title: parsed.title,
-          amount: parsed.amount,
-          source,
-        },
-      });
-    } else if (parsed.kind === "expense" && parsed.amount && parsed.category) {
-      const exp = addExpense({
-        title: parsed.title,
-        amount: parsed.amount,
-        category: parsed.category,
+
+    // Step 2: Preview expenses explicitly instead of saving immediately
+    if (
+      (parsed.kind === "expense" || parsed.kind === "vendor_pick") &&
+      parsed.amount &&
+      parsed.amount > 0
+    ) {
+      const resolvedCategory: ExpenseCategory = parsed.category || "Other";
+      const matchedVendor =
+        (state.vendors || []).find((v) =>
+          cleaned.toLowerCase().includes(v.name.toLowerCase())
+        )?.name || "";
+
+      setPendingExpense({
+        originalText: cleaned,
+        title: parsed.title || cleaned,
+        amount: Math.round(parsed.amount),
+        category: resolvedCategory,
+        vendorName:
+          matchedVendor || (parsed.kind === "vendor_pick" ? "Others" : ""),
         source,
+        needsVendorPick: parsed.kind === "vendor_pick",
       });
-      addChatMessage({
-        sender: "sangini",
-        kind: "receipt",
-        text: parsed.replyText,
-        expenseId: exp.id,
-      });
-    } else if (parsed.kind === "voice_helper") {
+      setAmountDraft(String(Math.round(parsed.amount)));
+      setIsEditingDraft(false);
+      return;
+    }
+
+    // Incomplete / ambiguous voice input: never save an expense
+    if (parsed.kind === "voice_helper") {
+      addChatMessage({ sender: "user", kind: "text", text: cleaned });
       addChatMessage({
         sender: "sangini",
         kind: "voice_helper",
         text: parsed.replyText,
       });
-    } else {
-      addChatMessage({
-        sender: "sangini",
-        kind: "text",
-        text: parsed.replyText,
-      });
+      router.push("/chat");
+      return;
     }
 
+    // Non-expense queries continue straight into existing Sangini Chat
+    addChatMessage({ sender: "user", kind: "text", text: cleaned });
+    addChatMessage({
+      sender: "sangini",
+      kind: "text",
+      text: parsed.replyText,
+    });
     router.push("/chat");
+  };
+
+  const handleConfirmSaveExpense = () => {
+    if (!pendingExpense || savingRef.current || isSaving) return;
+
+    const finalAmount = Math.round(Number(amountDraft));
+    const finalTitle = pendingExpense.title.trim();
+    if (!finalTitle || !Number.isFinite(finalAmount) || finalAmount <= 0) {
+      setVoiceNote("કૃપા કરીને સાચી રકમ અને વિગત લખો.");
+      setTimeout(() => setVoiceNote(null), 3000);
+      return;
+    }
+
+    savingRef.current = true;
+    setIsSaving(true);
+
+    try {
+      const saved = addExpense({
+        title: finalTitle,
+        amount: finalAmount,
+        category: pendingExpense.category,
+        vendorName: pendingExpense.vendorName || undefined,
+        source: pendingExpense.source,
+      });
+
+      const pack = LANG_PACKS[state.profile.language] || LANG_PACKS.gu;
+      addChatMessage({
+        sender: "user",
+        kind: "text",
+        text: pendingExpense.originalText,
+      });
+      addChatMessage({
+        sender: "sangini",
+        kind: "receipt",
+        text: pack.expenseSaved(finalAmount, pendingExpense.category),
+        expenseId: saved.id,
+      });
+
+      setPendingExpense(null);
+      setIsEditingDraft(false);
+      setSavedBanner(
+        `₹${finalAmount.toLocaleString("en-IN")} (${finalTitle}) હિસાબમાં સેવ થઈ ગયું.`
+      );
+      setTimeout(() => setSavedBanner(null), 4000);
+    } finally {
+      savingRef.current = false;
+      setIsSaving(false);
+    }
   };
 
   const handleMicToggle = () => {
@@ -99,9 +197,12 @@ export function SanginiAIEntryCard() {
       onResult: (transcript) => {
         setListening(false);
         setVoiceNote(null);
-        if (transcript && transcript.trim().length > 0) {
-          sendToSangini(transcript, "voice");
+        if (!transcript || transcript.trim().length < 2) {
+          setVoiceNote("બરાબર સંભળાયું નહીં — કૃપા કરીને ફરી બોલો અથવા લખો.");
+          setTimeout(() => setVoiceNote(null), 3500);
+          return;
         }
+        handlePromptInput(transcript, "voice");
       },
       onError: () => {
         setListening(false);
@@ -142,7 +243,9 @@ export function SanginiAIEntryCard() {
         <button
           type="button"
           onClick={handleMicToggle}
-          aria-label={listening ? "માઈક બંધ કરો" : "બોલીને સંગિની સાથે વાત કરો"}
+          aria-label={
+            listening ? "માઈક બંધ કરો" : "બોલીને સંગિની સાથે વાત કરો"
+          }
           className={`flex min-h-[56px] flex-1 items-center justify-center gap-2.5 rounded-2xl px-4 text-sm font-semibold shadow-sm transition active:scale-[0.98] ${
             listening
               ? "animate-pulse bg-[#BA1A1A] text-white"
@@ -169,15 +272,195 @@ export function SanginiAIEntryCard() {
         </p>
       )}
 
+      {savedBanner && (
+        <div className="mt-2.5 flex items-center justify-between gap-2 rounded-xl border border-[#075E54]/20 bg-[#D9FDD3] px-3 py-2 text-xs font-semibold text-[#075E54]">
+          <span className="inline-flex items-center gap-1.5">
+            <CheckCircle2 className="h-4 w-4 shrink-0" />
+            <span>{savedBanner}</span>
+          </span>
+          <Link href="/hisab" className="shrink-0 underline">
+            કુલ ₹{monthlyTotal.toLocaleString("en-IN")}
+          </Link>
+        </div>
+      )}
+
+      {/* Mandatory Expense Preview & Confirmation Card */}
+      {pendingExpense && (
+        <div className="mt-3 space-y-2.5 rounded-2xl border-2 border-[#075E54] bg-[#ECF2EE] p-3.5">
+          <div className="flex items-center justify-between gap-2">
+            <p className="text-xs font-bold text-[#075E54]">
+              ખર્ચ સેવ કરતા પહેલા ચકાસી લો
+            </p>
+            <button
+              type="button"
+              onClick={() => {
+                setPendingExpense(null);
+                setIsEditingDraft(false);
+              }}
+              aria-label="રદ કરો"
+              className="flex h-7 w-7 items-center justify-center rounded-full bg-white text-on-surface-variant"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+
+          {!isEditingDraft ? (
+            <div className="space-y-1.5 rounded-xl bg-white p-3 text-xs text-on-surface">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-on-surface-variant">વિગત:</span>
+                <span className="font-semibold text-right">
+                  {pendingExpense.title}
+                </span>
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-on-surface-variant">રકમ:</span>
+                <span className="font-mono text-sm font-bold text-[#075E54] tabular-nums">
+                  ₹{Number(amountDraft || pendingExpense.amount).toLocaleString("en-IN")}
+                </span>
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-on-surface-variant">કેટેગરી:</span>
+                <span className="rounded-full bg-[#D9FDD3] px-2 py-0.5 font-semibold text-[#075E54]">
+                  {pendingExpense.category}
+                </span>
+              </div>
+              {(pendingExpense.vendorName || pendingExpense.needsVendorPick) && (
+                <div className="flex items-center justify-between gap-2 pt-0.5">
+                  <span className="text-on-surface-variant">ખાતું / વેન્ડર:</span>
+                  <select
+                    aria-label="વેન્ડર પસંદ કરો"
+                    value={pendingExpense.vendorName || "Others"}
+                    onChange={(e) =>
+                      setPendingExpense((prev) =>
+                        prev ? { ...prev, vendorName: e.target.value } : prev
+                      )
+                    }
+                    className="rounded-lg border border-outline-variant bg-white px-2 py-1 text-xs font-semibold text-on-surface"
+                  >
+                    {vendorNames.map((vn) => (
+                      <option key={vn} value={vn}>
+                        {vn}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+            </div>
+          ) : (
+            <div className="space-y-2 rounded-xl bg-white p-3">
+              <label className="block text-[11px] font-medium text-on-surface-variant">
+                વિગત (Description)
+                <input
+                  id="home-expense-title"
+                  name="home-expense-title"
+                  type="text"
+                  value={pendingExpense.title}
+                  onChange={(e) =>
+                    setPendingExpense((prev) =>
+                      prev ? { ...prev, title: e.target.value } : prev
+                    )
+                  }
+                  className="mt-1 min-h-[40px] w-full rounded-xl border border-outline-variant px-3 text-xs text-on-surface outline-none focus:border-[#075E54]"
+                />
+              </label>
+              <div className="grid grid-cols-2 gap-2">
+                <label className="block text-[11px] font-medium text-on-surface-variant">
+                  રકમ (₹)
+                  <input
+                    id="home-expense-amount"
+                    name="home-expense-amount"
+                    type="number"
+                    min={1}
+                    inputMode="numeric"
+                    value={amountDraft}
+                    onChange={(e) => setAmountDraft(e.target.value)}
+                    className="mt-1 min-h-[40px] w-full rounded-xl border border-outline-variant px-3 font-mono text-xs text-on-surface outline-none focus:border-[#075E54]"
+                  />
+                </label>
+                <label className="block text-[11px] font-medium text-on-surface-variant">
+                  કેટેગરી
+                  <select
+                    id="home-expense-category"
+                    name="home-expense-category"
+                    value={pendingExpense.category}
+                    onChange={(e) =>
+                      setPendingExpense((prev) =>
+                        prev
+                          ? {
+                              ...prev,
+                              category: e.target.value as ExpenseCategory,
+                            }
+                          : prev
+                      )
+                    }
+                    className="mt-1 min-h-[40px] w-full rounded-xl border border-outline-variant bg-white px-2 text-xs text-on-surface outline-none focus:border-[#075E54]"
+                  >
+                    {EXPENSE_CATEGORIES.map((cat) => (
+                      <option key={cat} value={cat}>
+                        {cat}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+              <label className="block text-[11px] font-medium text-on-surface-variant">
+                વેન્ડર / ખાતું (Optional)
+                <select
+                  id="home-expense-vendor"
+                  name="home-expense-vendor"
+                  value={pendingExpense.vendorName}
+                  onChange={(e) =>
+                    setPendingExpense((prev) =>
+                      prev ? { ...prev, vendorName: e.target.value } : prev
+                    )
+                  }
+                  className="mt-1 min-h-[40px] w-full rounded-xl border border-outline-variant bg-white px-2.5 text-xs text-on-surface outline-none focus:border-[#075E54]"
+                >
+                  <option value="">Auto / Default</option>
+                  {vendorNames.map((vn) => (
+                    <option key={vn} value={vn}>
+                      {vn}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
+          )}
+
+          <div className="grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              disabled={isSaving}
+              onClick={handleConfirmSaveExpense}
+              className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-full bg-[#075E54] px-3 text-xs font-semibold text-white transition active:scale-95 disabled:opacity-60"
+            >
+              <Check className="h-4 w-4" />
+              <span>{isSaving ? "સેવ થાય છે..." : "હા, સેવ કરો"}</span>
+            </button>
+            <button
+              type="button"
+              disabled={isSaving}
+              onClick={() => setIsEditingDraft((prev) => !prev)}
+              className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-full border border-[#075E54]/30 bg-white px-3 text-xs font-semibold text-[#075E54] transition active:scale-95"
+            >
+              <Pencil className="h-3.5 w-3.5" />
+              <span>{isEditingDraft ? "પૂર્વાવલોકન જુઓ" : "ફેરફાર કરો"}</span>
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Text Input Entry */}
       <form
         onSubmit={(e) => {
           e.preventDefault();
-          sendToSangini(text, "manual");
+          handlePromptInput(text, "manual");
         }}
         className="mt-3 flex min-h-[48px] items-center gap-2 rounded-full border border-outline-variant bg-[#EFEAE2]/65 px-3.5"
       >
         <input
+          id="home-sangini-input"
+          name="home-sangini-input"
           type="text"
           value={text}
           onChange={(e) => setText(e.target.value)}
@@ -200,7 +483,7 @@ export function SanginiAIEntryCard() {
           <button
             key={prompt}
             type="button"
-            onClick={() => sendToSangini(prompt, "chip")}
+            onClick={() => handlePromptInput(prompt, "chip")}
             className="min-h-[38px] rounded-full border border-[#075E54]/20 bg-[#D9FDD3]/45 px-3 text-left text-xs font-medium text-[#075E54] transition active:scale-95"
           >
             {prompt}

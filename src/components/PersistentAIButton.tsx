@@ -1,6 +1,6 @@
 "use client";
 
-import React from "react";
+import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Mic } from "lucide-react";
@@ -9,16 +9,50 @@ const VISIBLE_PATHS = ["/rasoi", "/hisab", "/earning", "/profile"];
 
 export function PersistentAIButton() {
   const pathname = usePathname();
+  const [inputFocused, setInputFocused] = useState(false);
+
+  // Hide while mobile soft keyboard is active on form fields
+  useEffect(() => {
+    const isEditable = (el: EventTarget | null) => {
+      if (!(el instanceof HTMLElement)) return false;
+      const tag = el.tagName;
+      return (
+        tag === "INPUT" ||
+        tag === "TEXTAREA" ||
+        tag === "SELECT" ||
+        el.isContentEditable
+      );
+    };
+
+    const onFocusIn = (e: FocusEvent) => {
+      if (isEditable(e.target)) setInputFocused(true);
+    };
+    const onFocusOut = () => {
+      setTimeout(() => {
+        if (!isEditable(document.activeElement)) {
+          setInputFocused(false);
+        }
+      }, 120);
+    };
+
+    document.addEventListener("focusin", onFocusIn);
+    document.addEventListener("focusout", onFocusOut);
+    return () => {
+      document.removeEventListener("focusin", onFocusIn);
+      document.removeEventListener("focusout", onFocusOut);
+    };
+  }, []);
+
   const shouldShow = VISIBLE_PATHS.some(
     (p) => pathname === p || pathname.startsWith(`${p}/`)
   );
 
-  if (!shouldShow) return null;
+  if (!shouldShow || inputFocused) return null;
 
   return (
     <div
       className="pointer-events-none fixed left-1/2 z-30 flex w-full max-w-[420px] -translate-x-1/2 justify-end px-4"
-      style={{ bottom: "calc(76px + env(safe-area-inset-bottom))" }}
+      style={{ bottom: "calc(78px + env(safe-area-inset-bottom))" }}
     >
       <Link
         href="/chat"

@@ -49,7 +49,7 @@ import { BottomNav } from "@/components/BottomNav";
 import { LanguagePickerSheet } from "@/components/LanguagePickerSheet";
 import { MealReminderChatCard } from "@/components/MealReminderChatCard";
 import { InstallAppHelper } from "@/components/InstallAppHelper";
-import { formatRelationLabel } from "@/lib/memoryProfiler";
+import { formatRelationLabel, getTodayIsoDate } from "@/lib/memoryProfiler";
 import type {
   DietaryPref,
   ExpenseCategory,
@@ -288,7 +288,7 @@ export default function ChatHubPage() {
   useEffect(() => {
     const checkDueReminders = () => {
       const now = new Date();
-      const dateStr = now.toISOString().slice(0, 10);
+      const dateStr = getTodayIsoDate();
       const nowMins = now.getHours() * 60 + now.getMinutes();
       const slots: MealSlotKey[] = [
         "breakfast",
@@ -344,7 +344,7 @@ export default function ChatHubPage() {
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
     link.href = url;
-    link.download = `sangini-chat-${new Date().toISOString().slice(0, 10)}.txt`;
+    link.download = `sangini-chat-${getTodayIsoDate()}.txt`;
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);

@@ -80,7 +80,7 @@ export default function EarningPage() {
           </div>
         </section>
 
-        {/* Track 2: Opportunity Discovery */}
+        {/* Track 2: Skill Showcase */}
         <section className="rounded-[20px] border border-[#FE932C]/35 bg-[#FFEDE3] p-4 shadow-card">
           <div className="flex items-start gap-3">
             <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-[#FE932C]/25 text-[#904D00]">
@@ -88,10 +88,10 @@ export default function EarningPage() {
             </span>
             <div className="min-w-0 flex-1">
               <h3 className="font-heading text-lg leading-snug text-[#663500]">
-                તકો શોધો
+                તમારું હુનર રજૂ કરો
               </h3>
               <p className="mt-1 text-sm leading-relaxed text-[#663500]/90">
-                તમારા શોખ અને આવડતને લોકો સુધી પહોંચાડો અને યોગ્ય દિશામાં આગળ વધો.
+                તમારી આવડત, ઘરે બનાવેલી વસ્તુઓ કે સેવાઓ મેરા હુનરમાં રજૂ કરો અને અન્ય બહેનો સાથે શેર કરો.
               </p>
             </div>
           </div>
@@ -118,7 +118,7 @@ export default function EarningPage() {
         </section>
 
         <p className="px-1 text-center text-xs leading-relaxed text-on-surface-variant">
-          નોંધ: આ વિભાગ શીખવા અને માહિતી માટે છે. Sangini Marketplace એક અલગ સેવા છે અને અહીં કોઈ નિશ્ચિત કામ કે આવકની ખાતરી આપવામાં આવતી નથી.
+          નોંધ: આ વિભાગ શીખવા અને આવડત રજૂ કરવા માટે છે. અહીં કોઈ નિશ્ચિત ગ્રાહક, ઓર્ડર, કામ કે આવકની ખાતરી આપવામાં આવતી નથી. Sangini Marketplace એક અલગ સેવા છે, આ એપની અંદરનું માર્કેટપ્લેસ નથી.
         </p>
       </main>
 

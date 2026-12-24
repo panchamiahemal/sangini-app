@@ -7,13 +7,14 @@ import { useSangini } from "@/lib/store";
 import { STITCH_MEDIA } from "@/lib/media";
 
 export function HomeHeader() {
-  const { state, hydrated } = useSangini();
+  const { state, hydrated, organizerProcessing } = useSangini();
   const rawName = hydrated ? state.profile.name?.trim() : "";
   const firstName = rawName ? rawName.split(/\s+/)[0] : "";
 
-  const hasPendingAlerts =
-    (state.pendingMealCheckIns?.length || 0) > 0 ||
-    Object.values(state.mealReminders || {}).some((r) => r.enabled);
+  // Show indicator only for genuinely pending/actionable alerts (not merely enabled settings)
+  const hasActionableAlerts =
+    hydrated &&
+    ((state.pendingMealCheckIns?.length || 0) > 0 || organizerProcessing);
 
   return (
     <header className="sticky top-0 z-20 flex items-center justify-between gap-2 bg-[#075E54] px-4 py-3 text-white shadow-sm">
@@ -38,12 +39,16 @@ export function HomeHeader() {
       <div className="flex shrink-0 items-center gap-1.5">
         <Link
           href="/chat"
-          aria-label="સૂચનાઓ અને સંદેશાઓ (Notifications and Chats)"
+          aria-label="સંગિની ચેટ અને બાકી યાદ અપાવનારા સંદેશાઓ (Open Sangini Chat & Pending Alerts)"
+          title="સંગિની ચેટ અને સંદેશાઓ"
           className="relative inline-flex h-11 w-11 items-center justify-center rounded-full bg-white/10 text-white transition active:scale-95"
         >
           <Bell className="h-5 w-5" />
-          {hasPendingAlerts && (
-            <span className="absolute right-2.5 top-2.5 h-2 w-2 rounded-full bg-[#25D366]" />
+          {hasActionableAlerts && (
+            <span
+              aria-label="બાકી સંદેશાઓ ઉપલબ્ધ છે"
+              className="absolute right-2.5 top-2.5 h-2 w-2 rounded-full bg-[#25D366]"
+            />
           )}
         </Link>
         <Link

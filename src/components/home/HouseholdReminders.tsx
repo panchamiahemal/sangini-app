@@ -4,7 +4,17 @@ import React from "react";
 import Link from "next/link";
 import { Bell, CalendarClock, ReceiptText, Wand2 } from "lucide-react";
 import { useSangini } from "@/lib/store";
+import { getTodayIsoDate } from "@/lib/memoryProfiler";
 import type { MealSlotKey } from "@/types/sangini";
+
+function toLocalDateKey(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${y}-${m}-${day}`;
+}
 
 const SLOT_LABELS_GU: Record<MealSlotKey, string> = {
   breakfast: "સવારનો નાસ્તો",
@@ -90,10 +100,10 @@ export function HouseholdReminders() {
     });
   }
 
-  // 4. Real expense tracking status from today's actual entries
-  const todayStr = new Date().toISOString().slice(0, 10);
+  // 4. Real expense tracking status from today's local calendar date
+  const todayStr = getTodayIsoDate();
   const todayExpenses = (state.expenses || []).filter(
-    (e) => e.date && e.date.slice(0, 10) === todayStr
+    (e) => e.date && toLocalDateKey(e.date) === todayStr
   );
   if (todayExpenses.length > 0) {
     const todaySum = todayExpenses.reduce((sum, e) => sum + e.amount, 0);

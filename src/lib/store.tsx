@@ -248,6 +248,21 @@ export function SanginiProvider({ children }: { children: React.ReactNode }) {
     }
   }, [state, hydrated]);
 
+  // Keep document <html lang="..."> synced with selected language (avoids SSR hydration mismatch)
+  useEffect(() => {
+    if (!hydrated || typeof document === "undefined") return;
+    const langTagMap: Record<LanguageCode, string> = {
+      gu: "gu",
+      gujlish: "gu-Latn",
+      hi: "hi",
+      hinglish: "hi-Latn",
+      mr: "mr",
+      ta: "ta",
+      en: "en",
+    };
+    document.documentElement.lang = langTagMap[state.profile.language] || "gu";
+  }, [hydrated, state.profile.language]);
+
   const updateProfile = useCallback((patch: Partial<UserProfile>) => {
     setState((prev) => ({
       ...prev,
