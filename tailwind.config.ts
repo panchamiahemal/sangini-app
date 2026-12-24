@@ -49,14 +49,20 @@ const config: Config = {
         "outline-variant": "#BEC9C5",
       },
       fontFamily: {
-        heading: ["'Noto Sans Gujarati'", "var(--font-alata)", "sans-serif"],
+        heading: [
+          "'Noto Sans Gujarati'",
+          "'Noto Sans Devanagari'",
+          "'Alata'",
+          "sans-serif",
+        ],
         sans: [
           "'Noto Sans Gujarati'",
-          "var(--font-instrument-sans)",
+          "'Noto Sans Devanagari'",
+          "'Instrument Sans'",
           "system-ui",
           "sans-serif",
         ],
-        mono: ["var(--font-source-code-pro)", "ui-monospace", "monospace"],
+        mono: ["'Source Code Pro'", "ui-monospace", "monospace"],
       },
       borderRadius: {
         sm: "4px",

@@ -9,6 +9,8 @@ import { HouseholdQuickActions } from "@/components/home/HouseholdQuickActions";
 import { EarningJourneyCard } from "@/components/home/EarningJourneyCard";
 import { HouseholdReminders } from "@/components/home/HouseholdReminders";
 import { BottomNav } from "@/components/BottomNav";
+import { InteractiveMiniTour } from "@/components/guidance/InteractiveMiniTour";
+import { SectionGuidanceTip } from "@/components/guidance/SectionGuidanceTip";
 
 const MORE_SHORTCUTS = [
   { href: "/chats", label: "બધી ચેટ", icon: MessageSquare },
@@ -23,9 +25,20 @@ export default function HomePage() {
       <HomeHeader />
 
       <main className="gu-leading flex-1 space-y-5 px-4 pb-28 pt-4">
-        <SanginiAIEntryCard />
+        <SectionGuidanceTip
+          tipId="home-welcome-tip"
+          section="home"
+          title="સંગિનીમાં તમારું સ્વાગત છે"
+          body="બોલીને કે લખીને શરૂ કરો. કોઈ પણ માહિતી ફરજિયાત નથી — તમને જરૂર પડે ત્યારે ઉમેરી શકો છો."
+        />
 
-        <HouseholdQuickActions />
+        <div id="tour-ai-card">
+          <SanginiAIEntryCard />
+        </div>
+
+        <div id="tour-home-actions">
+          <HouseholdQuickActions />
+        </div>
 
         <EarningJourneyCard />
 
@@ -56,6 +69,7 @@ export default function HomePage() {
         </section>
       </main>
 
+      <InteractiveMiniTour />
       <BottomNav />
     </div>
   );

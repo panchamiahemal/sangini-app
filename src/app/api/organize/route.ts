@@ -20,6 +20,37 @@ interface OrganizeResponseBody {
 
 const MAX_DEVICE_SCANS_PER_DAY = 2;
 const MAX_GLOBAL_SCANS_PER_DAY = 150;
+const MAX_IMAGE_BASE64_CHARS = 7_000_000; // ~5 MB max binary
+const ALLOWED_MIME_TYPES = new Set([
+  "image/jpeg",
+  "image/png",
+  "image/webp",
+  "image/avif",
+]);
+
+function hasValidImageMagicBytes(base64: string): boolean {
+  try {
+    const sample = Buffer.from(base64.slice(0, 64), "base64");
+    if (sample.length < 12) return false;
+    // JPEG: FF D8 FF
+    if (sample[0] === 0xff && sample[1] === 0xd8 && sample[2] === 0xff) return true;
+    // PNG: 89 50 4E 47
+    if (sample[0] === 0x89 && sample[1] === 0x50 && sample[2] === 0x4e && sample[3] === 0x47)
+      return true;
+    // WebP: RIFF....WEBP
+    if (
+      sample.slice(0, 4).toString("ascii") === "RIFF" &&
+      sample.slice(8, 12).toString("ascii") === "WEBP"
+    )
+      return true;
+    // AVIF: ....ftypavif / ftypmif1
+    const ftyp = sample.slice(4, 12).toString("ascii");
+    if (ftyp.startsWith("ftyp")) return true;
+    return false;
+  } catch {
+    return false;
+  }
+}
 
 // Local dev-only in-memory Map (NOT relied upon in production serverless)
 const devCountsMap = new Map<string, number>();
@@ -61,21 +92,22 @@ async function atomicReserveRedis(key: string): Promise<number | null> {
   const token = process.env.UPSTASH_REDIS_REST_TOKEN?.trim();
   if (!url || !token) return null;
   try {
-    const res = await fetch(`${url}/incr/${encodeURIComponent(key)}`, {
+    // Atomic pipeline so INCR and EXPIRE execute together (keys can never become permanent)
+    const res = await fetch(`${url}/pipeline`, {
       method: "POST",
-      headers: { Authorization: `Bearer ${token}` },
+      headers: {
+        Authorization: `Bearer ${token}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify([
+        ["INCR", key],
+        ["EXPIRE", key, 93600, "NX"],
+      ]),
       cache: "no-store",
     });
     if (!res.ok) return null;
     const json = await res.json();
-    const count = Number(json?.result ?? 1);
-    if (count === 1) {
-      await fetch(`${url}/expire/${encodeURIComponent(key)}/93600`, {
-        method: "POST",
-        headers: { Authorization: `Bearer ${token}` },
-        cache: "no-store",
-      }).catch(() => undefined);
-    }
+    const count = Number(json?.[0]?.result ?? 1);
     return Number.isFinite(count) ? count : null;
   } catch {
     return null;
@@ -316,8 +348,12 @@ export async function POST(req: NextRequest) {
   const today = getTodayKey();
   pruneOldKeys(today);
 
-  const forwardedFor = req.headers.get("x-forwarded-for") || "";
-  const clientIp = forwardedFor.split(",")[0]?.trim() || "unknown";
+  // Prefer Vercel's trusted proxy header before generic x-forwarded-for
+  const clientIp =
+    req.headers.get("x-vercel-forwarded-for")?.split(",")[0]?.trim() ||
+    req.headers.get("x-real-ip")?.trim() ||
+    req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
+    "unknown";
   const userAgent = req.headers.get("user-agent") || "unknown";
   const uaHash = hashUserAgent(userAgent);
   const deviceKey = `${today}_${clientIp}_${uaHash}`;
@@ -333,13 +369,32 @@ export async function POST(req: NextRequest) {
   const rawBase64 = typeof body.imageBase64 === "string" ? body.imageBase64 : "";
   const imageBase64 = extractBase64Payload(rawBase64).trim();
   const mimeType =
-    typeof body.mimeType === "string" && body.mimeType.startsWith("image/")
-      ? body.mimeType
-      : "image/jpeg";
+    typeof body.mimeType === "string" ? body.mimeType.trim().toLowerCase() : "";
   const language = typeof body.language === "string" ? body.language : "gu";
 
   if (!imageBase64) {
-    return NextResponse.json({ fallback: true, reason: "missing_image", vip }, { status: 400 });
+    return NextResponse.json(
+      { fallback: true, reason: "missing_image", vip },
+      { status: 400 }
+    );
+  }
+  if (!ALLOWED_MIME_TYPES.has(mimeType)) {
+    return NextResponse.json(
+      { fallback: true, reason: "unsupported_mime_type", vip },
+      { status: 400 }
+    );
+  }
+  if (imageBase64.length > MAX_IMAGE_BASE64_CHARS) {
+    return NextResponse.json(
+      { fallback: true, reason: "image_too_large", vip },
+      { status: 413 }
+    );
+  }
+  if (!/^[A-Za-z0-9+/=\r\n]+$/.test(imageBase64) || !hasValidImageMagicBytes(imageBase64)) {
+    return NextResponse.json(
+      { fallback: true, reason: "invalid_image_data", vip },
+      { status: 400 }
+    );
   }
 
   // Atomic slot reservation BEFORE expensive AI processing (never count invalid requests)

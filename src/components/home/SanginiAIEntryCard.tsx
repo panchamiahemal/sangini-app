@@ -58,6 +58,7 @@ export function SanginiAIEntryCard() {
   const [amountDraft, setAmountDraft] = useState("");
   const [isSaving, setIsSaving] = useState(false);
   const [savedBanner, setSavedBanner] = useState<string | null>(null);
+  const [draftWarning, setDraftWarning] = useState<string | null>(null);
   const savingRef = useRef(false);
   const stopRef = useRef<(() => void) | null>(null);
 
@@ -74,8 +75,19 @@ export function SanginiAIEntryCard() {
   ) => {
     const cleaned = raw.trim();
     if (!cleaned) return;
-    setText("");
     setSavedBanner(null);
+
+    // Protect an unconfirmed expense draft from being silently overwritten
+    if (pendingExpense) {
+      setDraftWarning(
+        "પહેલા ઉપરનો બાકી ખર્ચ સેવ કરો અથવા રદ (X) કરો, પછી નવો સંદેશ મોકલો."
+      );
+      setTimeout(() => setDraftWarning(null), 4000);
+      return;
+    }
+
+    setText("");
+    setDraftWarning(null);
 
     const parsed = parseMultilingualInput(cleaned, state.profile.language);
 
@@ -269,6 +281,15 @@ export function SanginiAIEntryCard() {
       {voiceNote && (
         <p className="mt-2 rounded-xl bg-[#D9FDD3]/70 px-3 py-1.5 text-xs font-medium text-[#075E54]">
           {voiceNote}
+        </p>
+      )}
+
+      {draftWarning && (
+        <p
+          role="alert"
+          className="mt-2 rounded-xl border border-[#FE932C]/50 bg-[#FFEDE3] px-3 py-1.5 text-xs font-semibold text-[#663500]"
+        >
+          {draftWarning}
         </p>
       )}
 

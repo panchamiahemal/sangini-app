@@ -37,34 +37,40 @@ export function saveGroceryList(items: GroceryItem[]): void {
   }
 }
 
-/** Add ingredient names with case-insensitive deduplication */
+/** Add ingredient names with case-insensitive deduplication (strictly immutable) */
 export function addIngredientsToGroceryList(
   current: GroceryItem[],
   ingredients: string[],
   sourceDish?: string
 ): { items: GroceryItem[]; addedCount: number } {
-  const next = [...current];
+  let next = current.map((item) => ({ ...item }));
   let addedCount = 0;
 
   for (const raw of ingredients) {
     const cleaned = raw.trim();
     if (!cleaned) continue;
-    const exists = next.find(
+    const matchIdx = next.findIndex(
       (item) => item.name.trim().toLowerCase() === cleaned.toLowerCase()
     );
-    if (exists) {
-      if (exists.purchased) {
-        exists.purchased = false;
+    if (matchIdx >= 0) {
+      const existing = next[matchIdx];
+      if (existing.purchased) {
+        next = next.map((item, idx) =>
+          idx === matchIdx ? { ...item, purchased: false } : item
+        );
       }
       continue;
     }
-    next.unshift({
-      id: `groc-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-      name: cleaned,
-      quantity: "1",
-      purchased: false,
-      sourceDish,
-    });
+    next = [
+      {
+        id: `groc-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        name: cleaned,
+        quantity: "1",
+        purchased: false,
+        sourceDish,
+      },
+      ...next,
+    ];
     addedCount += 1;
   }
 

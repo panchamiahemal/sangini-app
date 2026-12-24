@@ -1,6 +1,6 @@
 # Sangini — Product Design & Technical Report (PDR)
 
-> **Status:** Working prototype — Phase 2 complete (awaiting real-device field validation)  
+> **Status:** Working prototype — Phase 2.1 complete (awaiting real-device field validation)  
 > **Repository path:** `G:\Projects\Sangini App\Prototype`  
 > **Primary audience:** Homemakers in Gujarat, India  
 > **Default language:** Gujarati script (`gu`)  
@@ -101,7 +101,15 @@ Supplied by the project owner prior to the inspected git commits:
 
 ## 7. Data Architecture and Privacy
 
-- **Device-local data:** Household profile, family taste vault, expenses, vendor records/phone numbers, attendance, grocery list, saved meal plans, Hunar posts/orders, chat history, rewards, and organizer history live solely in browser `localStorage`.
+- **Data separation (Phase 2.1):**
+  - **Category A (Personal user data):** Starts empty via `createCleanInitialState()` in `sangini_pwa_state_v1`. Existing `localStorage` data is safely preserved without overwriting.
+  - **Category B (App content):** General recipes, meal ideas, and guides are available immediately without pretending they were created by the user.
+  - **Category C (Demonstration content):** Strictly isolated in `sangini_demo_state_v1` via `enterDemoMode()`, clearly labelled with `DemoModeBanner`, and never copied into a normal user's account.
+- **Hybrid Onboarding (Option 3, Phase 2.1):** Step 1 Welcome (Gujarati default, Hindi/English selector, Name, optional City) → Step 2 Meet Sangini AI (real sample prompt or Skip) → `/home` with live 3-step `InteractiveMiniTour` (`Next`, `Back`, `Skip`, replayable from Profile) and dismissible `SectionGuidanceTip` cards.
+- **Financial & Privacy rules (Phase 2.1):**
+  - `monthlyTotal`, `todayTotal`, and `categoryTotals` are computed strictly for the **current local calendar month** via `src/lib/dateFinance.ts`.
+  - Hardcoded UPI IDs (`patel.kirana@upi`, `meera.khakhra@upi`) removed; UPI button disabled until a verified vendor UPI ID exists.
+  - PIN lock is explicitly a **casual shared-device privacy lock** (never exposed in UI/error messages; 30s cooldown after 5 failed attempts; not encrypted authentication).
 - **Transmitted externally:**
   - Compressed photo (`<= 800px`, JPEG 0.7) sent to `/api/organize` → Google Gemini API (when `GEMINI_API_KEY` set). Generated prompts are sent to Pollinations (`image.pollinations.ai`) if Gemini image generation fails.
   - Messages/tallies/polls opened via `https://wa.me/` leave the app only after user taps WhatsApp.

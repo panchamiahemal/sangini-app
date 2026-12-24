@@ -113,6 +113,7 @@ export interface VendorContact {
   name: string;
   role: string;
   phone: string; // empty string initially until user adds 10-digit WhatsApp number
+  upiId?: string; // optional, explicitly saved & validated vendor UPI ID
   category: string; // matches a VendorGroup.name dynamically
   quickMessage: string;
   emoji: string;
@@ -276,7 +277,18 @@ export interface RewardState {
   restBonusClaimedToday: boolean;
 }
 
+export interface GuidanceState {
+  onboardingStep?: "welcome" | "ai_intro" | "done";
+  tourCompleted: boolean;
+  tourSkipped: boolean;
+  tourStep: number;
+  seenSections: Partial<Record<"home" | "rasoi" | "hisab" | "earning" | "profile", boolean>>;
+  dismissedTips: string[];
+}
+
 export interface SanginiStoreState {
+  isDemoMode?: boolean;
+  guidance?: GuidanceState;
   profile: UserProfile;
   mealReminders: MealRemindersMap;
   lastPostedReminderKeys: Record<string, string>;

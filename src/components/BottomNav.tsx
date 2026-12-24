@@ -54,6 +54,7 @@ export function BottomNav() {
 
   return (
     <nav
+      id="primary-bottom-nav"
       aria-label="Primary navigation"
       className="pb-safe-nav fixed bottom-0 left-1/2 z-30 grid w-full max-w-[420px] -translate-x-1/2 grid-cols-5 gap-0.5 border-t border-outline-variant bg-white/95 px-1.5 pt-1.5 shadow-[0_-2px_10px_rgba(7,94,84,0.08)] backdrop-blur-sm"
     >

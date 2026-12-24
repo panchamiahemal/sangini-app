@@ -40,6 +40,7 @@ import {
   startVoiceRecognition,
 } from "@/lib/speech";
 import { BottomNav } from "@/components/BottomNav";
+import { SectionGuidanceTip } from "@/components/guidance/SectionGuidanceTip";
 import type {
   AttendanceStatus,
   ExpenseCategory,
@@ -125,6 +126,7 @@ export default function GharHisabPage() {
     updateVendorPhone,
     deleteVendor,
     monthlyTotal,
+    todayTotal,
     categoryTotals,
   } = useSangini();
 
@@ -235,9 +237,6 @@ export default function GharHisabPage() {
   });
 
   const todayIso = getTodayIsoDate();
-  const todayTotal = state.expenses
-    .filter((e) => e.date && getLocalDateKeyFromIso(e.date) === todayIso)
-    .reduce((sum, e) => sum + e.amount, 0);
   const todayAtt =
     state.maidAttendance.find(
       (a) => a.maidName === "Sunita Didi" && a.date === todayIso
@@ -393,11 +392,43 @@ export default function GharHisabPage() {
     showToast(`Saved Rs ${Math.round(num)} under ${manualVendor}`);
   };
 
+  const [pendingVoiceExpense, setPendingVoiceExpense] = useState<{
+    title: string;
+    amount: string;
+    category: ExpenseCategory;
+    vendorName: string;
+    source: "voice" | "chip";
+  } | null>(null);
+  const savingVoiceRef = useRef(false);
+
+  const confirmPendingVoiceExpense = () => {
+    if (!pendingVoiceExpense || savingVoiceRef.current) return;
+    const amt = Math.round(Number(pendingVoiceExpense.amount));
+    if (!pendingVoiceExpense.title.trim() || !Number.isFinite(amt) || amt <= 0) {
+      showToast("Please enter a valid description and amount.");
+      return;
+    }
+    savingVoiceRef.current = true;
+    try {
+      addExpense({
+        title: pendingVoiceExpense.title.trim(),
+        amount: amt,
+        category: pendingVoiceExpense.category,
+        vendorName: pendingVoiceExpense.vendorName,
+        source: pendingVoiceExpense.source,
+      });
+      setVoiceStatus(`Saved Rs ${amt} under ${pendingVoiceExpense.vendorName}`);
+      showToast(`Saved Rs ${amt} under ${pendingVoiceExpense.vendorName}`);
+      setPendingVoiceExpense(null);
+    } finally {
+      savingVoiceRef.current = false;
+    }
+  };
+
   const processVoiceText = (raw: string, source: "voice" | "chip") => {
     const parsed = parseMultilingualInput(raw, state.profile.language);
     if (parsed.amount && parsed.amount > 0) {
       const lower = raw.toLowerCase();
-      // Dynamically match against live saved Vendors first
       const liveMatch = state.vendors.find((v) => {
         const firstWord = v.name.toLowerCase().split(" ")[0];
         return firstWord.length >= 3 && lower.includes(firstWord);
@@ -405,21 +436,21 @@ export default function GharHisabPage() {
       const targetVendor =
         liveMatch?.name ||
         (parsed.category === "Milk"
-          ? state.vendors.find((v) => v.category === "Milk")?.name || "Ramesh Dudhwala"
+          ? state.vendors.find((v) => v.category === "Milk")?.name || OTHERS_OPTION
           : parsed.category === "Kirana"
-          ? state.vendors.find((v) => v.category === "Kirana")?.name || "Patel Kirana Store"
+          ? state.vendors.find((v) => v.category === "Kirana")?.name || OTHERS_OPTION
           : parsed.category === "Maid"
-          ? state.vendors.find((v) => v.category === "Maid")?.name || "Sunita Didi"
+          ? state.vendors.find((v) => v.category === "Maid")?.name || OTHERS_OPTION
           : OTHERS_OPTION);
-      addExpense({
+      // Explicit review & confirm before saving (never auto-save after speech!)
+      setPendingVoiceExpense({
         title: parsed.title,
-        amount: parsed.amount,
+        amount: String(Math.round(parsed.amount)),
         category: parsed.category || "Other",
         vendorName: targetVendor,
         source,
       });
-      setVoiceStatus(`Saved Rs ${parsed.amount} under ${targetVendor}`);
-      showToast(`Saved Rs ${parsed.amount} under ${targetVendor}`);
+      setVoiceStatus("Review and confirm the expense below before saving.");
     } else {
       setVoiceStatus(parsed.replyText);
     }
@@ -540,6 +571,13 @@ export default function GharHisabPage() {
       </header>
 
       <main className="flex-1 space-y-4 p-4 pb-28">
+        <SectionGuidanceTip
+          tipId="hisab-intro-tip"
+          section="hisab"
+          title="સરળ ઘર હિસાબ"
+          body="બોલીને કે હાથેથી ખર્ચ લખો. સેવ કરતા પહેલા હંમેશા રકમ અને ખાતું ચકાસી શકશો."
+        />
+
         {toast && (
           <div className="rounded-xl bg-primary px-3.5 py-2.5 text-center text-xs font-semibold text-white shadow-md">
             {toast}
@@ -613,18 +651,21 @@ export default function GharHisabPage() {
               <Share2 className="h-3.5 w-3.5" />
               Share WhatsApp Hisab Card
             </button>
-            <a
-              href={`upi://pay?pa=patel.kirana@upi&pn=${encodeURIComponent(
-                "Patel Kirana"
-              )}&am=${categoryTotals["Kirana"] || 500}&cu=INR&tn=${encodeURIComponent(
-                `Ghar Hisab ${monthLabel}`
-              )}`}
-              className="inline-flex min-h-[40px] items-center justify-center gap-1 rounded-full bg-saffron-soft px-3.5 text-xs font-semibold text-secondary transition active:scale-95"
+            <button
+              type="button"
+              disabled
+              title="No verified vendor UPI ID configured"
+              className="inline-flex min-h-[40px] cursor-not-allowed items-center justify-center gap-1 rounded-full bg-surface-container px-3.5 text-xs font-semibold text-on-surface-variant opacity-70"
             >
               <Wallet className="h-3.5 w-3.5" />
-              Pay UPI
-            </a>
+              UPI (No Verified ID)
+            </button>
           </div>
+          {state.expenses.length === 0 && (
+            <p className="mt-2.5 rounded-xl bg-background px-3 py-2 text-center text-xs text-on-surface-variant">
+              હજુ કોઈ ખર્ચ નોંધાયો નથી. પહેલો ખર્ચ ઉમેરો.
+            </p>
+          )}
         </section>
 
         {/* Direct Voice Recorder Panel on /hisab */}
@@ -667,6 +708,69 @@ export default function GharHisabPage() {
                 </button>
               ))}
             </div>
+
+            {pendingVoiceExpense && (
+              <div className="space-y-2.5 rounded-xl border-2 border-primary bg-mint-soft/50 p-3">
+                <p className="text-xs font-bold text-primary">
+                  Confirm Expense Before Saving
+                </p>
+                <input
+                  type="text"
+                  value={pendingVoiceExpense.title}
+                  onChange={(e) =>
+                    setPendingVoiceExpense((p) =>
+                      p ? { ...p, title: e.target.value } : p
+                    )
+                  }
+                  className="min-h-[38px] w-full rounded-lg border border-outline-variant bg-white px-2.5 text-xs"
+                />
+                <div className="grid grid-cols-2 gap-2">
+                  <input
+                    type="number"
+                    min={1}
+                    value={pendingVoiceExpense.amount}
+                    onChange={(e) =>
+                      setPendingVoiceExpense((p) =>
+                        p ? { ...p, amount: e.target.value } : p
+                      )
+                    }
+                    className="min-h-[38px] rounded-lg border border-outline-variant bg-white px-2.5 font-mono text-xs"
+                  />
+                  <select
+                    value={pendingVoiceExpense.vendorName}
+                    onChange={(e) =>
+                      setPendingVoiceExpense((p) =>
+                        p ? { ...p, vendorName: e.target.value } : p
+                      )
+                    }
+                    className="min-h-[38px] rounded-lg border border-outline-variant bg-white px-2 text-xs"
+                  >
+                    <option value={OTHERS_OPTION}>{OTHERS_OPTION}</option>
+                    {state.vendors.map((v) => (
+                      <option key={v.id} value={v.name}>
+                        {v.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={confirmPendingVoiceExpense}
+                    className="min-h-[40px] rounded-full bg-primary text-xs font-semibold text-white"
+                  >
+                    હા, સેવ કરો
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setPendingVoiceExpense(null)}
+                    className="min-h-[40px] rounded-full border border-outline-variant bg-white text-xs font-semibold text-on-surface-variant"
+                  >
+                    રદ કરો
+                  </button>
+                </div>
+              </div>
+            )}
           </section>
         )}
 

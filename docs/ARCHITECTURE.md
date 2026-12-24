@@ -9,8 +9,9 @@ flowchart TD
     User["Homemaker (Android / PWA / Desktop)"] --> NextApp["Next.js 15 App Router"]
     NextApp --> Pages["UI Routes (/home, /chat, /rasoi, /hisab, /earning, /hunar, /organizer, /profile, ...)"]
     Pages --> Store["SanginiProvider (src/lib/store.tsx)"]
-    Store --> LS["Browser localStorage (sangini_pwa_state_v1, ...)"]
-    Pages --> GL["groceryList.ts (sangini_grocery_list_v1, sangini_meal_plan_v1)"]
+    Store --> LS["Browser localStorage (sangini_pwa_state_v1 / isolated sangini_demo_state_v1)"]
+    Pages --> DF["dateFinance.ts (local calendar month/day aggregation & UPI validation)"]
+    Pages --> GL["groceryList.ts (immutable sangini_grocery_list_v1 & sangini_meal_plan_v1)"]
     Pages --> Speech["Web Speech API (src/lib/speech.ts)"]
     Pages --> WA["WhatsApp Deep Links / Web Share (src/lib/whatsapp.ts)"]
     Pages --> OrgAPI["POST /api/organize (Node.js, maxDuration=60)"]
@@ -33,7 +34,8 @@ flowchart TD
 
 ## Security Boundaries
 
-1. **Client-side storage is untrusted:** Never used for VIP authorization or hard API quotas.
-2. **VIP authentication:** Validated strictly server-side via `src/lib/vipAuth.ts` against `process.env.FOUNDER_VIP_CODE` (minimum 6 chars, timing-safe comparison), stored only in an `HttpOnly`, `SameSite=Lax`, `Secure` (production) HMAC-SHA256 cookie.
-3. **Organizer rate limiting:** Atomic reservation (`INCR`) **before** invoking Gemini/Pollinations; slot released (`DECR`) only if both AI vision and AI image generation fail. Fails safely in production if Upstash Redis is not configured.
-4. **External secrets:** `GEMINI_API_KEY`, `FOUNDER_VIP_CODE`, `VIP_SESSION_SECRET`, `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN` never leave the server runtime.
+1. **Data separation:** Normal accounts start completely empty (`createCleanInitialState`) in `sangini_pwa_state_v1`. Explicit Demo Mode is isolated in `sangini_demo_state_v1` (flagged via `sessionStorage["sangini_active_mode"]`). General recipes/tips are app content, never represented as user records.
+2. **Client-side storage is untrusted:** Never used for VIP authorization or hard API quotas. Casual 4-digit PIN lock (`PinLockOverlay`) is explicitly framed as shared-device privacy only — **not** encryption or authentication.
+3. **VIP authentication:** Validated strictly server-side via `src/lib/vipAuth.ts` against `process.env.FOUNDER_VIP_CODE` (minimum 6 chars, timing-safe comparison), brute-force throttled (5 attempts / 15 min via atomic Upstash Redis `pipeline`), stored only in an `HttpOnly`, `SameSite=Lax`, `Secure` (production) HMAC-SHA256 cookie.
+4. **Organizer rate limiting & validation:** Validates JPEG/PNG/WebP/AVIF MIME allowlist, base64 syntax, max size (~5 MB), and decoded magic bytes. Uses atomic Redis `pipeline` (`INCR` + `EXPIRE NX`) **before** invoking Gemini/Pollinations; slot released (`DECR`) only if both AI vision and AI image generation fail. Fails safely in production if Upstash Redis is not configured.
+5. **Proxy IP note:** Prefers Vercel's `x-vercel-forwarded-for` → `x-real-ip` → first `x-forwarded-for`. IP-based abuse protection relies on the hosting platform's trusted proxy headers.

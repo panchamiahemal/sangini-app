@@ -155,14 +155,22 @@ const GREETING_PREVIEW: Record<LanguageCode, string> = {
 
 export default function WelcomeOnboardingPage() {
   const router = useRouter();
-  const { state, hydrated, completeOnboarding, updateProfile } = useSangini();
+  const {
+    state,
+    hydrated,
+    completeOnboarding,
+    updateProfile,
+    updateGuidance,
+    enterDemoMode,
+    addChatMessage,
+  } = useSangini();
 
-  const [step, setStep] = useState<"welcome" | "setup">("welcome");
+  const [step, setStep] = useState<"welcome" | "setup" | "ai_intro">("welcome");
   const [language, setLanguage] = useState<LanguageCode>("gu");
   const [tone, setTone] = useState<ToneMode>("saheli");
   const [foodType, setFoodType] = useState<DietaryPref>("Veg");
-  const [name, setName] = useState("Meera Patel");
-  const [city, setCity] = useState("Jetpur");
+  const [name, setName] = useState("");
+  const [city, setCity] = useState("");
 
   useEffect(() => {
     if (hydrated && state.profile.onboarded) {
@@ -173,24 +181,133 @@ export default function WelcomeOnboardingPage() {
   const handleFinish = (e: React.FormEvent) => {
     e.preventDefault();
     completeOnboarding({
-      name: name.trim() || "Meera Patel",
-      city: city.trim() || "Jetpur",
+      name: name.trim(),
+      city: city.trim(),
       language,
       tone,
     });
     updateProfile({ dietary: [foodType] });
-    router.push("/home");
+    updateGuidance({
+      onboardingStep: "ai_intro",
+      tourCompleted: false,
+      tourSkipped: false,
+      tourStep: 0,
+    });
+    setStep("ai_intro");
   };
 
   const handleQuickDemo = () => {
-    completeOnboarding({
-      name: "Meera Patel",
-      city: "Jetpur",
-      language: "gu",
-      tone: "saheli",
-    });
+    enterDemoMode();
     router.push("/home");
   };
+
+  const handleTrySamplePrompt = () => {
+    const sample =
+      language === "hi"
+        ? "आज क्या बनाऊँ?"
+        : language === "en"
+        ? "What should I cook today?"
+        : "આજે શું બનાવું?";
+    addChatMessage({ sender: "user", kind: "text", text: sample });
+    addChatMessage({
+      sender: "sangini",
+      kind: "text",
+      text:
+        language === "hi"
+          ? "नमस्ते! आज की रसोई के लिए आप रसोई टैब देख सकती हैं या यहाँ बोलकर पूछ सकती हैं।"
+          : language === "en"
+          ? "Hello! Check the Rasoi tab for meal ideas, or speak/type anytime here."
+          : "નમસ્તે! આજની રસોઈ માટે તમે રસોઈ વિભાગ જોઈ શકો છો અથવા અહીં બોલીને પૂછી શકો છો.",
+    });
+    updateGuidance({ onboardingStep: "done" });
+    router.push("/chat");
+  };
+
+  const handleEnterHome = () => {
+    updateGuidance({ onboardingStep: "done" });
+    router.push("/home");
+  };
+
+  if (step === "ai_intro") {
+    return (
+      <main className="flex min-h-screen flex-col justify-between bg-surface px-4 py-6 text-on-surface">
+        <header className="flex items-center gap-3">
+          <div className="h-12 w-12 shrink-0 overflow-hidden rounded-full border-2 border-[#075E54] bg-white">
+            <img
+              src={STITCH_MEDIA.sanginiAvatar}
+              alt="Sangini"
+              className="h-full w-full scale-125 rounded-full object-cover object-[50%_22%]"
+            />
+          </div>
+          <div>
+            <h1 className="font-heading text-xl text-[#075E54]">
+              {language === "hi"
+                ? "मिलिए संगीनी AI से"
+                : language === "en"
+                ? "Meet Sangini AI"
+                : "મળો સંગિની AI ને"}
+            </h1>
+            <p className="text-xs text-on-surface-variant">
+              {language === "hi"
+                ? "बोलकर या लिखकर मदद लें"
+                : language === "en"
+                ? "Use voice or text anytime"
+                : "બોલીને અથવા લખીને મદદ લો"}
+            </p>
+          </div>
+        </header>
+
+        <section className="my-6 space-y-4 rounded-[20px] border border-[#075E54]/15 bg-white p-5 shadow-card">
+          <p className="text-sm leading-relaxed text-on-surface">
+            {language === "hi"
+              ? "आप कभी भी घर का खर्च लिखने, रसोई के सुझाव लेने या घर व्यवस्थित करने के लिए मुझसे बात कर सकती हैं।"
+              : language === "en"
+              ? "You can talk or type to me anytime to log household expenses, get meal ideas, or organise a space."
+              : "તમે ગમે ત્યારે ઘરનો ખર્ચ લખવા, રસોઈના આઈડિયા લેવા કે રૂમ ગોઠવવા મારી સાથે વાત કરી શકો છો."}
+          </p>
+
+          <button
+            type="button"
+            onClick={handleTrySamplePrompt}
+            className="flex min-h-[52px] w-full items-center justify-center gap-2 rounded-2xl bg-[#25D366] px-4 text-sm font-semibold text-[#161D1B] shadow-sm transition active:scale-[0.98]"
+          >
+            <Mic className="h-5 w-5" />
+            <span>
+              {language === "hi"
+                ? 'आजमाएँ: "आज क्या बनाऊँ?"'
+                : language === "en"
+                ? 'Try: "What should I cook today?"'
+                : 'અજમાવો: "આજે શું બનાવું?"'}
+            </span>
+          </button>
+        </section>
+
+        <div className="space-y-2.5">
+          <button
+            type="button"
+            onClick={handleEnterHome}
+            className="flex min-h-[50px] w-full items-center justify-center gap-2 rounded-full bg-[#075E54] px-5 text-sm font-semibold text-white transition active:scale-[0.98]"
+          >
+            <span>
+              {language === "hi"
+                ? "होम पर जाएं"
+                : language === "en"
+                ? "Enter Home"
+                : "ઘર (Home) પર જાઓ"}
+            </span>
+            <ArrowRight className="h-4 w-4" />
+          </button>
+          <button
+            type="button"
+            onClick={handleEnterHome}
+            className="min-h-[42px] w-full rounded-full text-xs font-semibold text-on-surface-variant"
+          >
+            {language === "hi" ? "छोड़ें" : language === "en" ? "Skip" : "છોડો (Skip)"}
+          </button>
+        </div>
+      </main>
+    );
+  }
 
   if (step === "welcome") {
     const wc = WELCOME_COPY[language] || WELCOME_COPY.gu;

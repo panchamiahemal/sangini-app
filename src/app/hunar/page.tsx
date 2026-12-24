@@ -97,7 +97,7 @@ export default function MeraHunarPage() {
       totalAmount: Math.max(1, Number(orderAmt) || 180),
       paymentStatus: "unpaid",
       deliveryDate: new Date(Date.now() + 24 * 3600 * 1000).toISOString().slice(0, 10),
-      upiId: "meera.khakhra@upi",
+      upiId: "",
     });
     setBuyerName("");
     setBuyerPhone("");
@@ -508,9 +508,9 @@ export default function MeraHunarPage() {
                           type="button"
                           onClick={() =>
                             openWhatsApp(
-                              `🌸 Namaste ${ord.buyerName}! Just a polite reminder for your Sangini order (${ord.quantity}x ${ord.storyTitle}) of *₹${ord.totalAmount}*.\nUPI ID: ${
-                                ord.upiId || "meera.khakhra@upi"
-                              }\nThank you so much! 🙏`,
+                              `Namaste ${ord.buyerName}! Just a polite reminder for your Sangini order (${ord.quantity}x ${ord.storyTitle}) of Rs ${ord.totalAmount}.${
+                                ord.upiId ? `\nUPI ID: ${ord.upiId}` : ""
+                              }\nThank you so much!`,
                               ord.buyerPhone
                             )
                           }

@@ -49,6 +49,7 @@ import {
 } from "@/lib/rasoiData";
 import { openWhatsApp } from "@/lib/whatsapp";
 import { BottomNav } from "@/components/BottomNav";
+import { SectionGuidanceTip } from "@/components/guidance/SectionGuidanceTip";
 
 const FOOD_TYPES: FoodTypeFilter[] = ["Veg", "Jain", "Swaminarayan", "Non-Veg"];
 
@@ -66,11 +67,38 @@ export default function SmartRasoiPage() {
 
   const [dayOffset, setDayOffset] = useState<number>(0); // 0 = Today, 1..6 rotating week
   const [activeMealTime, setActiveMealTime] = useState<MealTimeKey>(() => {
-    const hour = new Date().getHours();
-    if (hour < 10) return "breakfast";
-    if (hour < 14) return "lunch";
-    if (hour < 18) return "snacks";
-    return "dinner";
+    const now = new Date();
+    const nowMins = now.getHours() * 60 + now.getMinutes();
+    const slots: MealTimeKey[] = [
+      "breakfast",
+      "tiffin",
+      "lunch",
+      "snacks",
+      "dinner",
+      "dessert",
+    ];
+    // Respect user's actually enabled meal reminders first
+    const configuredUpcoming = slots
+      .map((slot) => {
+        const cfg = state.mealReminders?.[slot];
+        if (!cfg?.enabled || !cfg.time) return null;
+        const [hh, mm] = cfg.time.split(":").map(Number);
+        if (!Number.isFinite(hh) || !Number.isFinite(mm)) return null;
+        const mins = hh * 60 + mm;
+        return mins >= nowMins ? { slot, mins } : null;
+      })
+      .filter((x): x is { slot: MealTimeKey; mins: number } => Boolean(x))
+      .sort((a, b) => a.mins - b.mins);
+    if (configuredUpcoming.length > 0) {
+      return configuredUpcoming[0].slot;
+    }
+    // Sensible general defaults across all 6 slots
+    if (nowMins < 9 * 60) return "breakfast";
+    if (nowMins < 11 * 60) return "tiffin";
+    if (nowMins < 14 * 60 + 30) return "lunch";
+    if (nowMins < 18 * 60) return "snacks";
+    if (nowMins < 21 * 60) return "dinner";
+    return "dessert";
   });
   const [groceryItems, setGroceryItems] = useState<GroceryItem[]>([]);
   const [newGroceryName, setNewGroceryName] = useState("");
@@ -328,6 +356,13 @@ export default function SmartRasoiPage() {
       </header>
 
       <main className="flex flex-1 flex-col gap-3 px-3 pb-28 pt-3">
+        <SectionGuidanceTip
+          tipId="rasoi-intro-tip"
+          section="rasoi"
+          title="આજની રસોઈ સરળતાથી પ્લાન કરો"
+          body="ઉપરથી વાનગી પસંદ કરીને 'પ્લાનમાં સેવ કરો' દબાવો અને સામગ્રી સીધી કરિયાણાની યાદીમાં ઉમેરો."
+        />
+
         {/* 1. Live Date, Day, Hindu Tithi & Season Strip */}
         <section className="flex flex-col gap-2 rounded-2xl border border-outline-variant bg-saffron-soft p-3 shadow-sm">
           <div className="flex items-center justify-between gap-2">

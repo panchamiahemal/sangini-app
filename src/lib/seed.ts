@@ -122,6 +122,75 @@ export const DEFAULT_MEAL_REMINDERS: SanginiStoreState["mealReminders"] = {
   dessert: { enabled: false, time: "20:30" },
 };
 
+/** Clean production initial state for ordinary new users — zero fictional household records */
+export function createCleanInitialState(): SanginiStoreState {
+  const now = new Date().toISOString();
+  return {
+    isDemoMode: false,
+    guidance: {
+      onboardingStep: "welcome",
+      tourCompleted: false,
+      tourSkipped: false,
+      tourStep: 0,
+      seenSections: {},
+      dismissedTips: [],
+    },
+    profile: {
+      name: "",
+      city: "",
+      language: "gu",
+      tone: "saheli",
+      familySize: 1,
+      dietary: ["Veg"],
+      onboarded: false,
+      pinEnabled: false,
+      pinCode: "",
+      autoSpeak: true,
+      wellnessMode: false,
+    },
+    mealReminders: {
+      breakfast: { enabled: false, time: "07:30" },
+      tiffin: { enabled: false, time: "07:00" },
+      lunch: { enabled: false, time: "10:00" },
+      snacks: { enabled: false, time: "16:30" },
+      dinner: { enabled: false, time: "19:00" },
+      dessert: { enabled: false, time: "20:30" },
+    },
+    lastPostedReminderKeys: {},
+    familyMembers: [],
+    wellnessCycle: {
+      lastPeriodStart: "",
+      avgCycleLength: 28,
+      avgPeriodDays: 5,
+    },
+    maidAttendance: [],
+    expenses: [],
+    vendorGroups: [
+      { id: "grp-milk", name: "Milk", icon: "milk" },
+      { id: "grp-maid", name: "Maid", icon: "maid" },
+      { id: "grp-kirana", name: "Kirana", icon: "kirana" },
+      { id: "grp-laundry", name: "Laundry", icon: "laundry" },
+      { id: "grp-plumber", name: "Plumber", icon: "plumber" },
+      { id: "grp-others", name: "Others", icon: "wallet", isSystem: true },
+    ],
+    vendors: [],
+    hunarPosts: [],
+    hunarOrders: [],
+    chat: [],
+    rewards: {
+      coins: 0,
+      streakDays: 0,
+      restDayShields: 0,
+      unlockedBadges: [],
+      redeemedIds: [],
+      restBonusClaimedToday: false,
+    },
+    savedFromHomeCooking: 0,
+    lastUpdated: now,
+  };
+}
+
+/** Explicit Demonstration Mode seed state (sample data only — never loaded for normal new users) */
 export function createSeedState(): SanginiStoreState {
   const now = Date.now();
   const hour = 3600 * 1000;

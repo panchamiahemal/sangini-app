@@ -4,7 +4,27 @@ All dates and commit references below are verified from `git log` in `G:\Project
 
 ---
 
-## Phase 2 — 2026-12-24 *(working tree prior to commit)*
+## Phase 2.1 — 2026-12-24 *(working tree)*
+- **Summary:** Data integrity (clean new-user initial state + isolated demo mode), Hybrid Onboarding (Option 3) with interactive mini-tour & contextual guidance, financial accuracy, PIN privacy, and API security hardening.
+- **Added:**
+  - `src/lib/dateFinance.ts` — Centralised local calendar date helpers (`getLocalDateKey`, `getLocalDateKeyFromIso`, `getLocalMonthKey`, `isIsoInLocalMonth`, `computeMonthlyExpenseSummary`, `isValidUpiId`).
+  - `src/components/DemoModeBanner.tsx` — Explicit orange banner shown only in isolated Demo Mode with 1-tap Exit.
+  - `src/components/guidance/InteractiveMiniTour.tsx` — Live 3-step interactive tour over real `/home` UI (`Next`, `Back`, `Skip`, persisted progress).
+  - `src/components/guidance/SectionGuidanceTip.tsx` — Brief dismissible contextual tips for Home, Rasoi, Hisab, Earning, and Profile.
+- **Modified:**
+  - `src/lib/seed.ts`, `src/lib/store.tsx` — Added `createCleanInitialState()` for ordinary new users (zero fictional family members, expenses, vendors, attendance, Hunar posts/orders, fake coins/streak/reminders). Isolated Demo Mode into `sangini_demo_state_v1` via `sessionStorage` flag `sangini_active_mode`. Existing `localStorage` data is preserved untouched. Scoped `monthlyTotal`, `todayTotal`, and `categoryTotals` strictly to the current local calendar month.
+  - `src/app/page.tsx` — Hybrid onboarding: Step 1 Welcome + Language + Name + optional City; Step 2 Meet Sangini AI (real try/skip prompt); Step 3 enters `/home` with live `InteractiveMiniTour`.
+  - `src/app/profile/page.tsx` — Masked PIN input (`type="password"`), removed PIN values from all toasts, added **Replay Interactive Tour** button, added contextual tip.
+  - `src/components/PinLockOverlay.tsx` — Removed PIN disclosure from error text; added neutral error copy, 30s cooldown after 5 failed attempts, recovery reset hint, and casual-privacy disclaimer.
+  - `src/app/hisab/page.tsx` — Removed hardcoded `patel.kirana@upi` payment button (disabled when no verified UPI ID), switched voice/chip entries to explicit Review & Confirm card with double-tap guard, added empty state & contextual tip.
+  - `src/app/hunar/page.tsx` — Removed hardcoded `meera.khakhra@upi` fallback.
+  - `src/components/home/SanginiAIEntryCard.tsx` — Protected unconfirmed expense drafts from silent overwrite when a new prompt is submitted.
+  - `src/app/rasoi/page.tsx` — Respects enabled `mealReminders` first when picking next upcoming meal slot, with sensible defaults across all 6 slots (`breakfast`, `tiffin`, `lunch`, `snacks`, `dinner`, `dessert`); added contextual tip.
+  - `src/lib/groceryList.ts` — Changed `addIngredientsToGroceryList` to strictly immutable updates.
+  - `src/app/api/vip/verify/route.ts` — Added brute-force rate limiting (5 failed attempts / 15 min) using atomic Upstash Redis `pipeline` (`INCR` + `EXPIRE`) and trusted proxy header order.
+  - `src/app/api/organize/route.ts` — Added strict MIME allowlist, base64 syntax/size cap (~5 MB), magic-byte validation, atomic Redis `pipeline` (`INCR` + `EXPIRE NX`), and trusted proxy header order.
+
+## Phase 2 — 2026-12-24 (`30e72b3`)
 - **Summary:** Rasoi & Hisab daily-use upgrades, critical VIP/rate-limit security hardening, verified unused asset cleanup, and complete `docs/` suite.
 - **Added:**
   - `src/lib/vipAuth.ts` — HMAC-SHA256 signed `HttpOnly` VIP session tokens with `crypto.timingSafeEqual` and no hardcoded fallback passcode.

@@ -11,6 +11,7 @@ import {
   Users,
 } from "lucide-react";
 import { BottomNav } from "@/components/BottomNav";
+import { SectionGuidanceTip } from "@/components/guidance/SectionGuidanceTip";
 
 export default function EarningPage() {
   return (
@@ -34,6 +35,13 @@ export default function EarningPage() {
       </header>
 
       <main className="gu-leading flex-1 space-y-4 px-4 pb-32 pt-4">
+        <SectionGuidanceTip
+          tipId="earning-intro-tip"
+          section="earning"
+          title="તમારી ગતિએ આગળ વધો"
+          body="અહીંથી નવી આવડત શીખો અથવા મેરા હુનરમાં તમારી કલા રજૂ કરો."
+        />
+
         <section className="rounded-[20px] border border-[#075E54]/15 bg-white p-4 shadow-card">
           <h2 className="font-heading text-xl text-[#075E54]">
             તમારી આવડત, તમારી ઓળખ

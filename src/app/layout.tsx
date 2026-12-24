@@ -1,33 +1,11 @@
 import type { Metadata, Viewport } from "next";
-import {
-  Alata,
-  Instrument_Sans,
-  Source_Code_Pro,
-} from "next/font/google";
 import { SanginiProvider } from "@/lib/store";
 import { PinLockOverlay } from "@/components/PinLockOverlay";
 import { DelayedFeedbackBanner } from "@/components/DelayedFeedbackBanner";
 import { ChatRedirectListener } from "@/components/ChatRedirectListener";
 import { PersistentAIButton } from "@/components/PersistentAIButton";
+import { DemoModeBanner } from "@/components/DemoModeBanner";
 import "./globals.css";
-
-const alata = Alata({
-  subsets: ["latin"],
-  weight: ["400"],
-  variable: "--font-alata",
-});
-
-const instrumentSans = Instrument_Sans({
-  subsets: ["latin"],
-  weight: ["400", "500", "600", "700"],
-  variable: "--font-instrument-sans",
-});
-
-const sourceCodePro = Source_Code_Pro({
-  subsets: ["latin"],
-  weight: ["400", "600", "700"],
-  variable: "--font-source-code-pro",
-});
 
 export const metadata: Metadata = {
   metadataBase: new URL("https://sangini-app.vercel.app"),
@@ -79,10 +57,7 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html
-      lang="gu"
-      className={`${alata.variable} ${instrumentSans.variable} ${sourceCodePro.variable}`}
-    >
+    <html lang="gu">
       <head>
         <link rel="preconnect" href="https://fonts.googleapis.com" />
         <link
@@ -91,13 +66,14 @@ export default function RootLayout({
           crossOrigin="anonymous"
         />
         <link
-          href="https://fonts.googleapis.com/css2?family=Noto+Sans+Gujarati:wght@400;500;600;700&display=swap"
+          href="https://fonts.googleapis.com/css2?family=Alata&family=Instrument+Sans:wght@400;500;600;700&family=Noto+Sans+Devanagari:wght@400;500;600;700&family=Noto+Sans+Gujarati:wght@400;500;600;700&family=Source+Code+Pro:wght@400;600;700&display=swap"
           rel="stylesheet"
         />
       </head>
       <body className="font-sans antialiased bg-[#DDE4E0]">
         <SanginiProvider>
           <div className="relative mx-auto min-h-screen w-full max-w-[420px] overflow-x-clip bg-[#EFEAE2] shadow-xl">
+            <DemoModeBanner />
             <ChatRedirectListener />
             <PinLockOverlay />
             {children}

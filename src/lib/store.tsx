@@ -8,6 +8,7 @@ import type {
   ExpenseCategory,
   ExpenseEntry,
   FamilyMember,
+  GuidanceState,
   HunarOrder,
   HunarPost,
   LanguageCode,
@@ -23,7 +24,8 @@ import type {
   VendorGroupIcon,
   WellnessCycle,
 } from "@/types/sangini";
-import { createSeedState } from "@/lib/seed";
+import { createCleanInitialState, createSeedState } from "@/lib/seed";
+import { computeMonthlyExpenseSummary } from "@/lib/dateFinance";
 import { speakText } from "@/lib/speech";
 import {
   getRasoiPicks,
@@ -43,8 +45,23 @@ import {
 } from "@/lib/organizerLimit";
 
 const STORAGE_KEY = "sangini_pwa_state_v1";
+const DEMO_STORAGE_KEY = "sangini_demo_state_v1";
+const ACTIVE_MODE_KEY = "sangini_active_mode";
 const FIRST_VISIT_KEY = "sangini_first_visit_ts";
 const ACTION_COUNT_KEY = "sangini_action_count";
+
+function readIsDemoMode(): boolean {
+  if (typeof window === "undefined") return false;
+  try {
+    return window.sessionStorage.getItem(ACTIVE_MODE_KEY) === "demo";
+  } catch {
+    return false;
+  }
+}
+
+function getActiveStorageKey(): string {
+  return readIsDemoMode() ? DEMO_STORAGE_KEY : STORAGE_KEY;
+}
 
 export function incrementUserAction(): number {
   if (typeof window === "undefined") return 0;
@@ -137,7 +154,9 @@ interface SanginiContextValue {
   addVendor: (vendor: Omit<VendorContact, "id">) => VendorContact;
   updateVendor: (
     id: string,
-    patch: Partial<Pick<VendorContact, "name" | "category" | "phone" | "statusNote" | "role">>
+    patch: Partial<
+      Pick<VendorContact, "name" | "category" | "phone" | "upiId" | "statusNote" | "role">
+    >
   ) => void;
   updateVendorPhone: (id: string, phone: string) => void;
   deleteVendor: (id: string, mode?: "move_to_others" | "delete_all") => void;
@@ -154,7 +173,7 @@ interface SanginiContextValue {
   addExpense: (entry: AddExpenseInput) => ExpenseEntry;
   updateExpense: (
     id: string,
-    patch: Partial<Pick<ExpenseEntry, "title" | "amount" | "category" | "vendorName">>
+    patch: Partial<Pick<ExpenseEntry, "title" | "amount" | "category" | "vendorName" | "date">>
   ) => void;
   deleteExpense: (id: string) => void;
   addChatMessage: (msg: Omit<ChatMessage, "id" | "timestamp">) => ChatMessage;
@@ -165,83 +184,109 @@ interface SanginiContextValue {
   unlockBadge: (badge: string) => void;
   redeemReward: (rewardId: string, cost: number) => boolean;
   resetDemoData: () => void;
+  enterDemoMode: () => void;
+  exitDemoMode: () => void;
+  updateGuidance: (patch: Partial<GuidanceState>) => void;
+  replayGuidance: () => void;
+  isDemoMode: boolean;
   monthlyTotal: number;
+  todayTotal: number;
   categoryTotals: Record<string, number>;
 }
 
 const SanginiContext = createContext<SanginiContextValue | null>(null);
 
 export function SanginiProvider({ children }: { children: React.ReactNode }) {
-  const [state, setState] = useState<SanginiStoreState>(() => createSeedState());
+  const [state, setState] = useState<SanginiStoreState>(() => createCleanInitialState());
   const [hydrated, setHydrated] = useState(false);
   const [isLocked, setIsLocked] = useState(false);
+  const [isDemoMode, setIsDemoMode] = useState(false);
   const [organizerProcessing, setOrganizerProcessing] = useState(false);
 
-  // Load persisted state from localStorage once on mount
+  // Load persisted state from localStorage once on mount (isolated demo vs normal account)
   useEffect(() => {
     try {
       if (!window.localStorage.getItem(FIRST_VISIT_KEY)) {
         window.localStorage.setItem(FIRST_VISIT_KEY, String(Date.now()));
       }
-      const raw = window.localStorage.getItem(STORAGE_KEY);
+      const demoActive = readIsDemoMode();
+      setIsDemoMode(demoActive);
+      const storageKey = demoActive ? DEMO_STORAGE_KEY : STORAGE_KEY;
+      const raw = window.localStorage.getItem(storageKey);
+
       if (raw) {
         const parsed = JSON.parse(raw) as Partial<SanginiStoreState>;
         if (parsed && parsed.profile && Array.isArray(parsed.expenses)) {
-          const seed = createSeedState();
-          // Safely merge newly added PRD fields so existing localStorage users never crash
+          const base = demoActive ? createSeedState() : createCleanInitialState();
+          // Safely merge missing schema fields while preserving existing user records untouched
           const merged: SanginiStoreState = {
-            ...seed,
+            ...base,
             ...parsed,
-            profile: { ...seed.profile, ...parsed.profile },
+            isDemoMode: demoActive,
+            guidance: {
+              ...(base.guidance as GuidanceState),
+              ...(parsed.guidance || {}),
+              seenSections: {
+                ...(base.guidance?.seenSections || {}),
+                ...(parsed.guidance?.seenSections || {}),
+              },
+              dismissedTips: Array.isArray(parsed.guidance?.dismissedTips)
+                ? parsed.guidance!.dismissedTips
+                : [],
+            },
+            profile: { ...base.profile, ...parsed.profile },
             mealReminders: parsed.mealReminders
-              ? { ...seed.mealReminders, ...parsed.mealReminders }
-              : seed.mealReminders,
+              ? { ...base.mealReminders, ...parsed.mealReminders }
+              : base.mealReminders,
             lastPostedReminderKeys: parsed.lastPostedReminderKeys || {},
             familyMembers: Array.isArray(parsed.familyMembers)
               ? parsed.familyMembers
-              : seed.familyMembers,
+              : base.familyMembers,
             wellnessCycle: parsed.wellnessCycle
-              ? { ...seed.wellnessCycle, ...parsed.wellnessCycle }
-              : seed.wellnessCycle,
+              ? { ...base.wellnessCycle, ...parsed.wellnessCycle }
+              : base.wellnessCycle,
             maidAttendance: Array.isArray(parsed.maidAttendance)
               ? parsed.maidAttendance
-              : seed.maidAttendance,
+              : base.maidAttendance,
             hunarOrders: Array.isArray(parsed.hunarOrders)
               ? parsed.hunarOrders
-              : seed.hunarOrders,
-            vendors:
-              Array.isArray(parsed.vendors) && parsed.vendors.length >= 1
-                ? parsed.vendors.map((v) => {
-                    const digits = (v.phone || "").replace(/[^\d]/g, "");
-                    const isFakeDummy =
-                      /^91?98000\d{5}$/.test(digits) ||
-                      /^91?9876543210$/.test(digits);
-                    return isFakeDummy ? { ...v, phone: "" } : v;
-                  })
-                : seed.vendors,
+              : base.hunarOrders,
+            vendors: Array.isArray(parsed.vendors)
+              ? parsed.vendors.map((v) => {
+                  const digits = (v.phone || "").replace(/[^\d]/g, "");
+                  const isFakeDummy =
+                    /^91?98000\d{5}$/.test(digits) ||
+                    /^91?9876543210$/.test(digits);
+                  return isFakeDummy ? { ...v, phone: "" } : v;
+                })
+              : base.vendors,
             vendorGroups:
               Array.isArray(parsed.vendorGroups) && parsed.vendorGroups.length >= 1
                 ? parsed.vendorGroups
-                : seed.vendorGroups,
+                : base.vendorGroups,
           };
           setState(merged);
-          if (merged.profile.pinEnabled) {
+          if (merged.profile.pinEnabled && /^\d{4}$/.test(merged.profile.pinCode)) {
             setIsLocked(true);
           }
         }
+      } else if (demoActive) {
+        const demoSeed = { ...createSeedState(), isDemoMode: true };
+        window.localStorage.setItem(DEMO_STORAGE_KEY, JSON.stringify(demoSeed));
+        setState(demoSeed);
       }
     } catch {
-      // Fallback to fresh seed data if storage is corrupted
+      // Fallback to clean initial state if storage is corrupted
     } finally {
       setHydrated(true);
     }
   }, []);
 
-  // Persist to localStorage whenever state changes after hydration
+  // Persist to the active isolated storage key whenever state changes after hydration
   useEffect(() => {
     if (!hydrated) return;
     try {
-      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+      window.localStorage.setItem(getActiveStorageKey(), JSON.stringify(state));
     } catch {
       // Ignore quota errors cleanly
     }
@@ -1322,14 +1367,100 @@ export function SanginiProvider({ children }: { children: React.ReactNode }) {
   );
 
   const resetDemoData = useCallback(() => {
-    const fresh = createSeedState();
+    const demoActive = readIsDemoMode();
+    const fresh = demoActive
+      ? { ...createSeedState(), isDemoMode: true }
+      : createCleanInitialState();
     setState(fresh);
     setIsLocked(false);
     try {
-      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(fresh));
+      window.localStorage.setItem(getActiveStorageKey(), JSON.stringify(fresh));
     } catch {
       // noop
     }
+  }, []);
+
+  const enterDemoMode = useCallback(() => {
+    const demoSeed: SanginiStoreState = {
+      ...createSeedState(),
+      isDemoMode: true,
+      guidance: {
+        onboardingStep: "done",
+        tourCompleted: true,
+        tourSkipped: false,
+        tourStep: 3,
+        seenSections: {},
+        dismissedTips: [],
+      },
+    };
+    try {
+      window.sessionStorage.setItem(ACTIVE_MODE_KEY, "demo");
+      window.localStorage.setItem(DEMO_STORAGE_KEY, JSON.stringify(demoSeed));
+    } catch {
+      // noop
+    }
+    setIsDemoMode(true);
+    setIsLocked(false);
+    setState(demoSeed);
+  }, []);
+
+  const exitDemoMode = useCallback(() => {
+    try {
+      window.sessionStorage.removeItem(ACTIVE_MODE_KEY);
+      const raw = window.localStorage.getItem(STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw) as SanginiStoreState;
+        setState({ ...createCleanInitialState(), ...parsed, isDemoMode: false });
+      } else {
+        setState(createCleanInitialState());
+      }
+    } catch {
+      setState(createCleanInitialState());
+    }
+    setIsDemoMode(false);
+    setIsLocked(false);
+  }, []);
+
+  const updateGuidance = useCallback((patch: Partial<GuidanceState>) => {
+    setState((prev) => {
+      const current: GuidanceState = prev.guidance || {
+        onboardingStep: "done",
+        tourCompleted: false,
+        tourSkipped: false,
+        tourStep: 0,
+        seenSections: {},
+        dismissedTips: [],
+      };
+      return {
+        ...prev,
+        guidance: {
+          ...current,
+          ...patch,
+          seenSections: patch.seenSections
+            ? { ...current.seenSections, ...patch.seenSections }
+            : current.seenSections,
+          dismissedTips: patch.dismissedTips
+            ? patch.dismissedTips
+            : current.dismissedTips,
+        },
+        lastUpdated: new Date().toISOString(),
+      };
+    });
+  }, []);
+
+  const replayGuidance = useCallback(() => {
+    setState((prev) => ({
+      ...prev,
+      guidance: {
+        onboardingStep: "done",
+        tourCompleted: false,
+        tourSkipped: false,
+        tourStep: 0,
+        seenSections: {},
+        dismissedTips: [],
+      },
+      lastUpdated: new Date().toISOString(),
+    }));
   }, []);
 
   const unlockApp = useCallback(
@@ -1349,15 +1480,9 @@ export function SanginiProvider({ children }: { children: React.ReactNode }) {
     }
   }, [state.profile.pinEnabled]);
 
-  const categoryTotals: Record<string, number> = state.expenses.reduce<Record<string, number>>(
-    (acc, item) => {
-      acc[item.category] = (acc[item.category] || 0) + item.amount;
-      return acc;
-    },
-    {}
-  );
-
-  const monthlyTotal = state.expenses.reduce((sum, item) => sum + item.amount, 0);
+  // Scoped strictly to the current local calendar month (never all-time!)
+  const { monthlyTotal, todayTotal, categoryTotals } =
+    computeMonthlyExpenseSummary(state.expenses);
 
   return (
     <SanginiContext.Provider
@@ -1411,7 +1536,13 @@ export function SanginiProvider({ children }: { children: React.ReactNode }) {
         unlockBadge,
         redeemReward,
         resetDemoData,
+        enterDemoMode,
+        exitDemoMode,
+        updateGuidance,
+        replayGuidance,
+        isDemoMode,
         monthlyTotal,
+        todayTotal,
         categoryTotals,
       }}
     >

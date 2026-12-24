@@ -36,6 +36,7 @@ import { LANG_PACKS } from "@/lib/i18n";
 import { formatRelationLabel } from "@/lib/memoryProfiler";
 import { LanguagePickerSheet } from "@/components/LanguagePickerSheet";
 import { BottomNav } from "@/components/BottomNav";
+import { SectionGuidanceTip } from "@/components/guidance/SectionGuidanceTip";
 import { FeedbackFab } from "@/components/FeedbackFab";
 import { InstallAppHelper } from "@/components/InstallAppHelper";
 import {
@@ -87,13 +88,14 @@ export default function ProfilePage() {
     deleteFamilyMember,
     askNextMemoryQuestion,
     postMealCheckInTest,
+    replayGuidance,
     resetDemoData,
     lockApp,
   } = useSangini();
 
   const [openSection, setOpenSection] = useState<AccordionKey>(null);
   const [langOpen, setLangOpen] = useState(false);
-  const [pinDraft, setPinDraft] = useState(state.profile.pinCode);
+  const [pinDraft, setPinDraft] = useState("");
   const [toast, setToast] = useState<string | null>(null);
 
   // Add Family Member (ONLY Name, Relation, Gender)
@@ -206,12 +208,15 @@ export default function ProfilePage() {
 
   const handleTogglePin = () => {
     const next = !state.profile.pinEnabled;
-    updateProfile({ pinEnabled: next });
-    showToast(
-      next
-        ? `4-digit PIN lock enabled (PIN: ${state.profile.pinCode}).`
-        : "PIN lock turned off."
-    );
+    if (next && !/^\d{4}$/.test(pinDraft || state.profile.pinCode)) {
+      showToast("Please save a 4-digit PIN below before enabling lock.");
+      return;
+    }
+    updateProfile({
+      pinEnabled: next,
+      pinCode: next && /^\d{4}$/.test(pinDraft) ? pinDraft : state.profile.pinCode,
+    });
+    showToast(next ? "Casual privacy PIN lock enabled." : "PIN lock turned off.");
   };
 
   const handleSavePin = () => {
@@ -220,7 +225,8 @@ export default function ProfilePage() {
       return;
     }
     updateProfile({ pinCode: pinDraft, pinEnabled: true });
-    showToast("PIN updated and enabled.");
+    setPinDraft("");
+    showToast("Privacy PIN updated and enabled.");
   };
 
   const handleActivateVip = async () => {
@@ -293,6 +299,13 @@ export default function ProfilePage() {
       </header>
 
       <main className="flex-1 space-y-2.5 p-3.5 pb-28">
+        <SectionGuidanceTip
+          tipId="profile-intro-tip"
+          section="profile"
+          title="તમારી પ્રોફાઇલ અને પ્રાઈવસી"
+          body="અહીં પરિવારના સભ્યો, ભાષા, રિમાઇન્ડર સમય અને PIN લોક ગમે ત્યારે સેટ કરી શકો છો."
+        />
+
         {toast && (
           <div className="rounded-xl bg-primary px-3.5 py-2 text-center text-xs font-semibold text-white shadow-md">
             {toast}
@@ -738,14 +751,14 @@ export default function ProfilePage() {
               </div>
               <div className="flex gap-2">
                 <input
-                  type="text"
+                  type="password"
                   inputMode="numeric"
                   maxLength={4}
                   value={pinDraft}
                   onChange={(e) =>
                     setPinDraft(e.target.value.replace(/[^\d]/g, ""))
                   }
-                  placeholder="1234"
+                  placeholder="Enter 4-digit PIN"
                   className="min-h-[38px] flex-1 rounded-xl border border-outline-variant bg-white px-3 font-mono text-xs tracking-widest outline-none focus:border-primary"
                 />
                 <button
@@ -788,6 +801,20 @@ export default function ProfilePage() {
               </span>
               <span>Open</span>
             </Link>
+            <button
+              type="button"
+              onClick={() => {
+                replayGuidance();
+                router.push("/home");
+              }}
+              className="flex min-h-[42px] w-full items-center justify-between rounded-xl border border-primary/25 bg-white px-3.5 text-xs font-semibold text-primary"
+            >
+              <span className="flex items-center gap-2">
+                <Sparkles className="h-4 w-4" />
+                Replay Interactive Tour (પરિચય ફરી જુઓ)
+              </span>
+              <span>Start</span>
+            </button>
             <FeedbackFab />
             <InstallAppHelper language={state.profile.language} />
           </div>
