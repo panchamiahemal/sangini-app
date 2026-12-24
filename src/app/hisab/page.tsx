@@ -31,6 +31,8 @@ import {
   Zap,
 } from "lucide-react";
 import { useSangini } from "@/lib/store";
+import { getTodayIsoDate } from "@/lib/memoryProfiler";
+import { getLocalDateKeyFromIso } from "@/lib/groceryList";
 import { buildHisabShareText, openWhatsApp } from "@/lib/whatsapp";
 import { parseMultilingualInput, LANG_PACKS } from "@/lib/i18n";
 import {
@@ -232,7 +234,10 @@ export default function GharHisabPage() {
     year: "numeric",
   });
 
-  const todayIso = new Date().toISOString().slice(0, 10);
+  const todayIso = getTodayIsoDate();
+  const todayTotal = state.expenses
+    .filter((e) => e.date && getLocalDateKeyFromIso(e.date) === todayIso)
+    .reduce((sum, e) => sum + e.amount, 0);
   const todayAtt =
     state.maidAttendance.find(
       (a) => a.maidName === "Sunita Didi" && a.date === todayIso
@@ -521,8 +526,8 @@ export default function GharHisabPage() {
       <header className="sticky top-0 z-20 flex items-center justify-between bg-primary px-4 py-3 text-on-primary shadow-md">
         <div className="flex items-center gap-2.5">
           <Link
-            href="/chat"
-            aria-label="Back to Chat"
+            href="/home"
+            aria-label="Back to Home"
             className="flex h-9 w-9 items-center justify-center rounded-full bg-primary-container"
           >
             <ArrowLeft className="h-5 w-5" />
@@ -541,18 +546,25 @@ export default function GharHisabPage() {
           </div>
         )}
 
-        {/* Live Monthly Total Card */}
+        {/* Live Monthly Total & Today's Expense Card */}
         <section className="rounded-2xl border border-outline-variant bg-surface-container-lowest p-4 shadow-sm">
           <div className="flex items-start justify-between gap-2">
             <div>
-              <p className="text-xs text-on-surface-variant">{monthLabel} Household Total</p>
+              <p className="text-xs text-on-surface-variant">
+                {monthLabel} Household Total
+              </p>
               <p className="mt-0.5 font-heading text-[28px] leading-tight text-primary tabular-nums">
                 ₹{monthlyTotal.toLocaleString("en-IN")}
               </p>
             </div>
-            <span className="rounded-full bg-mint-soft px-3 py-1 text-xs font-medium text-success">
-              Under Budget
-            </span>
+            <div className="rounded-xl bg-mint-soft px-3 py-1.5 text-right">
+              <p className="text-[10px] font-medium text-on-surface-variant">
+                આજનો ખર્ચ (Today)
+              </p>
+              <p className="font-mono text-sm font-bold text-primary tabular-nums">
+                ₹{todayTotal.toLocaleString("en-IN")}
+              </p>
+            </div>
           </div>
 
           <div className="mt-3 grid grid-cols-3 gap-2 border-t border-outline-variant pt-3">

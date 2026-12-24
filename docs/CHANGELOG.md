@@ -1,0 +1,54 @@
+# Sangini — Changelog
+
+All dates and commit references below are verified from `git log` in `G:\Projects\Sangini App\Prototype`.
+
+---
+
+## Phase 2 — 2026-12-24 *(working tree prior to commit)*
+- **Summary:** Rasoi & Hisab daily-use upgrades, critical VIP/rate-limit security hardening, verified unused asset cleanup, and complete `docs/` suite.
+- **Added:**
+  - `src/lib/vipAuth.ts` — HMAC-SHA256 signed `HttpOnly` VIP session tokens with `crypto.timingSafeEqual` and no hardcoded fallback passcode.
+  - `src/lib/groceryList.ts` — Local `localStorage` persistence for consolidated Grocery List (`sangini_grocery_list_v1`) and Saved Meal Plan (`sangini_meal_plan_v1`) using local calendar dates.
+  - `docs/SANGINI_PRODUCT_DESIGN_AND_TECHNICAL_REPORT.md`, `docs/CHANGELOG.md`, `docs/ARCHITECTURE.md`, `docs/DECISION_LOG.md`, `docs/ROADMAP.md`.
+- **Modified:**
+  - `src/app/rasoi/page.tsx` — Defaults to next upcoming meal slot, adds `પ્લાનમાં સેવ કરો` toggle, `+ કરિયાણામાં ઉમેરો`, collapsible Grocery List (manual add, quantity edit, mark purchased, remove, clear purchased), back link to `/home`.
+  - `src/app/hisab/page.tsx` — Replaced UTC `toISOString().slice(0, 10)` with `getTodayIsoDate()`, added real **`આજનો ખર્ચ (Today)`** stat alongside Monthly Total, removed hardcoded `"Under Budget"` badge, back link to `/home`.
+  - `src/app/api/vip/verify/route.ts` — Added `GET` (session check) and `DELETE` (logout), enforced `FOUNDER_VIP_CODE` env var with HTTP 503 safe failure.
+  - `src/app/api/organize/route.ts` — Atomic `INCR`/`DECR` slot reservation before AI processing; fails safely in production if shared Redis is unconfigured; trusts only server-verified `HttpOnly` VIP cookie.
+  - `src/lib/organizerLimit.ts`, `src/lib/store.tsx`, `src/app/profile/page.tsx`, `src/app/organizer/page.tsx` — Removed client-side VIP passcode storage and client-editable `sangini_vip=1` cookie.
+- **Removed (unused assets, 0 refs):**
+  - `public/images/sangani-avatar.png` (~952 KB), `public/images/sangini-avatar.svg`, `public/images/welcome-hero.svg`.
+
+## Phase 1 Stabilisation — 2026-12-24 (`7135c32`)
+- Explicit Home AI expense Preview / Edit / Confirm flow with double-tap guard (`SanginiAIEntryCard.tsx`).
+- Local calendar date handling (`HouseholdReminders.tsx`, `chat/page.tsx`).
+- Earning Track B updated to `તમારું હુનર રજૂ કરો` with clear non-guarantee and marketplace separation copy.
+- Dynamic `document.documentElement.lang` sync post-hydration (`store.tsx`).
+- Keyboard-safe `PersistentAIButton.tsx` hiding on editable focus; actionable-only notification bell dot (`HomeHeader.tsx`).
+
+## Phase 1 — 2026-12-24 (`f31e117`)
+- Added `/home` dashboard with 5 modular components (`src/components/home/*`).
+- Added `/earning` Phase 1 entry screen with two separated tracks.
+- Replaced bottom nav with Gujarati-first 5 tabs: `ઘર | રસોઈ | હિસાબ | કમાણી | પ્રોફાઇલ` (`BottomNav.tsx`).
+- Added `Noto Sans Gujarati` via Google Fonts `<link>`, `viewportFit: "cover"`, safe-area padding, and `PersistentAIButton.tsx`.
+- Returning onboarded users redirect from `/` to `/home`.
+
+## Pre-Phase-1 Prototype Iterations — 2026-12-21
+- `0b87c98` — Localized Organizer spotted items, steps, product reasons, headings, and voice read-aloud.
+- `216df0f` — Multi-model Gemini fallback fixing `api_404`; added Save, WhatsApp, Delete controls to Organizer history cards.
+- `16b186f` — Added `maxDuration = 60`, `runtime = "nodejs"`, per-stage timeouts, fast `512x512` Pollinations Flux fallback.
+- `c0343c7` — Non-blocking Organizer background runner, history gallery, clean WhatsApp-style `/chat` header, About Sangini sheet, Memory Question pronoun/auto-mic/benefit speech fixes, `/chats` hub, `ChatRedirectListener`.
+- `4fbca40` — 6-accordion `/profile`, expanded Family Taste Vault, +15 coin progressive profiling with confirmation receipt, +30 min post-meal check-in loop.
+- `f42d8de` — Switched hero/avatars/OG preview to `public/images/welcome-hero.png`.
+- `a9406c0` — Removed fake vendor/buyer phone numbers; added Before/Split/After toggles, Download After Photo, auto-post makeover card to `/chat`.
+- `4361b02` — Added warm credit-limit card and two-step Gemini image generation pipeline.
+- `59c7068` — Added VIP passcode flow, server rate limiter, custom meal reminders, vendor groups & CRUD, bill splitting.
+- `d5ee8fb` — Vendor assignment card for unmatched expenses and clickable `Others` ledger.
+- `47a615b` — Emoji-free `/guide` and global `cleanTextForSpeech` sanitizer.
+- `85700e3` — Indian female voice priority, speed controls, Gujlish/Hinglish tones.
+- `3483714` — Delayed feedback prompt, install helper, bilingual welcome, OG preview, `/guide`.
+- `db73876` — 7-day seasonal Rasoi, strict dietary filters, timely alerts, graceful learning-stage fallback.
+
+## Initial Prototype — 2026-12-20
+- `3754b61` — Moved Give Feedback button to Profile page only.
+- `03af2f3` — Sangini v2.1 PWA prototype ready for planned 50-user Gujarat test.

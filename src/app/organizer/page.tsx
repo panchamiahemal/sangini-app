@@ -25,9 +25,9 @@ import { getDefaultRateForLang, speakText } from "@/lib/speech";
 import {
   MAX_DAILY_REAL_SCANS,
   deleteOrganizerHistoryItem,
+  fetchVipStatus,
   getDailyOrganizerUsage,
   getOrganizerHistory,
-  isVipUnlimited,
   saveOrganizerHistoryItem,
   type OrganizerHistoryItem,
 } from "@/lib/organizerLimit";
@@ -261,7 +261,7 @@ export default function OrganizerPage() {
     RECEIVED_MESSAGES[state.profile.language] || RECEIVED_MESSAGES.en;
 
   useEffect(() => {
-    setIsVip(isVipUnlimited());
+    void fetchVipStatus().then((vip) => setIsVip(vip));
     setScansUsedToday(getDailyOrganizerUsage().count);
     setHistory(getOrganizerHistory());
 
@@ -361,7 +361,7 @@ export default function OrganizerPage() {
     e.target.value = "";
     if (!file) return;
 
-    const vipActive = isVipUnlimited();
+    const vipActive = await fetchVipStatus();
     setIsVip(vipActive);
     const latestUsage = getDailyOrganizerUsage();
     setScansUsedToday(latestUsage.count);

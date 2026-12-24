@@ -39,10 +39,9 @@ import { BottomNav } from "@/components/BottomNav";
 import { FeedbackFab } from "@/components/FeedbackFab";
 import { InstallAppHelper } from "@/components/InstallAppHelper";
 import {
-  clearVipStatus,
-  isVipUnlimited,
+  clearServerVipSession,
+  fetchVipStatus,
   resetRealScanLimit,
-  setVipStatus,
 } from "@/lib/organizerLimit";
 import type {
   DietaryPref,
@@ -124,7 +123,7 @@ export default function ProfilePage() {
   };
 
   useEffect(() => {
-    setVipActive(isVipUnlimited());
+    void fetchVipStatus().then((vip) => setVipActive(vip));
   }, []);
 
   useEffect(() => {
@@ -238,10 +237,10 @@ export default function ProfilePage() {
         body: JSON.stringify({ passcode: trimmed }),
       });
       if (!res.ok) {
-        showToast("Invalid passcode. Please try again.");
+        const errData = await res.json().catch(() => null);
+        showToast(errData?.message || "Invalid passcode. Please try again.");
         return;
       }
-      setVipStatus(trimmed);
       setVipActive(true);
       setVipPasscode("");
       showToast("VIP Unlimited Scans Active on this device.");
@@ -252,8 +251,8 @@ export default function ProfilePage() {
     }
   };
 
-  const handleClearVip = () => {
-    clearVipStatus();
+  const handleClearVip = async () => {
+    await clearServerVipSession();
     setVipActive(false);
     showToast("VIP mode removed on this device.");
   };

@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { isVipRequestAuthorized } from "@/lib/vipAuth";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
@@ -20,8 +21,8 @@ interface OrganizeResponseBody {
 const MAX_DEVICE_SCANS_PER_DAY = 2;
 const MAX_GLOBAL_SCANS_PER_DAY = 150;
 
-// In-memory server-side Map (fallback when Upstash Redis is not configured)
-const dailyCountsMap = new Map<string, number>();
+// Local dev-only in-memory Map (NOT relied upon in production serverless)
+const devCountsMap = new Map<string, number>();
 
 function getTodayKey(): string {
   const now = new Date();
@@ -40,33 +41,22 @@ function hashUserAgent(ua: string): string {
 }
 
 function pruneOldKeys(today: string): void {
-  if (dailyCountsMap.size < 500) return;
-  for (const key of dailyCountsMap.keys()) {
+  if (devCountsMap.size < 500) return;
+  for (const key of devCountsMap.keys()) {
     if (!key.startsWith(today) && !key.startsWith(`global_${today}`)) {
-      dailyCountsMap.delete(key);
+      devCountsMap.delete(key);
     }
   }
 }
 
-async function getRedisCount(key: string): Promise<number | null> {
-  const url = process.env.UPSTASH_REDIS_REST_URL?.trim();
-  const token = process.env.UPSTASH_REDIS_REST_TOKEN?.trim();
-  if (!url || !token) return null;
-  try {
-    const res = await fetch(`${url}/get/${encodeURIComponent(key)}`, {
-      headers: { Authorization: `Bearer ${token}` },
-      cache: "no-store",
-    });
-    if (!res.ok) return null;
-    const json = await res.json();
-    const num = Number(json?.result ?? 0);
-    return Number.isFinite(num) ? num : 0;
-  } catch {
-    return null;
-  }
+function isRedisConfigured(): boolean {
+  return Boolean(
+    process.env.UPSTASH_REDIS_REST_URL?.trim() &&
+      process.env.UPSTASH_REDIS_REST_TOKEN?.trim()
+  );
 }
 
-async function incrementRedisCount(key: string): Promise<number | null> {
+async function atomicReserveRedis(key: string): Promise<number | null> {
   const url = process.env.UPSTASH_REDIS_REST_URL?.trim();
   const token = process.env.UPSTASH_REDIS_REST_TOKEN?.trim();
   if (!url || !token) return null;
@@ -80,40 +70,55 @@ async function incrementRedisCount(key: string): Promise<number | null> {
     const json = await res.json();
     const count = Number(json?.result ?? 1);
     if (count === 1) {
-      // Set 26-hour TTL so keys expire automatically
       await fetch(`${url}/expire/${encodeURIComponent(key)}/93600`, {
         method: "POST",
         headers: { Authorization: `Bearer ${token}` },
         cache: "no-store",
       }).catch(() => undefined);
     }
-    return Number.isFinite(count) ? count : 1;
+    return Number.isFinite(count) ? count : null;
   } catch {
     return null;
   }
 }
 
-async function readCount(key: string): Promise<number> {
-  const redisVal = await getRedisCount(key);
-  if (redisVal !== null) return redisVal;
-  return dailyCountsMap.get(key) ?? 0;
+async function releaseRedisSlot(key: string): Promise<void> {
+  const url = process.env.UPSTASH_REDIS_REST_URL?.trim();
+  const token = process.env.UPSTASH_REDIS_REST_TOKEN?.trim();
+  if (!url || !token) return;
+  await fetch(`${url}/decr/${encodeURIComponent(key)}`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${token}` },
+    cache: "no-store",
+  }).catch(() => undefined);
 }
 
-async function bumpCount(key: string): Promise<number> {
-  const nextLocal = (dailyCountsMap.get(key) ?? 0) + 1;
-  dailyCountsMap.set(key, nextLocal);
-  const redisVal = await incrementRedisCount(key);
-  return redisVal !== null ? redisVal : nextLocal;
+async function reserveScanSlot(key: string): Promise<number | null> {
+  if (isRedisConfigured()) {
+    return atomicReserveRedis(key);
+  }
+  if (process.env.NODE_ENV === "production") {
+    // Fail safely in production when no shared atomic store is configured
+    return null;
+  }
+  const next = (devCountsMap.get(key) ?? 0) + 1;
+  devCountsMap.set(key, next);
+  return next;
+}
+
+async function releaseScanSlot(key: string): Promise<void> {
+  if (isRedisConfigured()) {
+    await releaseRedisSlot(key);
+    return;
+  }
+  if (process.env.NODE_ENV !== "production") {
+    const curr = devCountsMap.get(key) ?? 0;
+    devCountsMap.set(key, Math.max(0, curr - 1));
+  }
 }
 
 function isVipAuthorized(req: NextRequest): boolean {
-  const vipCode = (process.env.FOUNDER_VIP_CODE || "SANGINI2026").trim();
-  const headerCode = req.headers.get("x-sangini-vip")?.trim();
-  const cookieVal = req.cookies.get("sangini_vip")?.value?.trim();
-
-  if (headerCode && headerCode === vipCode) return true;
-  if (cookieVal && (cookieVal === vipCode || cookieVal === "1")) return true;
-  return false;
+  return isVipRequestAuthorized(req);
 }
 
 function getLocalizedDefaults(lang: string): {
@@ -318,13 +323,57 @@ export async function POST(req: NextRequest) {
   const deviceKey = `${today}_${clientIp}_${uaHash}`;
   const globalKey = `global_${today}`;
 
-  if (!vip) {
-    const [deviceCount, globalCount] = await Promise.all([
-      readCount(deviceKey),
-      readCount(globalKey),
-    ]);
+  let body: { imageBase64?: string; mimeType?: string; language?: string };
+  try {
+    body = await req.json();
+  } catch {
+    return NextResponse.json({ fallback: true, reason: "invalid_body", vip }, { status: 400 });
+  }
 
-    if (deviceCount >= MAX_DEVICE_SCANS_PER_DAY) {
+  const rawBase64 = typeof body.imageBase64 === "string" ? body.imageBase64 : "";
+  const imageBase64 = extractBase64Payload(rawBase64).trim();
+  const mimeType =
+    typeof body.mimeType === "string" && body.mimeType.startsWith("image/")
+      ? body.mimeType
+      : "image/jpeg";
+  const language = typeof body.language === "string" ? body.language : "gu";
+
+  if (!imageBase64) {
+    return NextResponse.json({ fallback: true, reason: "missing_image", vip }, { status: 400 });
+  }
+
+  // Atomic slot reservation BEFORE expensive AI processing (never count invalid requests)
+  let remaining: number | null = null;
+  let rateLimitMode: "redis" | "dev-memory" | "unconfigured-prod" | "vip" = "vip";
+  let reservedDevice = false;
+  let reservedGlobal = false;
+
+  if (!vip) {
+    const devReserved = await reserveScanSlot(deviceKey);
+    if (devReserved === null) {
+      // Production without shared atomic Redis: fail safely instead of granting unlimited AI access
+      const defaults = getLocalizedDefaults(language);
+      return NextResponse.json({
+        ok: true,
+        fallback: true,
+        reason: "rate_limit_store_unconfigured",
+        rateLimitMode: "unconfigured-prod",
+        vip: false,
+        remaining: 0,
+        visionSource: "fallback-smart",
+        detectedSpace: defaults.detectedSpace,
+        detectedItems: defaults.detectedItems,
+        steps: defaults.steps,
+        suggestedProducts: defaults.suggestedProducts,
+        organizedImageBase64: null,
+        organizedImageMimeType: null,
+        organizedImageDataUrl: null,
+        imageSource: "none",
+      });
+    }
+    reservedDevice = true;
+    if (devReserved > MAX_DEVICE_SCANS_PER_DAY) {
+      await releaseScanSlot(deviceKey);
       return NextResponse.json(
         {
           limitReached: true,
@@ -335,7 +384,10 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    if (globalCount >= MAX_GLOBAL_SCANS_PER_DAY) {
+    const globReserved = await reserveScanSlot(globalKey);
+    if (globReserved === null || globReserved > MAX_GLOBAL_SCANS_PER_DAY) {
+      await releaseScanSlot(deviceKey);
+      if (globReserved !== null) await releaseScanSlot(globalKey);
       return NextResponse.json(
         {
           limitReached: true,
@@ -345,28 +397,12 @@ export async function POST(req: NextRequest) {
         { status: 429 }
       );
     }
+    reservedGlobal = true;
+    remaining = Math.max(0, MAX_DEVICE_SCANS_PER_DAY - devReserved);
+    rateLimitMode = isRedisConfigured() ? "redis" : "dev-memory";
   }
 
   const apiKey = process.env.GEMINI_API_KEY?.trim() || "";
-
-  let body: { imageBase64?: string; mimeType?: string; language?: string };
-  try {
-    body = await req.json();
-  } catch {
-    return NextResponse.json({ fallback: true, reason: "invalid_body", vip });
-  }
-
-  const rawBase64 = typeof body.imageBase64 === "string" ? body.imageBase64 : "";
-  const imageBase64 = extractBase64Payload(rawBase64).trim();
-  const mimeType =
-    typeof body.mimeType === "string" && body.mimeType.startsWith("image/")
-      ? body.mimeType
-      : "image/jpeg";
-  const language = typeof body.language === "string" ? body.language : "en";
-
-  if (!imageBase64) {
-    return NextResponse.json({ fallback: true, reason: "missing_image", vip });
-  }
 
   const langInstruction = getLanguageInstruction(language);
 
@@ -609,19 +645,19 @@ Rules:
     ? `data:${organizedImageMimeType};base64,${organizedImageBase64}`
     : null;
 
-  let remaining = MAX_DEVICE_SCANS_PER_DAY;
-  if (!vip) {
-    const [newDeviceCount] = await Promise.all([
-      bumpCount(deviceKey),
-      bumpCount(globalKey),
-    ]);
-    remaining = Math.max(0, MAX_DEVICE_SCANS_PER_DAY - newDeviceCount);
+  // Release reserved slot only if both AI vision and AI image failed completely
+  if (!vip && visionSource === "fallback-smart" && !organizedImageBase64) {
+    if (reservedDevice) await releaseScanSlot(deviceKey);
+    if (reservedGlobal) await releaseScanSlot(globalKey);
+    remaining =
+      remaining !== null ? Math.min(MAX_DEVICE_SCANS_PER_DAY, remaining + 1) : null;
   }
 
   return NextResponse.json({
     ok: true,
     fallback: false,
     vip,
+    rateLimitMode,
     remaining: vip ? null : remaining,
     visionSource,
     detectedSpace,

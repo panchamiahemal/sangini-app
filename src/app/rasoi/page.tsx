@@ -8,17 +8,31 @@ import {
   Bell,
   BookOpen,
   CalendarDays,
+  Check,
   ChevronDown,
   ChevronUp,
   Lock,
+  Plus,
   Send,
   ShoppingBag,
+  ShoppingBasket,
+  Trash2,
   UtensilsCrossed,
   Youtube,
 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useSangini, incrementUserAction } from "@/lib/store";
 import { getTodayIsoDate } from "@/lib/memoryProfiler";
+import {
+  addIngredientsToGroceryList,
+  getLocalDateKeyForOffset,
+  loadGroceryList,
+  loadMealPlan,
+  saveGroceryList,
+  saveMealPlan,
+  type GroceryItem,
+  type PlannedMealEntry,
+} from "@/lib/groceryList";
 import {
   ENGLISH_DAYS,
   GUJARATI_DAYS,
@@ -51,7 +65,23 @@ export default function SmartRasoiPage() {
   );
 
   const [dayOffset, setDayOffset] = useState<number>(0); // 0 = Today, 1..6 rotating week
-  const [activeMealTime, setActiveMealTime] = useState<MealTimeKey>("lunch");
+  const [activeMealTime, setActiveMealTime] = useState<MealTimeKey>(() => {
+    const hour = new Date().getHours();
+    if (hour < 10) return "breakfast";
+    if (hour < 14) return "lunch";
+    if (hour < 18) return "snacks";
+    return "dinner";
+  });
+  const [groceryItems, setGroceryItems] = useState<GroceryItem[]>([]);
+  const [newGroceryName, setNewGroceryName] = useState("");
+  const [newGroceryQty, setNewGroceryQty] = useState("1");
+  const [groceryOpen, setGroceryOpen] = useState(false);
+  const [mealPlan, setMealPlan] = useState<Record<string, PlannedMealEntry>>({});
+
+  useEffect(() => {
+    setGroceryItems(loadGroceryList());
+    setMealPlan(loadMealPlan());
+  }, []);
 
   // Support deep linking from Chat Meal Reminder Card (/rasoi?meal=breakfast&day=1)
   useEffect(() => {
@@ -136,6 +166,100 @@ export default function SmartRasoiPage() {
     showToast(`Menu filtered strictly for ${next}`);
   };
 
+  const currentDateKey = getLocalDateKeyForOffset(dayOffset);
+  const planSlotKey = `${currentDateKey}_${activeMealTime}`;
+  const plannedForSlot = mealPlan[planSlotKey];
+  const isSelectedPlanned = plannedForSlot?.dishId === selectedDish.id;
+
+  const handleTogglePlanDish = () => {
+    const next = { ...mealPlan };
+    if (isSelectedPlanned) {
+      delete next[planSlotKey];
+      showToast(`Removed from ${activeMealTime} plan`);
+    } else {
+      next[planSlotKey] = {
+        dateKey: currentDateKey,
+        mealTime: activeMealTime,
+        dishId: selectedDish.id,
+        dishName: selectedDish.name,
+      };
+      showToast(`Saved ${selectedDish.shortName} to meal plan`);
+    }
+    setMealPlan(next);
+    saveMealPlan(next);
+    incrementUserAction();
+  };
+
+  const handleAddRecipeIngredients = () => {
+    const parsedIngs = selectedDish.ingredients
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const { items, addedCount } = addIngredientsToGroceryList(
+      groceryItems,
+      parsedIngs,
+      selectedDish.shortName
+    );
+    setGroceryItems(items);
+    setGroceryOpen(true);
+    showToast(
+      addedCount > 0
+        ? `Added ${addedCount} ingredients to grocery list`
+        : "Ingredients already in grocery list"
+    );
+  };
+
+  const handleAddManualGrocery = (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleaned = newGroceryName.trim();
+    if (!cleaned) return;
+    const existing = groceryItems.find(
+      (i) => i.name.trim().toLowerCase() === cleaned.toLowerCase()
+    );
+    let next: GroceryItem[];
+    if (existing) {
+      next = groceryItems.map((i) =>
+        i.id === existing.id
+          ? { ...i, quantity: newGroceryQty.trim() || i.quantity, purchased: false }
+          : i
+      );
+    } else {
+      next = [
+        {
+          id: `groc-${Date.now()}`,
+          name: cleaned,
+          quantity: newGroceryQty.trim() || "1",
+          purchased: false,
+        },
+        ...groceryItems,
+      ];
+    }
+    setGroceryItems(next);
+    saveGroceryList(next);
+    setNewGroceryName("");
+    setNewGroceryQty("1");
+  };
+
+  const handleToggleGroceryPurchased = (id: string) => {
+    const next = groceryItems.map((i) =>
+      i.id === id ? { ...i, purchased: !i.purchased } : i
+    );
+    setGroceryItems(next);
+    saveGroceryList(next);
+  };
+
+  const handleEditGroceryQty = (id: string, qty: string) => {
+    const next = groceryItems.map((i) => (i.id === id ? { ...i, quantity: qty } : i));
+    setGroceryItems(next);
+    saveGroceryList(next);
+  };
+
+  const handleRemoveGrocery = (id: string) => {
+    const next = groceryItems.filter((i) => i.id !== id);
+    setGroceryItems(next);
+    saveGroceryList(next);
+  };
+
   const handleSendPoll = () => {
     const opts = picks.map((p, idx) => `${idx + 1}️⃣ ${p.name}`).join("\n");
     const extra = pollSuggestion.trim() ? `\n➕ Suggestion: ${pollSuggestion.trim()}` : "";
@@ -170,8 +294,8 @@ export default function SmartRasoiPage() {
       <header className="sticky top-0 z-30 flex items-center justify-between gap-2 bg-primary px-3 py-2.5 text-on-primary shadow-sm">
         <div className="flex items-center gap-2.5">
           <Link
-            href="/chat"
-            aria-label="Back to Sangini Chat"
+            href="/home"
+            aria-label="Back to Home"
             className="inline-flex h-9 w-9 items-center justify-center rounded-full bg-primary-container text-white"
           >
             <ArrowLeft className="h-5 w-5" />
@@ -488,14 +612,37 @@ export default function SmartRasoiPage() {
             </div>
           </div>
 
-          {/* Primary Recipe Button */}
+          {/* Primary Plan + Recipe + Grocery Actions */}
+          <div className="grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              onClick={handleTogglePlanDish}
+              className={`inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-full px-3 text-xs font-semibold transition active:scale-95 ${
+                isSelectedPlanned
+                  ? "border border-primary bg-mint-soft text-primary"
+                  : "bg-primary text-white"
+              }`}
+            >
+              <Check className="h-4 w-4" />
+              <span>{isSelectedPlanned ? "પ્લાનમાં સેવ છે" : "પ્લાનમાં સેવ કરો"}</span>
+            </button>
+            <button
+              type="button"
+              onClick={handleAddRecipeIngredients}
+              className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-full border border-outline-variant bg-saffron-soft px-3 text-xs font-semibold text-secondary transition active:scale-95"
+            >
+              <ShoppingBasket className="h-4 w-4" />
+              <span>+ કરિયાણામાં ઉમેરો</span>
+            </button>
+          </div>
+
           <a
             href={`https://www.youtube.com/results?search_query=${encodeURIComponent(
               `${selectedDish.name} ${foodType} recipe`
             )}`}
             target="_blank"
             rel="noopener noreferrer"
-            className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-full bg-primary px-4 text-xs font-semibold text-white transition active:scale-95"
+            className="inline-flex min-h-[42px] w-full items-center justify-center gap-2 rounded-full border border-primary/25 bg-mint-soft/70 px-4 text-xs font-semibold text-primary transition active:scale-95"
           >
             <BookOpen className="h-4 w-4" />
             <span>Cooking Recipe for {selectedDish.name}</span>
@@ -634,6 +781,128 @@ export default function SmartRasoiPage() {
               </div>
             )}
           </div>
+        </section>
+
+        {/* Collapsible Grocery List (કરિયાણાની યાદી) */}
+        <section className="overflow-hidden rounded-2xl border border-outline-variant bg-surface-container-lowest shadow-sm">
+          <button
+            type="button"
+            onClick={() => setGroceryOpen((v) => !v)}
+            className="flex min-h-[52px] w-full items-center justify-between gap-2 px-4 py-3 text-left"
+          >
+            <span className="flex items-center gap-2 text-sm font-semibold text-on-surface">
+              <ShoppingBasket className="h-4 w-4 text-primary" />
+              કરિયાણાની યાદી (Grocery List)
+              {groceryItems.filter((i) => !i.purchased).length > 0 && (
+                <span className="rounded-full bg-primary px-2 py-0.5 text-[10px] font-bold text-white">
+                  {groceryItems.filter((i) => !i.purchased).length}
+                </span>
+              )}
+            </span>
+            {groceryOpen ? (
+              <ChevronUp className="h-4 w-4 text-on-surface-variant" />
+            ) : (
+              <ChevronDown className="h-4 w-4 text-on-surface-variant" />
+            )}
+          </button>
+
+          {groceryOpen && (
+            <div className="space-y-3 border-t border-outline-variant/60 p-3.5">
+              <form onSubmit={handleAddManualGrocery} className="flex gap-1.5">
+                <input
+                  id="grocery-item-name"
+                  name="grocery-item-name"
+                  type="text"
+                  value={newGroceryName}
+                  onChange={(e) => setNewGroceryName(e.target.value)}
+                  placeholder="વસ્તુનું નામ લખો..."
+                  className="min-h-[40px] flex-1 rounded-xl border border-outline-variant bg-white px-3 text-xs outline-none focus:border-primary"
+                />
+                <input
+                  id="grocery-item-qty"
+                  name="grocery-item-qty"
+                  type="text"
+                  value={newGroceryQty}
+                  onChange={(e) => setNewGroceryQty(e.target.value)}
+                  placeholder="Qty"
+                  className="min-h-[40px] w-16 rounded-xl border border-outline-variant bg-white px-2 text-center text-xs outline-none focus:border-primary"
+                />
+                <button
+                  type="submit"
+                  aria-label="Add grocery item"
+                  className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-primary text-white"
+                >
+                  <Plus className="h-4 w-4" />
+                </button>
+              </form>
+
+              {groceryItems.length === 0 ? (
+                <p className="py-2 text-center text-xs text-on-surface-variant">
+                  હજુ કોઈ વસ્તુ ઉમેરી નથી. ઉપરની વાનગીમાંથી &ldquo;+ કરિયાણામાં ઉમેરો&rdquo; દબાવો.
+                </p>
+              ) : (
+                <ul className="space-y-1.5">
+                  {groceryItems.map((item) => (
+                    <li
+                      key={item.id}
+                      className="flex items-center gap-2 rounded-xl border border-outline-variant/60 bg-background px-2.5 py-2"
+                    >
+                      <button
+                        type="button"
+                        onClick={() => handleToggleGroceryPurchased(item.id)}
+                        aria-label={`Mark ${item.name} purchased`}
+                        className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full border ${
+                          item.purchased
+                            ? "border-primary bg-primary text-white"
+                            : "border-outline-variant bg-white"
+                        }`}
+                      >
+                        {item.purchased && <Check className="h-3.5 w-3.5" />}
+                      </button>
+                      <span
+                        className={`min-w-0 flex-1 truncate text-xs font-medium ${
+                          item.purchased
+                            ? "text-on-surface-variant line-through"
+                            : "text-on-surface"
+                        }`}
+                      >
+                        {item.name}
+                      </span>
+                      <input
+                        type="text"
+                        aria-label={`${item.name} quantity`}
+                        value={item.quantity}
+                        onChange={(e) => handleEditGroceryQty(item.id, e.target.value)}
+                        className="h-7 w-14 rounded-lg border border-outline-variant bg-white px-1.5 text-center text-[11px] outline-none"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => handleRemoveGrocery(item.id)}
+                        aria-label={`Remove ${item.name}`}
+                        className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-error"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+
+              {groceryItems.some((i) => i.purchased) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const remaining = groceryItems.filter((i) => !i.purchased);
+                    setGroceryItems(remaining);
+                    saveGroceryList(remaining);
+                  }}
+                  className="min-h-[36px] w-full rounded-xl bg-surface-container text-xs font-semibold text-on-surface-variant"
+                >
+                  ખરીદેલી વસ્તુઓ હટાવો
+                </button>
+              )}
+            </div>
+          )}
         </section>
 
         {toast && (

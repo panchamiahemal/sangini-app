@@ -34,9 +34,8 @@ import {
   getTodayIsoDate,
 } from "@/lib/memoryProfiler";
 import {
-  getStoredVipCode,
+  fetchVipStatus,
   incrementDailyOrganizerUsage,
-  isVipUnlimited,
   markDailyLimitReached,
   saveOrganizerHistoryItem,
   saveTodayOrganizerScan,
@@ -1133,7 +1132,7 @@ export function SanginiProvider({ children }: { children: React.ReactNode }) {
       fallbackAfterSvg: string;
     }) => {
       setOrganizerProcessing(true);
-      const vipActive = isVipUnlimited();
+      const vipActive = await fetchVipStatus();
       const lang = state.profile.language;
 
       const finishAndNotify = (item: OrganizerHistoryItem, is429?: boolean) => {
@@ -1206,17 +1205,12 @@ export function SanginiProvider({ children }: { children: React.ReactNode }) {
       };
 
       try {
-        const headers: Record<string, string> = {
-          "Content-Type": "application/json",
-        };
-        const vipCode = getStoredVipCode();
-        if (vipActive && vipCode) {
-          headers["x-sangini-vip"] = vipCode;
-        }
-
         const res = await fetch("/api/organize", {
           method: "POST",
-          headers,
+          credentials: "same-origin",
+          headers: {
+            "Content-Type": "application/json",
+          },
           body: JSON.stringify({
             imageBase64: input.base64,
             mimeType: input.mimeType,

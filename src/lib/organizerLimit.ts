@@ -1,7 +1,5 @@
 const DAILY_USAGE_KEY = "sangini_organizer_daily_usage";
 const TODAY_SCANS_KEY = "sangini_organizer_today_scans";
-const VIP_UNLIMITED_KEY = "sangini_vip_unlimited";
-const VIP_CODE_KEY = "sangini_vip_code";
 export const MAX_DAILY_REAL_SCANS = 2;
 
 export interface DailyOrganizerUsage {
@@ -27,42 +25,30 @@ export function getTodayDateKey(): string {
   return `${y}-${m}-${d}`;
 }
 
-export function isVipUnlimited(): boolean {
+/** Check server-validated HttpOnly VIP session status (never trusts localStorage or JS cookies) */
+export async function fetchVipStatus(): Promise<boolean> {
   if (typeof window === "undefined") return false;
   try {
-    if (window.localStorage.getItem(VIP_UNLIMITED_KEY) === "true") return true;
-    return document.cookie.split(";").some((c) => c.trim() === "sangini_vip=1");
+    const res = await fetch("/api/vip/verify", {
+      method: "GET",
+      credentials: "same-origin",
+      cache: "no-store",
+    });
+    if (!res.ok) return false;
+    const data = await res.json();
+    return Boolean(data?.vip);
   } catch {
     return false;
   }
 }
 
-export function getStoredVipCode(): string {
-  if (typeof window === "undefined") return "";
-  try {
-    return window.localStorage.getItem(VIP_CODE_KEY) || "";
-  } catch {
-    return "";
-  }
-}
-
-export function setVipStatus(passcode: string): void {
+export async function clearServerVipSession(): Promise<void> {
   if (typeof window === "undefined") return;
   try {
-    window.localStorage.setItem(VIP_UNLIMITED_KEY, "true");
-    window.localStorage.setItem(VIP_CODE_KEY, passcode.trim());
-    document.cookie = `sangini_vip=1; path=/; max-age=${60 * 60 * 24 * 365}; SameSite=Lax`;
-  } catch {
-    // ignore
-  }
-}
-
-export function clearVipStatus(): void {
-  if (typeof window === "undefined") return;
-  try {
-    window.localStorage.removeItem(VIP_UNLIMITED_KEY);
-    window.localStorage.removeItem(VIP_CODE_KEY);
-    document.cookie = "sangini_vip=; path=/; max-age=0; SameSite=Lax";
+    await fetch("/api/vip/verify", {
+      method: "DELETE",
+      credentials: "same-origin",
+    });
   } catch {
     // ignore
   }
