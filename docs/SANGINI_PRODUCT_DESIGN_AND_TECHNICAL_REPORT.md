@@ -1,6 +1,6 @@
 # Sangini — Product Design & Technical Report (PDR)
 
-> **Status:** Working prototype — Phase 2.1.1 complete (automated unit tests passing; awaiting live Vercel/Redis & real-device testing)  
+> **Status:** Working prototype — Stage 2.3 complete (`0580387`; 16 Vitest files / 120 tests passing; awaiting live Vercel/Redis & real-device field testing)
 > **Repository path:** `G:\Projects\Sangini App\Prototype`  
 > **Primary audience:** Homemakers in Gujarat, India  
 > **Default language:** Gujarati script (`gu`)  
@@ -15,7 +15,7 @@
 
 - **Problem solved:** Daily kitchen decision fatigue, untracked cash/vendor household expenses, cluttered spaces, discreet wellness tracking on shared phones, and limited visibility for homemakers' personal skills.
 - **Who it serves:** Initially homemakers in Gujarat, India (planned initial validation target: approximately 50 homemakers in Jetpur/Gujarat — **planned target, not yet completed**).
-- **Current maturity:** Working client-side Next.js 15 PWA prototype with two server-side API routes (`/api/organize`, `/api/vip/verify`). Phase 1 restructuring, Phase 1 stabilisation, and Phase 2 improvements (Rasoi, Hisab, security hardening, asset cleanup, and documentation) are implemented.
+- **Current maturity:** Working client-side Next.js 15 PWA prototype with offline service worker (`public/sw.js` + `/offline`) and two server-side API routes (`/api/organize`, `/api/vip/verify`). Phase 1, Phase 2, Phase 2.1.x, Stage 1–1.2 (Web Locks clean-start & fail-closed scoping), and Stage 2–2.3 (integer-paise Ghar Hisab vendor ledgers, separate `/staff` route, conversational expense confirmation with `ExpenseStoreController`, and restored `/home` Home Staff Attendance card) are implemented.
 
 ---
 
@@ -41,10 +41,11 @@ Supplied by the project owner prior to the inspected git commits:
 
 | Module / Pillar | Route(s) | Purpose | Current Status | Known Limitations |
 | --- | --- | --- | --- | --- |
-| **Home Dashboard** | `/home` | Gujarati-first landing hub with greeting, Sangini AI card, 4 household quick actions, Earning intro, real reminders, and secondary shortcuts | Complete for prototype | Needs real Android device testing |
-| **Sangini AI** | `/chat`, `/chats`, `SanginiAIEntryCard`, `PersistentAIButton` | Voice/text household assistant, expense parsing with confirmation, meal reminders, progressive profiling, learning-stage fallback | Complete for prototype | `src/app/chat/page.tsx` is large (needs incremental split in a future pass); Web Speech depends on browser support |
+| **Home Dashboard** | `/home` | Gujarati-first landing hub with greeting, Sangini AI card, 4 household quick actions, prominent **Home Staff (`ઘરનો સ્ટાફ`)** attendance card, Earning intro, real reminders, Grocery List preview, and secondary shortcuts | Complete for prototype | Needs real Android device testing |
+| **Sangini AI** | `/chat`, `/chats`, `SanginiAIEntryCard`, `PersistentAIButton` | Voice/text household assistant, Gujarati/Gujlish/English expense parsing with strict `vendor → clarify_type → confirm` card (`ExpenseConfirmCard`), meal reminders, progressive profiling, learning-stage fallback | Complete for prototype | `src/app/chat/page.tsx` is large (needs incremental split in a future pass); Web Speech depends on browser support |
 | **Aaj Ki Rasoi** | `/rasoi` | Upcoming-meal-first planning, 6 meal slots, 7-day rotating seasonal/Tithi menus, strict food filters (`Veg`/`Jain`/`Swaminarayan`/`Non-Veg`), meal-plan saving, grocery list, WhatsApp Family Poll, recipe links | Complete for prototype | Grocery unit consolidation is case-insensitive name match only (no unit arithmetic) |
-| **Ghar Hisab** | `/hisab` | Monthly & Today totals, voice/manual entry, vendor groups & CRUD, vendor ledger/tally, bill split, staff attendance, WhatsApp bill sharing | Complete for prototype | Historical multi-month comparison charts not yet built |
+| **Ghar Hisab** | `/hisab` | Simple Gujarati-first household expense diary with integer-paise vendor ledgers (`ledger.ts`), standalone expenses, charges/payments/adjustments (no payment double-counting), WhatsApp ledger preview modal, archive & safe delete (no Trusted Household Contacts or vendor groups) | Complete for prototype (Stage 2) | Historical multi-month comparison charts not yet built |
+| **Home Staff** | `/staff`, `/home` card | Separate household staff management (attendance + transparent salary without invented deductions), inactive reactivation confirmation, prominent `/home` daily attendance card with overwrite confirmation | Complete for prototype (Stage 2.3) | Separate from Ghar Hisab vendor ledgers; no automatic financial entries |
 | **Sangini Earning** | `/earning` | Two-track entry: `શીખો અને આગળ વધો` (guided learning links) and `તમારું હુનર રજૂ કરો` (skill showcase via Mera Hunar) | Entry screen complete (Phase 1) | No full academy/course engine; marketplace is explicitly separate |
 | **Mera Hunar** | `/hunar`, `/updates`, `/story/[id]` | 24-hour stories (`Meri Kala`, `Gyan & Seva`, `Kamai`), privacy controls, Reels-style feed, local album, Kamai order tracker | Complete for prototype | Media stored in `localStorage` (size limits apply; no cloud CDN) |
 | **Room Organizer** | `/organizer`, `/api/organize` | Photo upload (compressed to 800px JPEG 0.7), Gemini multi-model Vision analysis + Gemini Image / Pollinations Flux After-image generation, non-blocking background runner, history gallery with Save/WhatsApp/Delete | Complete for prototype | Production hard rate limiting requires Upstash Redis env vars |
@@ -119,10 +120,12 @@ Supplied by the project owner prior to the inspected git commits:
 
 ## 8. Complete Route and Feature Inventory
 
-**App Pages (18):** `/`, `/home`, `/chat`, `/chats`, `/rasoi`, `/hisab`, `/earning`, `/hunar`, `/updates`, `/story/[id]`, `/organizer`, `/communities`, `/rewards`, `/guide`, `/profile`, `/icon.svg`, `/_not-found`.  
-**API Routes (2):** `/api/organize`, `/api/vip/verify`.  
-**Total build routes:** 20.  
-**Core Libs (`src/lib/`):** `store.tsx`, `seed.ts`, `i18n.ts`, `speech.ts`, `rasoiData.ts`, `groceryList.ts`, `memoryProfiler.ts`, `organizerLimit.ts`, `vipAuth.ts`, `guideData.ts`, `media.ts`, `whatsapp.ts`.
+**App Pages / Assets (19):** `/`, `/home`, `/chat`, `/chats`, `/rasoi`, `/hisab`, `/staff`, `/earning`, `/hunar`, `/updates`, `/story/[id]`, `/organizer`, `/communities`, `/rewards`, `/guide`, `/profile`, `/offline`, `/icon.svg`, `/_not-found`.
+
+**API Routes (2):** `/api/organize`, `/api/vip/verify`.
+
+**Total routes in `next build` output:** 21 listed routes (`22/22` static build entries).
+**Core Libs (`src/lib/`):** `store.tsx`, `persistence.ts`, `startupGate.ts`, `ledger.ts`, `expenseIntent.ts`, `expenseConfirmFlow.ts`, `homeStaff.ts`, `dateFinance.ts`, `onboarding.ts`, `pinLock.ts`, `redisAtomic.ts`, `imageValidation.ts`, `seed.ts`, `i18n.ts`, `speech.ts`, `rasoiData.ts`, `groceryList.ts`, `memoryProfiler.ts`, `organizerLimit.ts`, `vipAuth.ts`, `guideData.ts`, `media.ts`, `whatsapp.ts`.
 
 ---
 
@@ -131,7 +134,9 @@ Supplied by the project owner prior to the inspected git commits:
 Verified commit timeline lives in [CHANGELOG.md](./CHANGELOG.md). Summary:
 - `2026-12-20` (`03af2f3`, `3754b61`): Initial v2.1 PWA prototype and Feedback placement cleanup.
 - `2026-12-21` (`db73876` → `0b87c98`): Seasonal 7-day Rasoi, voice upgrades, clean `/guide`, vendor ledger & split bills, meal reminders, Family Taste Vault, clean `/chat` header, and AI Organizer pipeline.
-- `2026-12-24` (`f31e117`, `7135c32`, Phase 2): Phase 1 Home dashboard + 5-tab Gujarati nav + Earning entry; Phase 1 stabilisation; Phase 2 Rasoi/Hisab enhancements, security hardening, asset cleanup, and documentation.
+- `2026-12-24` (`f31e117`, `7135c32`, `30e72b3`, `a25b1d6`, `b10adc0`, `83c069f`, `1f2556c`, `5aeff55`): Phase 1 Home dashboard + 5-tab Gujarati nav + Earning entry; Phase 2 Rasoi/Hisab & security hardening; Phase 2.1–2.1.3 isolation, atomic Redis Lua, migration failure safety; offline PWA & Home Staff.
+- `2026-12-24` (`133bf1b`, `d60d6ba`, `4de4003`): Stage 1–1.2 versioned clean-start allowlist, fail-closed account scoping/metadata, Web Locks API concurrency lock, strict UTC ISO-8601 validation.
+- `2026-12-24` (`7b7927f`, `625b983`, `f4ebe31`, `0580387`): Stage 2–2.3 integer-paise Ghar Hisab vendor ledgers, removed Trusted Household Contacts & `vendorGroups`, separate `/staff` route, strict conversational expense flow, synchronous `ExpenseStoreController`, and restored `/home` Home Staff Attendance card.
 
 ---
 
@@ -142,7 +147,8 @@ Verified commit timeline lives in [CHANGELOG.md](./CHANGELOG.md). Summary:
 | Home Dashboard & 5-Tab Nav | Complete for prototype | Verified build + local browser visual check |
 | Sangini AI Chat & Voice | Needs refactoring | Working, but `src/app/chat/page.tsx` (~2,492 lines) should be modularised incrementally |
 | Aaj Ki Rasoi | Complete for prototype | Upcoming meal default, meal plan save, grocery list added in Phase 2 |
-| Ghar Hisab | Complete for prototype | Local date fix + Today's Total added in Phase 2 |
+| Ghar Hisab | Complete for prototype (Stage 2–2.2) | Integer-paise vendor ledgers, WhatsApp preview modal, strict conversational confirmation & idempotency |
+| Home Staff | Complete for prototype (Stage 2.3) | Separate `/staff` page + prominent `/home` daily attendance card |
 | Sangini Earning | Entry screen complete | Full learning journey is future scope |
 | Security (VIP & Rate Limit) | Hardened in Phase 2 | Requires env vars (`FOUNDER_VIP_CODE`, Upstash Redis) in Vercel production |
 | Backend / Cloud Sync | Planned (Not implemented) | Prototype is 100% client-side `localStorage` |
@@ -170,8 +176,8 @@ See [ROADMAP.md](./ROADMAP.md) for current, completed, and proposed future phase
 
 ## 14. Testing and Validation
 
-- **Executed & Passed:** `npx tsc --noEmit`, `npm run build` (clean across 20 routes). Earlier Phase 1 local browser preview check verified `/home` rendering with 0 console errors and 0 warnings.
-- **Not yet executed:** Automated unit/integration tests, real Android hardware testing (keyboard insets, mic permissions across browsers, midnight IST boundary on device), offline PWA installation test, and formal security penetration test.
+- **Executed & Passed:** `npx tsc --noEmit` (exit `0`), `npm run test` (16 files, 120/120 passed), `npm run test:migration` (2 files, 23/23 passed), `npm run test:security` (3 files, 14/14 passed), clean `npm run build` (22/22 routes, exit `0`), `git diff --check` (exit `0`).
+- **Not yet executed locally:** `npm run test:redis` (runs in GitHub Actions CI against `redis:7-alpine`), browser DOM/E2E tests (`@testing-library/react` / Playwright not installed), real Android hardware testing (keyboard insets, mic permissions across browsers, midnight IST boundary on device), and formal security penetration test.
 
 ---
 

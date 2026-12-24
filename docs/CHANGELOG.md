@@ -4,7 +4,67 @@ All dates and commit references below are verified from `git log` in `G:\Project
 
 ---
 
-## Phase 2.1.3 — 2026-12-24 *(working tree on top of `9aa1a3a`)*
+## Stage 2.3 — 2026-12-24 (`0580387`)
+- **Summary:** Restored the prominent **Home Staff (`ઘરનો સ્ટાફ`)** Attendance card on the `/home` dashboard while keeping Home Staff separate from Ghar Hisab vendor ledgers and reusing all existing attendance store/summary logic.
+- **Added:**
+  - `src/components/home/HomeStaffDashboardCard.tsx` — Gujarati-first, mobile-first (`min-h-[48px]` touch targets) Home Dashboard card displaying Today's Attendance Summary (Present / Absent / Half Day / Not Marked), active staff-wise quick attendance with duplicate protection and intentional overwrite confirmation, inline Quick Add Staff form, link to `/staff`, compact monthly attendance summary (no invented salary figures), loading skeleton, friendly empty state, and feedback banners.
+- **Modified:**
+  - `src/lib/homeStaff.ts` — Added `getTodayStaffAttendanceStatus()` and `computeHomeStaffDashboardSummary()` (reusing `calculateStaffAttendanceSummary()` and `normalizeText()`, strictly excluding inactive and soft-deleted staff).
+  - `src/app/home/page.tsx` — Rendered `<HomeStaffDashboardCard />` prominently inside the main dashboard content (right after `<HouseholdQuickActions />`).
+  - `src/__tests__/home-staff.test.ts` — Added 3 tests (empty state, active summary/inactive exclusion/monthly totals, quick mark/duplicate prevention/intentional overwrite/history preservation).
+- **Protected files untouched:** `src/lib/store.tsx`, `src/lib/persistence.ts`, `src/lib/startupGate.ts`, `src/app/hisab/page.tsx`, `src/app/staff/page.tsx`, `src/components/hisab/HomeStaffSection.tsx`, `src/components/chat/StaffAttendanceChatCard.tsx`.
+- **Verification:** `npx tsc --noEmit` (exit `0`), `npm run test` (16 files, 120/120 passed), `npm run test:migration` (2 files, 23/23 passed), `npm run test:security` (3 files, 14/14 passed), clean `npm run build` (22/22 routes, exit `0`), `git diff --check` (exit `0`).
+
+## Stage 2.2 — 2026-12-24 (`f4ebe31`)
+- **Summary:** Eliminated the stale `expensesRef` window across `updateExpense()`, `deleteExpense()`, `splitExpense()`, and vendor renames by introducing a synchronous `ExpenseStoreController` with zero side effects inside React state updaters and removing the stale-overwriting `useEffect`.
+- **Modified:**
+  - `src/lib/expenseConfirmFlow.ts` — Added pure reducers (`applyUpdateExpense`, `applyDeleteExpense`, `applySplitExpense`, `applyVendorRenameToExpenses`) and `createExpenseStoreController()`.
+  - `src/lib/store.tsx` — Removed the `useEffect` syncing older committed `state.expenses` back into `expensesRef`; routed all expense mutations (`hydrateFromStorage`, `addExpense`, `updateExpense`, `deleteExpense`, `splitExpense`, `updateVendor`, `resetDemoData`, `enterDemoMode`, `exitDemoMode`) through `expenseController` and kept `vendorsRef` synchronized.
+  - `src/__tests__/expense-confirm-flow.test.ts` — Added end-to-end test driving real `createExpenseStoreController()` with queued React-style updaters and Strict Mode double-invocation verification (add, retry, update, delete, reuse request ID, split, rename).
+- **Verification:** `npx tsc --noEmit` (exit `0`), `npm run test` (16 files, 117/117 passed), `npm run test:migration` (23/23), `npm run test:security` (14/14), clean `npm run build` (22/22 routes, exit `0`), `git diff --check` (exit `0`).
+
+## Stage 2.1 — 2026-12-24 (`625b983`)
+- **Summary:** Fixed ambiguous conversational transaction resolution order, same-tick `addExpense()` idempotency, and archived vendor exclusion in legacy `vendor_pick`.
+- **Added:**
+  - `src/lib/expenseConfirmFlow.ts` — Pure confirmation workflow state machine (`createInitialExpenseConfirm`, `resolveExpenseVendorChoice`, `resolveExpenseTypeChoice`, `cancelExpenseConfirm`, `completeExpenseConfirm`), `filterActiveVendorsForLegacyPick`, and pure `applyAddExpenseIdempotent`.
+  - `src/__tests__/expense-confirm-flow.test.ts` — 8 regression tests for ambiguous transactions, idempotency, and archived vendor exclusion.
+- **Modified:**
+  - `src/types/sangini.ts` — Added `ambiguousType?: boolean` to `ExpenseConfirmPayload`.
+  - `src/components/chat/ExpenseConfirmCard.tsx` — Enforced vendor resolution → `clarify_type` (never skipping type clarification when selecting/adding a vendor) → final `confirm` preview; added `Cancel` on `choose_vendor`.
+  - `src/app/chat/page.tsx` — Switched expense initiation to `createInitialExpenseConfirm()`; filtered legacy `vendor_pick` to active vendors only; guarded `assignPendingExpense()` against archived vendors and attached `clientRequestId`.
+  - `src/lib/store.tsx` — Added synchronous `expensesRef` pre-check via `applyAddExpenseIdempotent()` returning the actual saved entry ID with zero side effects inside `setState`.
+- **Verification:** `npx tsc --noEmit` (exit `0`), `npm run test` (16 files, 116/116 passed), `npm run test:migration` (23/23), `npm run test:security` (14/14), clean `npm run build` (22/22 routes, exit `0`), `git diff --check` (exit `0`).
+
+## Stage 2 — 2026-12-24 (`7b7927f`)
+- **Summary:** Restructured **Ghar Hisab** into a pure Gujarati-first household expense diary with integer-paise vendor ledgers, removed obsolete **Trusted Household Contacts** and `vendorGroups`, separated **Home Staff** onto its own `/staff` route, and added conversational Gujarati/Gujlish/English expense confirmation.
+- **Added:**
+  - `src/lib/ledger.ts` — Central integer-paise ledger engine (`calculateVendorLedger`, `calculateMonthlySpendingSummary`, `findPossibleDuplicateVendors`, `matchVendorsByQuery`, `vendorHasFinancialHistory`, `normalizeLegacyVendor`, `normalizeLegacyExpense`, `buildVendorLedgerWhatsAppText`, `buildWhatsAppLedgerShareUrl`).
+  - `src/lib/expenseIntent.ts` — Multilingual conversational parser (Gujarati `૦-૯` & Devanagari `०-९` digits, today/yesterday, vendor matching, ambiguous payment/charge detection).
+  - `src/components/chat/ExpenseConfirmCard.tsx` — Mandatory Confirm/Cancel preview card with disambiguation and duplicate-save protection.
+  - `src/app/staff/page.tsx` — Dedicated `/staff` route hosting `<HomeStaffSection />`.
+  - `src/__tests__/ledger.test.ts` (10 tests) and `src/__tests__/expense-intent.test.ts` (9 tests).
+- **Modified:**
+  - `src/types/sangini.ts`, `src/lib/seed.ts`, `src/lib/store.tsx` — Simplified `VendorContact` (removed `category`, `role`, `statusNote`, `quickMessage`, `emoji`); removed `VendorGroup` / `vendorGroups` (stripped on load without touching financial records); added `type`, `amountPaise`, `vendorId`, `adjustmentDirection`, `adjustmentReason`, `clientRequestId` on `ExpenseEntry`; added `archiveVendor()` and history-protected `deleteVendor()`; excluded `vendor_payment` from monthly spending summary to prevent double-counting.
+  - `src/lib/homeStaff.ts`, `src/components/chat/StaffAttendanceChatCard.tsx` — Fixed `resolveStaffMatch()` to return `inactive_single` / `inactive_multiple` requiring explicit reactivation confirmation.
+  - `src/app/hisab/page.tsx`, `src/app/chat/page.tsx`, `src/app/home/page.tsx`, `src/components/home/SanginiAIEntryCard.tsx` — Rebuilt `/hisab` around pure vendor ledgers with WhatsApp preview modal; wired conversational confirmation in `/chat` and per-draft `clientRequestId` in Home AI card; added `/staff` shortcut.
+  - `src/__tests__/home-staff.test.ts` — Added inactive staff & soft-delete precedence tests.
+- **Removed:**
+  - `src/components/hisab/HouseholdContactsDirectory.tsx`, `src/lib/householdContacts.ts`, `src/__tests__/household-contacts.test.ts`.
+- **Verification:** `npx tsc --noEmit` (exit `0`), `npm run test` (15 files, 108/108 passed), `npm run test:migration` (23/23), `npm run test:security` (14/14), clean `npm run build` (22/22 routes, exit `0`), `git diff --check` (exit `0`). Caught and fixed `/^91?.../` dummy-phone regex bug in `normalizeLegacyVendor()`.
+
+## Stage 1.2 — 2026-12-24 (`4de4003`)
+- **Summary:** Replaced the non-atomic `localStorage` cross-tab lease with the browser **Web Locks API** (`navigator.locks.request("sangini-clean-start-v1", { mode: "exclusive" })`) and strict UTC ISO-8601 timestamp validation. Refactored `runOneTimeCleanStart()` and `runSafeStartupGate()` to async lock-protected execution blocking hydration/persistence until verified.
+
+## Stage 1.1 — 2026-12-24 (`d60d6ba`)
+- **Summary:** Hardened clean-start metadata (`readCleanStartMetaStrict()`) and account namespace scoping (`resolveStorageKeyResult()`) to fail closed on malformed metadata or explicitly supplied invalid account IDs without erasing personal data or falling back to shared storage.
+
+## Stage 1 — 2026-12-24 (`133bf1b`)
+- **Summary:** Added versioned one-time clean-start mechanism (`runOneTimeCleanStart()`) over an explicit Sangini-owned key allowlist (never calling `localStorage.clear()`) plus optional pre-auth `accountId` namespace scoping preparation while preserving Demo Mode isolation and Stage 0/Phase 2.1.3 safety guarantees.
+
+## Product Corrections & Offline Readiness — 2026-12-24 (`5aeff55`)
+- **Summary:** Added `HomeStaffSection` (renamed from Maid Attendance, zero hardcoded Sunita Didi in normal mode), Home Grocery preview synced with Aaj Ki Rasoi (`HomeGroceryPreview.tsx`), offline PWA support (`public/sw.js`, `/offline`, `PwaManager.tsx`), and initial Trusted Household Contacts directory (later removed in Stage 2 `7b7927f`).
+
+## Phase 2.1.3 — 2026-12-24 (`1f2556c`)
 - **Summary:** Hardened migration failure safety with read-back equality verification, startup hydration gating with recovery UI, comprehensive failure-injection & `/api/organize` route security tests, isolated non-skipping `npm run test:redis` suite, and GitHub Actions CI with a disposable `redis:7-alpine` service.
 - **Added:**
   - `src/lib/startupGate.ts` — Strict `runSafeStartupGate()` preventing hydration and persistence if migration fails, stays `in_progress`, or stored state is unreadable/corrupted.
