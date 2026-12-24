@@ -163,6 +163,7 @@ export function createCleanInitialState(): SanginiStoreState {
       avgCycleLength: 28,
       avgPeriodDays: 5,
     },
+    homeStaff: [],
     maidAttendance: [],
     expenses: [],
     vendorGroups: [
@@ -348,21 +349,35 @@ export function createSeedState(): SanginiStoreState {
       avgCycleLength: 28,
       avgPeriodDays: 5,
     },
+    homeStaff: [
+      {
+        id: "staff-demo-sunita",
+        name: "Sunita Didi",
+        category: "કામવાળા",
+        salaryAmount: 4500,
+        salaryFrequency: "monthly",
+        active: true,
+        createdAt: new Date(now - 30 * day).toISOString(),
+      },
+    ],
     maidAttendance: [
       {
         id: "att-1",
+        staffId: "staff-demo-sunita",
         maidName: "Sunita Didi",
         date: new Date(now).toISOString().slice(0, 10),
         status: "present",
       },
       {
         id: "att-2",
+        staffId: "staff-demo-sunita",
         maidName: "Sunita Didi",
         date: new Date(now - 1 * day).toISOString().slice(0, 10),
         status: "present",
       },
       {
         id: "att-3",
+        staffId: "staff-demo-sunita",
         maidName: "Sunita Didi",
         date: new Date(now - 2 * day).toISOString().slice(0, 10),
         status: "absent",

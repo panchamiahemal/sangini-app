@@ -8,6 +8,7 @@ import { SanginiAIEntryCard } from "@/components/home/SanginiAIEntryCard";
 import { HouseholdQuickActions } from "@/components/home/HouseholdQuickActions";
 import { EarningJourneyCard } from "@/components/home/EarningJourneyCard";
 import { HouseholdReminders } from "@/components/home/HouseholdReminders";
+import { HomeGroceryPreview } from "@/components/home/HomeGroceryPreview";
 import { BottomNav } from "@/components/BottomNav";
 import { InteractiveMiniTour } from "@/components/guidance/InteractiveMiniTour";
 import { SectionGuidanceTip } from "@/components/guidance/SectionGuidanceTip";
@@ -43,6 +44,8 @@ export default function HomePage() {
         <EarningJourneyCard />
 
         <HouseholdReminders />
+
+        <HomeGroceryPreview />
 
         {/* Subtle access to preserved secondary sections */}
         <section aria-label="વધુ સુવિધાઓ" className="space-y-2">

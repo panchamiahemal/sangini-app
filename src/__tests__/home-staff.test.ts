@@ -1,0 +1,187 @@
+import { describe, it, expect } from "vitest";
+import {
+  calculateStaffAttendanceSummary,
+  parseAttendanceIntent,
+  resolveStaffCategoryFromText,
+  resolveStaffMatch,
+  STAFF_CATEGORIES,
+  upsertStaffAttendanceLog,
+} from "@/lib/homeStaff";
+import { createCleanInitialState, createSeedState } from "@/lib/seed";
+import type { StaffMember } from "@/types/sangini";
+
+const makeStaff = (overrides: Partial<StaffMember>): StaffMember => ({
+  id: overrides.id || "s1",
+  name: overrides.name || "Helper A",
+  category: overrides.category || "કામવાળા",
+  salaryAmount: overrides.salaryAmount ?? 4000,
+  salaryFrequency: overrides.salaryFrequency || "monthly",
+  active: overrides.active ?? true,
+  createdAt: "2026-12-01T00:00:00.000Z",
+  ...overrides,
+});
+
+describe("Home Staff — models, resolution, attendance & salary", () => {
+  it("starts completely empty for ordinary new users (zero hardcoded Sunita Didi)", () => {
+    const clean = createCleanInitialState();
+    expect(clean.homeStaff).toEqual([]);
+    expect(clean.maidAttendance).toEqual([]);
+    expect(clean.vendors).toEqual([]);
+  });
+
+  it("keeps sample staff isolated inside Demo Mode seed only", () => {
+    const demo = createSeedState();
+    expect((demo.homeStaff || []).length).toBeGreaterThan(0);
+    expect(createCleanInitialState().homeStaff).toEqual([]);
+  });
+
+  it("supports all 7 required initial Gujarati staff categories", () => {
+    const values = STAFF_CATEGORIES.map((c) => c.value);
+    expect(values).toEqual([
+      "કામવાળા",
+      "રસોઈયા",
+      "ડ્રાઈવર",
+      "ગાડી સફાઈ",
+      "માળી",
+      "આયા / બેબી કેર",
+      "અન્ય",
+    ]);
+  });
+
+  it("resolves spoken/typed Gujarati, English, and local category aliases", () => {
+    expect(resolveStaffCategoryFromText("kamwali")).toBe("કામવાળા");
+    expect(resolveStaffCategoryFromText("કામવાળા")).toBe("કામવાળા");
+    expect(resolveStaffCategoryFromText("driver")).toBe("ડ્રાઈવર");
+    expect(resolveStaffCategoryFromText("gadi safai")).toBe("ગાડી સફાઈ");
+    expect(resolveStaffCategoryFromText("mali")).toBe("માળી");
+    expect(resolveStaffCategoryFromText("baby care")).toBe("આયા / બેબી કેર");
+    expect(resolveStaffCategoryFromText("cook")).toBe("રસોઈયા");
+    expect(resolveStaffCategoryFromText("other")).toBe("અન્ય");
+    expect(resolveStaffCategoryFromText("random xyz")).toBeNull();
+  });
+
+  it("Scenario A: single active staff in category auto-resolves", () => {
+    const staff = [makeStaff({ id: "s1", name: "Sunita Didi", category: "કામવાળા" })];
+    const intent = parseAttendanceIntent("kamwali absent");
+    expect(intent.isAttendance).toBe(true);
+    expect(intent.status).toBe("absent");
+    expect(intent.category).toBe("કામવાળા");
+
+    const match = resolveStaffMatch(staff, intent);
+    expect(match.kind).toBe("single");
+    if (match.kind === "single") {
+      expect(match.staff.name).toBe("Sunita Didi");
+    }
+  });
+
+  it("Scenario B: multiple active staff in same category require explicit user choice", () => {
+    const staff = [
+      makeStaff({ id: "s1", name: "Sunita Didi", category: "કામવાળા" }),
+      makeStaff({ id: "s2", name: "Rekhaben", category: "કામવાળા" }),
+    ];
+    const intent = parseAttendanceIntent("kamwali absent");
+    const match = resolveStaffMatch(staff, intent);
+    expect(match.kind).toBe("multiple_category");
+    if (match.kind === "multiple_category") {
+      expect(match.candidates.map((c) => c.name)).toEqual([
+        "Sunita Didi",
+        "Rekhaben",
+      ]);
+    }
+  });
+
+  it("Scenario C: named existing staff resolves cleanly or asks choice if ambiguous", () => {
+    const unique = [makeStaff({ id: "s1", name: "Rameshbhai", category: "ડ્રાઈવર" })];
+    const intent = parseAttendanceIntent("Rameshbhai absent");
+    expect(intent.isAttendance).toBe(true);
+    expect(intent.queryName).toBe("Rameshbhai");
+
+    const m1 = resolveStaffMatch(unique, intent);
+    expect(m1.kind).toBe("single");
+
+    const ambiguous = [
+      makeStaff({ id: "s1", name: "Rameshbhai Patel", category: "ડ્રાઈવર" }),
+      makeStaff({ id: "s2", name: "Rameshbhai Solanki", category: "માળી" }),
+    ];
+    const m2 = resolveStaffMatch(ambiguous, intent);
+    expect(m2.kind).toBe("multiple_name");
+  });
+
+  it("Scenario D: unknown named staff returns not_found_name (never invents a staff record)", () => {
+    const staff = [makeStaff({ id: "s1", name: "Sunita Didi", category: "કામવાળા" })];
+    const intent = parseAttendanceIntent("Rameshbhai absent");
+    const match = resolveStaffMatch(staff, intent);
+    expect(match.kind).toBe("not_found_name");
+    if (match.kind === "not_found_name") {
+      expect(match.queryName).toBe("Rameshbhai");
+    }
+  });
+
+  it("prevents duplicate attendance for same staff + date unless explicitly edited", () => {
+    const first = upsertStaffAttendanceLog([], {
+      staffId: "s1",
+      maidName: "Rekhaben",
+      date: "2026-12-24",
+      status: "absent",
+    });
+    expect(first.ok).toBe(true);
+    if (!first.ok) return;
+
+    const dup = upsertStaffAttendanceLog(first.logs, {
+      staffId: "s1",
+      maidName: "Rekhaben",
+      date: "2026-12-24",
+      status: "present",
+      allowOverwrite: false,
+    });
+    expect(dup.ok).toBe(false);
+
+    const edited = upsertStaffAttendanceLog(first.logs, {
+      staffId: "s1",
+      maidName: "Rekhaben",
+      date: "2026-12-24",
+      status: "half_day",
+      note: "Came afternoon",
+      allowOverwrite: true,
+    });
+    expect(edited.ok).toBe(true);
+    if (edited.ok) {
+      expect(edited.logs).toHaveLength(1);
+      expect(edited.updatedExisting).toBe(true);
+      expect(edited.logs[0].status).toBe("half_day");
+      expect(edited.logs[0].note).toBe("Came afternoon");
+    }
+  });
+
+  it("calculates salary transparently from actual attendance without inventing deductions", () => {
+    const dailyStaff = makeStaff({
+      id: "d1",
+      name: "Mahesh",
+      category: "માળી",
+      salaryAmount: 400,
+      salaryFrequency: "daily",
+    });
+    const logs = [
+      { id: "1", staffId: "d1", maidName: "Mahesh", date: "2026-12-01", status: "present" as const },
+      { id: "2", staffId: "d1", maidName: "Mahesh", date: "2026-12-02", status: "half_day" as const },
+      { id: "3", staffId: "d1", maidName: "Mahesh", date: "2026-12-03", status: "absent" as const },
+    ];
+    const dailySummary = calculateStaffAttendanceSummary(dailyStaff, logs, "2026-12");
+    expect(dailySummary.effectiveDays).toBe(1.5);
+    expect(dailySummary.estimatedSalary).toBe(600);
+
+    const monthlyStaff = makeStaff({
+      id: "m1",
+      name: "Savita",
+      category: "રસોઈયા",
+      salaryAmount: 6000,
+      salaryFrequency: "monthly",
+    });
+    const monthlySummary = calculateStaffAttendanceSummary(
+      monthlyStaff,
+      [{ id: "4", staffId: "m1", maidName: "Savita", date: "2026-12-01", status: "absent" as const }],
+      "2026-12"
+    );
+    expect(monthlySummary.estimatedSalary).toBe(6000); // no invented deductions!
+  });
+});

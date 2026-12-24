@@ -31,7 +31,6 @@ import {
   Zap,
 } from "lucide-react";
 import { useSangini } from "@/lib/store";
-import { getTodayIsoDate } from "@/lib/memoryProfiler";
 import { getLocalDateKeyFromIso } from "@/lib/groceryList";
 import { buildHisabShareText, openWhatsApp } from "@/lib/whatsapp";
 import { parseMultilingualInput, LANG_PACKS } from "@/lib/i18n";
@@ -41,8 +40,9 @@ import {
 } from "@/lib/speech";
 import { BottomNav } from "@/components/BottomNav";
 import { SectionGuidanceTip } from "@/components/guidance/SectionGuidanceTip";
+import { HomeStaffSection } from "@/components/hisab/HomeStaffSection";
+import { HouseholdContactsDirectory } from "@/components/hisab/HouseholdContactsDirectory";
 import type {
-  AttendanceStatus,
   ExpenseCategory,
   ExpenseEntry,
   VendorContact,
@@ -117,7 +117,6 @@ export default function GharHisabPage() {
     updateExpense,
     deleteExpense,
     splitExpense,
-    setMaidAttendance,
     addVendorGroup,
     updateVendorGroup,
     deleteVendorGroup,
@@ -235,15 +234,6 @@ export default function GharHisabPage() {
     month: "long",
     year: "numeric",
   });
-
-  const todayIso = getTodayIsoDate();
-  const todayAtt =
-    state.maidAttendance.find(
-      (a) => a.maidName === "Sunita Didi" && a.date === todayIso
-    )?.status || "present";
-  const presentCount = state.maidAttendance.filter((a) => a.status === "present").length;
-  const absentCount = state.maidAttendance.filter((a) => a.status === "absent").length;
-  const halfCount = state.maidAttendance.filter((a) => a.status === "half_day").length;
 
   const OTHERS_VENDOR: VendorContact = {
     id: "v-others",
@@ -834,69 +824,18 @@ export default function GharHisabPage() {
           </form>
         )}
 
-        {/* Maid Attendance Tracker */}
-        <section className="rounded-2xl border border-outline-variant bg-surface-container-lowest p-4 shadow-sm">
-          <div className="flex items-center justify-between gap-2">
-            <div>
-              <h2 className="text-sm font-semibold text-on-surface">
-                Sunita Didi — Maid Attendance
-              </h2>
-              <p className="text-[11px] text-on-surface-variant">
-                Logged: {presentCount} Present • {halfCount} Half • {absentCount} Absent
-              </p>
-            </div>
-            <span className="rounded-full bg-mint-soft px-2.5 py-0.5 text-[10px] font-semibold text-primary">
-              Today
-            </span>
-          </div>
-          <div className="mt-3 grid grid-cols-3 gap-2">
-            {(
-              [
-                {
-                  id: "present",
-                  label: "Present",
-                  cls: "bg-mint-soft text-success border-success/40",
-                },
-                {
-                  id: "half_day",
-                  label: "Half Day",
-                  cls: "bg-saffron-soft text-secondary border-secondary/40",
-                },
-                {
-                  id: "absent",
-                  label: "Absent",
-                  cls: "bg-error-container text-on-error-container border-error/40",
-                },
-              ] as { id: AttendanceStatus; label: string; cls: string }[]
-            ).map((opt) => {
-              const active = todayAtt === opt.id;
-              return (
-                <button
-                  key={opt.id}
-                  type="button"
-                  onClick={() => setMaidAttendance("Sunita Didi", todayIso, opt.id)}
-                  className={`min-h-[40px] rounded-xl border text-xs font-semibold transition active:scale-95 ${
-                    active
-                      ? opt.cls
-                      : "border-outline-variant bg-surface-container-low text-on-surface-variant"
-                  }`}
-                >
-                  {active ? `${opt.label} (Saved)` : opt.label}
-                </button>
-              );
-            })}
-          </div>
-        </section>
+        {/* Home Staff (Attendance + Salary — clean empty state, multiple staff CRUD) */}
+        <HomeStaffSection onToast={showToast} />
 
-        {/* Local Vendor & Staff Hub */}
-        <section className="space-y-2.5">
+        {/* Trusted Household Contacts (Track Expenses Only — No Attendance) */}
+        <section className="space-y-3">
           <div className="flex flex-wrap items-start justify-between gap-2">
             <div>
               <h2 className="font-heading text-lg text-on-surface">
-                Local Vendor &amp; Staff Hub
+                Trusted Household Contacts
               </h2>
-              <p className="text-xs text-on-surface-variant">
-                Tap any name to view tally, edit, or split bill.
+              <p className="text-xs font-medium text-secondary">
+                Track Expenses Only — No Attendance
               </p>
             </div>
             <div className="flex items-center gap-1.5">
@@ -914,10 +853,26 @@ export default function GharHisabPage() {
                 className="inline-flex min-h-[36px] shrink-0 items-center gap-1 rounded-full bg-primary px-3 text-[11px] font-semibold text-white transition active:scale-95"
               >
                 {showAddVendor ? <X className="h-3.5 w-3.5" /> : <Plus className="h-3.5 w-3.5" />}
-                {showAddVendor ? "Close" : "Add Vendor"}
+                {showAddVendor ? "Close" : "Add Contact"}
               </button>
             </div>
           </div>
+
+          <HouseholdContactsDirectory
+            vendors={state.vendors}
+            onQuickAddContact={(prefill) => {
+              setVCategory(prefill.groupName);
+              setVRole(
+                prefill.gujarati
+                  ? `${prefill.localName} (${prefill.gujarati})`
+                  : prefill.localName
+              );
+              setVName("");
+              setVPhone("");
+              setVNote("");
+              setShowAddVendor(true);
+            }}
+          />
 
           {showAddVendor && (
             <form
@@ -925,7 +880,7 @@ export default function GharHisabPage() {
               className="space-y-2.5 rounded-2xl border border-primary/25 bg-surface-container-lowest p-4 shadow-sm"
             >
               <h3 className="text-sm font-semibold text-on-surface">
-                Add New Staff or Vendor
+                Add Trusted Contact (Expense Ledger Only)
               </h3>
               <div className="grid grid-cols-2 gap-2">
                 <input
@@ -950,6 +905,9 @@ export default function GharHisabPage() {
                   onChange={(e) => setVCategory(e.target.value)}
                   className="min-h-[42px] rounded-xl border border-outline-variant bg-white px-2.5 text-xs outline-none focus:border-primary"
                 >
+                  {!state.vendorGroups.some((g) => g.name === vCategory) && vCategory && (
+                    <option value={vCategory}>{vCategory}</option>
+                  )}
                   {state.vendorGroups.map((g) => (
                     <option key={g.id} value={g.name}>
                       {g.name}
@@ -975,7 +933,7 @@ export default function GharHisabPage() {
                 type="submit"
                 className="min-h-[42px] w-full rounded-full bg-primary text-xs font-semibold text-white transition active:scale-95"
               >
-                Save Staff / Vendor
+                Save Contact
               </button>
             </form>
           )}

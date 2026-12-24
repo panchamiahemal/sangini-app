@@ -16,7 +16,10 @@ import type {
   MealReminderSetting,
   MealSlotKey,
   PendingMealCheckIn,
+  SalaryFrequency,
   SanginiStoreState,
+  StaffCategory,
+  StaffMember,
   ToneMode,
   UserProfile,
   VendorContact,
@@ -31,6 +34,10 @@ import {
   getRasoiPicks,
   resolvePrimaryFoodType,
 } from "@/lib/rasoiData";
+import {
+  normalizeText,
+  upsertStaffAttendanceLog,
+} from "@/lib/homeStaff";
 import {
   buildNextMemoryPrompt,
   getTodayIsoDate,
@@ -144,6 +151,34 @@ interface SanginiContextValue {
     fallbackAfterSvg: string;
   }) => Promise<void>;
   setMaidAttendance: (maidName: string, date: string, status: AttendanceStatus) => void;
+  addHomeStaff: (input: {
+    name: string;
+    category: StaffCategory;
+    phone?: string;
+    salaryAmount?: number;
+    salaryFrequency?: SalaryFrequency;
+    joiningDate?: string;
+  }) => { ok: true; staff: StaffMember; duplicate: boolean } | { ok: false; error: string };
+  updateHomeStaff: (
+    id: string,
+    patch: Partial<
+      Pick<
+        StaffMember,
+        "name" | "category" | "phone" | "salaryAmount" | "salaryFrequency" | "joiningDate" | "active"
+      >
+    >
+  ) => void;
+  toggleHomeStaffActive: (id: string, active: boolean) => void;
+  deleteHomeStaff: (id: string) => void;
+  recordStaffAttendance: (entry: {
+    staffId?: string;
+    staffName: string;
+    date: string;
+    status: AttendanceStatus;
+    note?: string;
+    allowOverwrite?: boolean;
+  }) => { ok: true; updatedExisting: boolean } | { ok: false; duplicate?: boolean; error?: string };
+  updateChatMessage: (id: string, patch: Partial<ChatMessage>) => void;
   addVendorGroup: (name: string, icon: VendorGroupIcon) => VendorGroup;
   updateVendorGroup: (id: string, patch: { name?: string; icon?: VendorGroupIcon }) => void;
   deleteVendorGroup: (id: string) => void;
@@ -257,6 +292,9 @@ export function SanginiProvider({ children }: { children: React.ReactNode }) {
             wellnessCycle: parsed.wellnessCycle
               ? { ...base.wellnessCycle, ...parsed.wellnessCycle }
               : base.wellnessCycle,
+            homeStaff: Array.isArray(parsed.homeStaff)
+              ? parsed.homeStaff
+              : base.homeStaff || [],
             maidAttendance: Array.isArray(parsed.maidAttendance)
               ? parsed.maidAttendance
               : base.maidAttendance,
@@ -650,6 +688,187 @@ export function SanginiProvider({ children }: { children: React.ReactNode }) {
           lastUpdated: new Date().toISOString(),
         };
       });
+    },
+    []
+  );
+
+  const addHomeStaff = useCallback(
+    (input: {
+      name: string;
+      category: StaffCategory;
+      phone?: string;
+      salaryAmount?: number;
+      salaryFrequency?: SalaryFrequency;
+      joiningDate?: string;
+    }):
+      | { ok: true; staff: StaffMember; duplicate: boolean }
+      | { ok: false; error: string } => {
+      const cleanedName = input.name.trim();
+      if (!cleanedName) {
+        return { ok: false, error: "Staff name is required." };
+      }
+      const existingList = state.homeStaff || [];
+      const existingActive = existingList.find(
+        (s) =>
+          !s.deletedAt &&
+          normalizeText(s.name) === normalizeText(cleanedName) &&
+          s.category === input.category
+      );
+      if (existingActive) {
+        return { ok: true, staff: existingActive, duplicate: true };
+      }
+
+      const cleanPhone = (input.phone || "").replace(/[^\d]/g, "");
+      const created: StaffMember = {
+        id: `staff-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        name: cleanedName,
+        category: input.category,
+        phone: cleanPhone.length === 10 ? `91${cleanPhone}` : cleanPhone || undefined,
+        salaryAmount:
+          typeof input.salaryAmount === "number" &&
+          Number.isFinite(input.salaryAmount) &&
+          input.salaryAmount >= 0
+            ? Math.round(input.salaryAmount)
+            : 0,
+        salaryFrequency: input.salaryFrequency || "monthly",
+        joiningDate: input.joiningDate || undefined,
+        active: true,
+        createdAt: new Date().toISOString(),
+      };
+      setState((prev) => {
+        const list = prev.homeStaff || [];
+        const dup = list.find(
+          (s) =>
+            !s.deletedAt &&
+            normalizeText(s.name) === normalizeText(cleanedName) &&
+            s.category === input.category
+        );
+        if (dup) return prev;
+        return {
+          ...prev,
+          homeStaff: [created, ...list],
+          lastUpdated: new Date().toISOString(),
+        };
+      });
+      incrementUserAction();
+      return { ok: true, staff: created, duplicate: false };
+    },
+    [state.homeStaff]
+  );
+
+  const updateHomeStaff = useCallback(
+    (
+      id: string,
+      patch: Partial<
+        Pick<
+          StaffMember,
+          "name" | "category" | "phone" | "salaryAmount" | "salaryFrequency" | "joiningDate" | "active"
+        >
+      >
+    ) => {
+      setState((prev) => ({
+        ...prev,
+        homeStaff: (prev.homeStaff || []).map((s) => {
+          if (s.id !== id) return s;
+          const cleanPhone =
+            patch.phone !== undefined
+              ? (() => {
+                  const digits = patch.phone.replace(/[^\d]/g, "");
+                  return digits.length === 10 ? `91${digits}` : digits || undefined;
+                })()
+              : s.phone;
+          return {
+            ...s,
+            ...patch,
+            name: patch.name !== undefined ? patch.name.trim() || s.name : s.name,
+            phone: cleanPhone,
+            salaryAmount:
+              patch.salaryAmount !== undefined
+                ? Math.max(0, Math.round(Number(patch.salaryAmount) || 0))
+                : s.salaryAmount,
+          };
+        }),
+        lastUpdated: new Date().toISOString(),
+      }));
+    },
+    []
+  );
+
+  const toggleHomeStaffActive = useCallback((id: string, active: boolean) => {
+    setState((prev) => ({
+      ...prev,
+      homeStaff: (prev.homeStaff || []).map((s) =>
+        s.id === id ? { ...s, active } : s
+      ),
+      lastUpdated: new Date().toISOString(),
+    }));
+  }, []);
+
+  /** Soft-removes staff member from active lists while retaining all attendance & salary history. */
+  const deleteHomeStaff = useCallback((id: string) => {
+    setState((prev) => ({
+      ...prev,
+      homeStaff: (prev.homeStaff || []).map((s) =>
+        s.id === id
+          ? { ...s, active: false, deletedAt: new Date().toISOString() }
+          : s
+      ),
+      lastUpdated: new Date().toISOString(),
+    }));
+  }, []);
+
+  const recordStaffAttendance = useCallback(
+    (entry: {
+      staffId?: string;
+      staffName: string;
+      date: string;
+      status: AttendanceStatus;
+      note?: string;
+      allowOverwrite?: boolean;
+    }): { ok: true; updatedExisting: boolean } | { ok: false; duplicate?: boolean; error?: string } => {
+      if (!entry.staffName.trim() || !entry.date) {
+        return { ok: false, error: "Staff name and date are required." };
+      }
+      const preview = upsertStaffAttendanceLog(state.maidAttendance, {
+        staffId: entry.staffId,
+        maidName: entry.staffName.trim(),
+        date: entry.date,
+        status: entry.status,
+        note: entry.note,
+        allowOverwrite: entry.allowOverwrite,
+      });
+      if (!preview.ok) {
+        return { ok: false, duplicate: true };
+      }
+      setState((prev) => {
+        const res = upsertStaffAttendanceLog(prev.maidAttendance, {
+          staffId: entry.staffId,
+          maidName: entry.staffName.trim(),
+          date: entry.date,
+          status: entry.status,
+          note: entry.note,
+          allowOverwrite: entry.allowOverwrite,
+        });
+        if (!res.ok) return prev;
+        return {
+          ...prev,
+          maidAttendance: res.logs,
+          lastUpdated: new Date().toISOString(),
+        };
+      });
+      incrementUserAction();
+      return { ok: true, updatedExisting: preview.updatedExisting };
+    },
+    [state.maidAttendance]
+  );
+
+  const updateChatMessage = useCallback(
+    (id: string, patch: Partial<ChatMessage>) => {
+      setState((prev) => ({
+        ...prev,
+        chat: prev.chat.map((m) => (m.id === id ? { ...m, ...patch } : m)),
+        lastUpdated: new Date().toISOString(),
+      }));
     },
     []
   );
@@ -1557,6 +1776,12 @@ export function SanginiProvider({ children }: { children: React.ReactNode }) {
         organizerProcessing,
         startOrganizerBackgroundJob,
         setMaidAttendance,
+        addHomeStaff,
+        updateHomeStaff,
+        toggleHomeStaffActive,
+        deleteHomeStaff,
+        recordStaffAttendance,
+        updateChatMessage,
         addVendorGroup,
         updateVendorGroup,
         deleteVendorGroup,

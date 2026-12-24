@@ -48,8 +48,10 @@ import { STITCH_MEDIA } from "@/lib/media";
 import { BottomNav } from "@/components/BottomNav";
 import { LanguagePickerSheet } from "@/components/LanguagePickerSheet";
 import { MealReminderChatCard } from "@/components/MealReminderChatCard";
+import { StaffAttendanceChatCard } from "@/components/chat/StaffAttendanceChatCard";
 import { InstallAppHelper } from "@/components/InstallAppHelper";
 import { formatRelationLabel, getTodayIsoDate } from "@/lib/memoryProfiler";
+import { parseAttendanceIntent, resolveStaffMatch } from "@/lib/homeStaff";
 import type {
   DietaryPref,
   ExpenseCategory,
@@ -550,6 +552,106 @@ export default function ChatHubPage() {
     }
 
     const parsed = parseMultilingualInput(text, state.profile.language);
+
+    // Check real Home Staff attendance intent BEFORE generic note/expense fallback
+    const attIntent = parseAttendanceIntent(text);
+    if (attIntent.isAttendance && (attIntent.category || attIntent.queryName)) {
+      const todayIso = getTodayIsoDate();
+      const match = resolveStaffMatch(state.homeStaff || [], attIntent);
+      const statusText =
+        attIntent.status === "absent"
+          ? "Absent"
+          : attIntent.status === "half_day"
+          ? "Half Day"
+          : "Present";
+
+      if (match.kind === "single") {
+        addChatMessage({
+          sender: "sangini",
+          kind: "staff_prompt",
+          text: `Mark ${match.staff.name} (${match.staff.category}) as ${statusText} on ${todayIso}?`,
+          staffPrompt: {
+            step: "confirm_existing",
+            status: attIntent.status,
+            date: todayIso,
+            selectedStaffId: match.staff.id,
+            selectedStaffName: match.staff.name,
+            category: match.staff.category,
+          },
+        });
+        return;
+      }
+
+      if (match.kind === "multiple_category") {
+        addChatMessage({
+          sender: "sangini",
+          kind: "staff_prompt",
+          text: `Which ${match.category}?`,
+          staffPrompt: {
+            step: "choose_existing",
+            status: attIntent.status,
+            date: todayIso,
+            category: match.category,
+            candidateStaff: match.candidates.map((c) => ({
+              id: c.id,
+              name: c.name,
+              category: c.category,
+            })),
+          },
+        });
+        return;
+      }
+
+      if (match.kind === "multiple_name") {
+        addChatMessage({
+          sender: "sangini",
+          kind: "staff_prompt",
+          text: `Multiple staff match "${match.queryName}". Please choose:`,
+          staffPrompt: {
+            step: "choose_existing",
+            status: attIntent.status,
+            date: todayIso,
+            queryName: match.queryName,
+            candidateStaff: match.candidates.map((c) => ({
+              id: c.id,
+              name: c.name,
+              category: c.category,
+            })),
+          },
+        });
+        return;
+      }
+
+      if (match.kind === "not_found_name") {
+        addChatMessage({
+          sender: "sangini",
+          kind: "staff_prompt",
+          text: `${match.queryName} is not added under Home Staff. Would you like to add a new staff member?`,
+          staffPrompt: {
+            step: "ask_add_new",
+            status: attIntent.status,
+            date: todayIso,
+            queryName: match.queryName,
+          },
+        });
+        return;
+      }
+
+      // not_found_category: offer to add staff under that Gujarati category
+      addChatMessage({
+        sender: "sangini",
+        kind: "staff_prompt",
+        text: `No active staff found under ${match.category}. You can add them under Ghar Hisab -> Home Staff.`,
+        staffPrompt: {
+          step: "done",
+          status: attIntent.status,
+          date: todayIso,
+          category: match.category,
+          resolved: true,
+        },
+      });
+      return;
+    }
 
     if (parsed.kind === "vendor_pick" && parsed.amount) {
       addChatMessage({
@@ -1382,6 +1484,17 @@ export default function ChatHubPage() {
                     timestampLabel={formatTime(msg.timestamp)}
                     onUpdate={(patch) => updateExpense(expense.id, patch)}
                     onUndo={() => deleteExpense(expense.id)}
+                  />
+                </div>
+              );
+            }
+
+            if (msg.kind === "staff_prompt" && msg.staffPrompt) {
+              return (
+                <div key={msg.id} className="flex justify-start">
+                  <StaffAttendanceChatCard
+                    msg={msg}
+                    timestampLabel={formatTime(msg.timestamp)}
                   />
                 </div>
               );

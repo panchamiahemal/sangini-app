@@ -14,6 +14,30 @@ export type FamilyGender = "Female" | "Male" | "Other";
 
 export type AttendanceStatus = "present" | "half_day" | "absent";
 
+export type StaffCategory =
+  | "કામવાળા"
+  | "રસોઈયા"
+  | "ડ્રાઈવર"
+  | "ગાડી સફાઈ"
+  | "માળી"
+  | "આયા / બેબી કેર"
+  | "અન્ય";
+
+export type SalaryFrequency = "monthly" | "daily" | "other";
+
+export interface StaffMember {
+  id: string;
+  name: string;
+  category: StaffCategory;
+  phone?: string;
+  salaryAmount: number;
+  salaryFrequency: SalaryFrequency;
+  joiningDate?: string; // YYYY-MM-DD
+  active: boolean;
+  createdAt: string; // ISO
+  deletedAt?: string; // ISO if soft-removed while retaining history
+}
+
 export interface FamilyMember {
   id: string;
   name: string;
@@ -55,9 +79,11 @@ export interface HunarOrder {
 
 export interface MaidAttendanceLog {
   id: string;
+  staffId?: string; // links to StaffMember.id (optional for legacy records)
   maidName: string;
   date: string; // YYYY-MM-DD
   status: AttendanceStatus;
+  note?: string;
 }
 
 export interface UserProfile {
@@ -196,7 +222,8 @@ export interface ChatMessage {
     | "memory_question"
     | "memory_confirm"
     | "meal_checkin"
-    | "meal_reason";
+    | "meal_reason"
+    | "staff_prompt";
   text: string;
   timestamp: string;
   expenseId?: string;
@@ -250,6 +277,25 @@ export interface ChatMessage {
     skippedDishes: string[];
     resolved?: boolean;
   };
+  staffPrompt?: {
+    step:
+      | "confirm_existing"
+      | "choose_existing"
+      | "ask_add_new"
+      | "ask_category"
+      | "confirm_new"
+      | "partial_retry"
+      | "done";
+    status: AttendanceStatus;
+    date: string; // YYYY-MM-DD
+    queryName?: string;
+    category?: StaffCategory;
+    selectedStaffId?: string;
+    selectedStaffName?: string;
+    candidateStaff?: { id: string; name: string; category: StaffCategory }[];
+    resolved?: boolean;
+    errorNote?: string;
+  };
 }
 
 export interface MealHistoryEntry {
@@ -294,6 +340,7 @@ export interface SanginiStoreState {
   lastPostedReminderKeys: Record<string, string>;
   familyMembers: FamilyMember[];
   wellnessCycle: WellnessCycle;
+  homeStaff?: StaffMember[];
   maidAttendance: MaidAttendanceLog[];
   expenses: ExpenseEntry[];
   vendorGroups: VendorGroup[];

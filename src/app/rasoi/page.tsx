@@ -25,6 +25,7 @@ import { useSangini, incrementUserAction } from "@/lib/store";
 import { getTodayIsoDate } from "@/lib/memoryProfiler";
 import { MODE_CHANGE_EVENT } from "@/lib/persistence";
 import {
+  GROCERY_CHANGE_EVENT,
   addIngredientsToGroceryList,
   getLocalDateKeyForOffset,
   loadGroceryList,
@@ -113,8 +114,15 @@ export default function SmartRasoiPage() {
       setMealPlan(loadMealPlan());
     };
     sync();
+    if (typeof window !== "undefined" && window.location.hash === "#grocery-list") {
+      setGroceryOpen(true);
+    }
     window.addEventListener(MODE_CHANGE_EVENT, sync);
-    return () => window.removeEventListener(MODE_CHANGE_EVENT, sync);
+    window.addEventListener(GROCERY_CHANGE_EVENT, sync);
+    return () => {
+      window.removeEventListener(MODE_CHANGE_EVENT, sync);
+      window.removeEventListener(GROCERY_CHANGE_EVENT, sync);
+    };
   }, []);
 
   // Support deep linking from Chat Meal Reminder Card (/rasoi?meal=breakfast&day=1)
@@ -825,7 +833,10 @@ export default function SmartRasoiPage() {
         </section>
 
         {/* Collapsible Grocery List (કરિયાણાની યાદી) */}
-        <section className="overflow-hidden rounded-2xl border border-outline-variant bg-surface-container-lowest shadow-sm">
+        <section
+          id="grocery-list"
+          className="overflow-hidden rounded-2xl border border-outline-variant bg-surface-container-lowest shadow-sm"
+        >
           <button
             type="button"
             onClick={() => setGroceryOpen((v) => !v)}

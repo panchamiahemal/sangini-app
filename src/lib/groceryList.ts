@@ -29,12 +29,21 @@ export function loadGroceryList(): GroceryItem[] {
   }
 }
 
+export const GROCERY_CHANGE_EVENT = "sangini-grocery-changed";
+
 export function saveGroceryList(items: GroceryItem[]): void {
   try {
     writeNamespacedItem("groceryList", JSON.stringify(items));
+    if (typeof window !== "undefined") {
+      window.dispatchEvent(new CustomEvent(GROCERY_CHANGE_EVENT));
+    }
   } catch {
     // ignore quota errors
   }
+}
+
+export function countPendingGroceryItems(items: GroceryItem[]): number {
+  return items.filter((item) => !item.purchased).length;
 }
 
 /** Add ingredient names with case-insensitive deduplication (strictly immutable) */

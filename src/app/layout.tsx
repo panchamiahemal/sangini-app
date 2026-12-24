@@ -6,6 +6,7 @@ import { ChatRedirectListener } from "@/components/ChatRedirectListener";
 import { PersistentAIButton } from "@/components/PersistentAIButton";
 import { DemoModeBanner } from "@/components/DemoModeBanner";
 import { LegacyQuarantineBanner } from "@/components/LegacyQuarantineBanner";
+import { PwaManager } from "@/components/PwaManager";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -74,6 +75,7 @@ export default function RootLayout({
       <body className="font-sans antialiased bg-[#DDE4E0]">
         <SanginiProvider>
           <div className="relative mx-auto min-h-screen w-full max-w-[420px] overflow-x-clip bg-[#EFEAE2] shadow-xl">
+            <PwaManager />
             <DemoModeBanner />
             <LegacyQuarantineBanner />
             <ChatRedirectListener />

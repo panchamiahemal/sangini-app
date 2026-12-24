@@ -1,13 +1,15 @@
 {
+  "id": "/",
   "name": "Sangini — संगीनी / સંગીની",
   "short_name": "Sangini",
   "description": "Your warm, everyday WhatsApp-style voice & visual companion for Indian homemakers.",
-  "start_url": "/",
+  "start_url": "/home",
+  "scope": "/",
   "display": "standalone",
   "background_color": "#EFEAE2",
-  "theme_color": "#00453D",
+  "theme_color": "#075E54",
   "orientation": "portrait",
-  "lang": "en-IN",
+  "lang": "gu-IN",
   "icons": [
     {
       "src": "/icon-192.svg",
