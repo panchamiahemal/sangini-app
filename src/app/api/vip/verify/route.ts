@@ -6,46 +6,42 @@ import {
   isVipRequestAuthorized,
   verifyPasscode,
 } from "@/lib/vipAuth";
+import {
+  atomicIncrWithTtl,
+  getTrustedClientIp,
+  isRedisConfigured,
+  redisDelete,
+  redisGetInt,
+} from "@/lib/redisAtomic";
 
 const MAX_VIP_ATTEMPTS = 5;
 const WINDOW_SECONDS = 15 * 60; // 15 minutes
+// Dev-only fallback (NEVER used in production)
 const devAttempts = new Map<string, { count: number; resetAt: number }>();
 
 function getClientKey(req: NextRequest): string {
-  // Prefer Vercel's trusted proxy header before generic x-forwarded-for
-  const ip =
-    req.headers.get("x-vercel-forwarded-for")?.split(",")[0]?.trim() ||
-    req.headers.get("x-real-ip")?.trim() ||
-    req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
-    "unknown";
-  return `vip_fail_${ip}`;
+  return `vip_fail_${getTrustedClientIp(req.headers)}`;
 }
 
-async function recordFailedAttempt(key: string): Promise<number> {
-  const url = process.env.UPSTASH_REDIS_REST_URL?.trim();
-  const token = process.env.UPSTASH_REDIS_REST_TOKEN?.trim();
-  if (url && token) {
-    try {
-      const res = await fetch(`${url}/pipeline`, {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${token}`,
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify([
-          ["INCR", key],
-          ["EXPIRE", key, WINDOW_SECONDS],
-        ]),
-        cache: "no-store",
-      });
-      if (res.ok) {
-        const json = await res.json();
-        const count = Number(json?.[0]?.result ?? 1);
-        return Number.isFinite(count) ? count : 1;
-      }
-    } catch {
-      // fall through
-    }
+async function readAttemptCount(key: string): Promise<number | null> {
+  if (isRedisConfigured()) {
+    return redisGetInt(key);
+  }
+  if (process.env.NODE_ENV === "production") {
+    // Fail closed in production when shared atomic store is unavailable
+    return null;
+  }
+  const existing = devAttempts.get(key);
+  if (!existing || existing.resetAt < Date.now()) return 0;
+  return existing.count;
+}
+
+async function incrementAttemptCount(key: string): Promise<number | null> {
+  if (isRedisConfigured()) {
+    return atomicIncrWithTtl(key, WINDOW_SECONDS);
+  }
+  if (process.env.NODE_ENV === "production") {
+    return null;
   }
   const now = Date.now();
   const existing = devAttempts.get(key);
@@ -58,39 +54,12 @@ async function recordFailedAttempt(key: string): Promise<number> {
   return next;
 }
 
-async function getFailedAttempts(key: string): Promise<number> {
-  const url = process.env.UPSTASH_REDIS_REST_URL?.trim();
-  const token = process.env.UPSTASH_REDIS_REST_TOKEN?.trim();
-  if (url && token) {
-    try {
-      const res = await fetch(`${url}/get/${encodeURIComponent(key)}`, {
-        headers: { Authorization: `Bearer ${token}` },
-        cache: "no-store",
-      });
-      if (res.ok) {
-        const json = await res.json();
-        return Number(json?.result ?? 0) || 0;
-      }
-    } catch {
-      // fall through
-    }
+async function clearAttemptCount(key: string): Promise<void> {
+  if (isRedisConfigured()) {
+    await redisDelete(key);
+    return;
   }
-  const existing = devAttempts.get(key);
-  if (!existing || existing.resetAt < Date.now()) return 0;
-  return existing.count;
-}
-
-async function clearFailedAttempts(key: string): Promise<void> {
   devAttempts.delete(key);
-  const url = process.env.UPSTASH_REDIS_REST_URL?.trim();
-  const token = process.env.UPSTASH_REDIS_REST_TOKEN?.trim();
-  if (url && token) {
-    await fetch(`${url}/del/${encodeURIComponent(key)}`, {
-      method: "POST",
-      headers: { Authorization: `Bearer ${token}` },
-      cache: "no-store",
-    }).catch(() => undefined);
-  }
 }
 
 export async function GET(req: NextRequest) {
@@ -109,7 +78,17 @@ export async function POST(req: NextRequest) {
   }
 
   const key = getClientKey(req);
-  const currentFails = await getFailedAttempts(key);
+  const currentFails = await readAttemptCount(key);
+  if (currentFails === null) {
+    return NextResponse.json(
+      {
+        valid: false,
+        message: "Verification service is temporarily unavailable.",
+      },
+      { status: 503 }
+    );
+  }
+
   if (currentFails >= MAX_VIP_ATTEMPTS) {
     return NextResponse.json(
       {
@@ -129,7 +108,16 @@ export async function POST(req: NextRequest) {
 
   const submitted = typeof body.passcode === "string" ? body.passcode : "";
   if (!verifyPasscode(submitted)) {
-    const count = await recordFailedAttempt(key);
+    const count = await incrementAttemptCount(key);
+    if (count === null) {
+      return NextResponse.json(
+        {
+          valid: false,
+          message: "Verification service is temporarily unavailable.",
+        },
+        { status: 503 }
+      );
+    }
     const status = count >= MAX_VIP_ATTEMPTS ? 429 : 401;
     return NextResponse.json(
       {
@@ -143,7 +131,7 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  await clearFailedAttempts(key);
+  await clearAttemptCount(key);
 
   const token = createVipSessionToken();
   if (!token) {

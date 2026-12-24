@@ -78,6 +78,7 @@ export default function ProfilePage() {
   const router = useRouter();
   const {
     state,
+    isDemoMode,
     updateProfile,
     updateMealReminder,
     postMealReminderCard,
@@ -264,13 +265,19 @@ export default function ProfilePage() {
   };
 
   const handleReset = () => {
+    if (!isDemoMode) {
+      showToast("Reset Demo Data is only available inside Demo Mode.");
+      return;
+    }
     if (
       window.confirm(
-        "Reset all demo data back to fresh sample household data?"
+        "Reset ONLY Demo Mode sample data? Your personal household records remain untouched."
       )
     ) {
-      resetDemoData();
-      router.push("/");
+      const ok = resetDemoData();
+      if (ok) {
+        showToast("Demo data reset.");
+      }
     }
   };
 
@@ -902,14 +909,16 @@ export default function ProfilePage() {
               Test +30 Min Meal Check-In
             </button>
 
-            <button
-              type="button"
-              onClick={handleReset}
-              className="flex min-h-[38px] w-full items-center justify-center gap-1.5 rounded-xl border border-error/30 bg-error-container/40 text-xs font-semibold text-error"
-            >
-              <RotateCcw className="h-3.5 w-3.5" />
-              Reset Demo Data
-            </button>
+            {isDemoMode && (
+              <button
+                type="button"
+                onClick={handleReset}
+                className="flex min-h-[38px] w-full items-center justify-center gap-1.5 rounded-xl border border-error/30 bg-error-container/40 text-xs font-semibold text-error"
+              >
+                <RotateCcw className="h-3.5 w-3.5" />
+                Reset Demo Data (Demo Mode Only)
+              </button>
+            )}
           </div>
         </AccordionCard>
       </main>

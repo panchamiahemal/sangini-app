@@ -1,3 +1,8 @@
+import {
+  readNamespacedItem,
+  writeNamespacedItem,
+} from "@/lib/persistence";
+
 export interface GroceryItem {
   id: string;
   name: string;
@@ -13,13 +18,9 @@ export interface PlannedMealEntry {
   dishName: string;
 }
 
-const GROCERY_KEY = "sangini_grocery_list_v1";
-const MEAL_PLAN_KEY = "sangini_meal_plan_v1";
-
 export function loadGroceryList(): GroceryItem[] {
-  if (typeof window === "undefined") return [];
   try {
-    const raw = window.localStorage.getItem(GROCERY_KEY);
+    const raw = readNamespacedItem("groceryList");
     if (!raw) return [];
     const parsed = JSON.parse(raw);
     return Array.isArray(parsed) ? parsed : [];
@@ -29,9 +30,8 @@ export function loadGroceryList(): GroceryItem[] {
 }
 
 export function saveGroceryList(items: GroceryItem[]): void {
-  if (typeof window === "undefined") return;
   try {
-    window.localStorage.setItem(GROCERY_KEY, JSON.stringify(items));
+    writeNamespacedItem("groceryList", JSON.stringify(items));
   } catch {
     // ignore quota errors
   }
@@ -79,21 +79,21 @@ export function addIngredientsToGroceryList(
 }
 
 export function loadMealPlan(): Record<string, PlannedMealEntry> {
-  if (typeof window === "undefined") return {};
   try {
-    const raw = window.localStorage.getItem(MEAL_PLAN_KEY);
+    const raw = readNamespacedItem("mealPlan");
     if (!raw) return {};
     const parsed = JSON.parse(raw);
-    return parsed && typeof parsed === "object" ? parsed : {};
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed)
+      ? parsed
+      : {};
   } catch {
     return {};
   }
 }
 
 export function saveMealPlan(plan: Record<string, PlannedMealEntry>): void {
-  if (typeof window === "undefined") return;
   try {
-    window.localStorage.setItem(MEAL_PLAN_KEY, JSON.stringify(plan));
+    writeNamespacedItem("mealPlan", JSON.stringify(plan));
   } catch {
     // ignore quota errors
   }

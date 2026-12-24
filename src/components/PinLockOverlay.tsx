@@ -3,19 +3,75 @@
 import React, { useState, useEffect } from "react";
 import { Lock, Delete } from "lucide-react";
 import { useSangini } from "@/lib/store";
+import {
+  readNamespacedItem,
+  removeNamespacedItem,
+  writeNamespacedItem,
+} from "@/lib/persistence";
+
+interface PersistedPinLockState {
+  failedAttempts: number;
+  cooldownUntil: number; // epoch ms
+}
+
+function readPinLockState(): PersistedPinLockState {
+  try {
+    const raw = readNamespacedItem("pinLockState");
+    if (!raw) return { failedAttempts: 0, cooldownUntil: 0 };
+    const parsed = JSON.parse(raw) as Partial<PersistedPinLockState>;
+    const cooldownUntil =
+      typeof parsed.cooldownUntil === "number" && parsed.cooldownUntil > Date.now()
+        ? parsed.cooldownUntil
+        : 0;
+    const failedAttempts =
+      typeof parsed.failedAttempts === "number" && parsed.failedAttempts >= 0
+        ? Math.floor(parsed.failedAttempts)
+        : 0;
+    return { failedAttempts, cooldownUntil };
+  } catch {
+    return { failedAttempts: 0, cooldownUntil: 0 };
+  }
+}
+
+function writePinLockState(next: PersistedPinLockState): void {
+  writeNamespacedItem("pinLockState", JSON.stringify(next));
+}
 
 export function PinLockOverlay() {
-  const { isLocked, unlockApp, resetDemoData } = useSangini();
+  const { isLocked, isDemoMode, unlockApp, resetDemoData, exitDemoMode } =
+    useSangini();
   const [pin, setPin] = useState("");
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [failedAttempts, setFailedAttempts] = useState(0);
-  const [cooldownSeconds, setCooldownSeconds] = useState(0);
+  const [cooldownUntil, setCooldownUntil] = useState(0);
+  const [nowMs, setNowMs] = useState(() => Date.now());
 
+  const cooldownSeconds = Math.max(0, Math.ceil((cooldownUntil - nowMs) / 1000));
+
+  // Hydrate persisted cooldown on mount / lock change (survives page reload)
   useEffect(() => {
-    if (cooldownSeconds <= 0) return;
-    const t = setTimeout(() => setCooldownSeconds((s) => Math.max(0, s - 1)), 1000);
-    return () => clearTimeout(t);
-  }, [cooldownSeconds]);
+    if (!isLocked) return;
+    const saved = readPinLockState();
+    setFailedAttempts(saved.failedAttempts);
+    setCooldownUntil(saved.cooldownUntil);
+    setNowMs(Date.now());
+  }, [isLocked]);
+
+  // Tick every second while cooldown is active; clear when expired
+  useEffect(() => {
+    if (cooldownUntil <= 0) return;
+    const id = setInterval(() => {
+      const current = Date.now();
+      setNowMs(current);
+      if (current >= cooldownUntil) {
+        setCooldownUntil(0);
+        writePinLockState({ failedAttempts: 0, cooldownUntil: 0 });
+        setFailedAttempts(0);
+        setErrorMsg(null);
+      }
+    }, 500);
+    return () => clearInterval(id);
+  }, [cooldownUntil]);
 
   if (!isLocked) return null;
 
@@ -31,19 +87,24 @@ export function PinLockOverlay() {
         const nextAttempts = failedAttempts + 1;
         setFailedAttempts(nextAttempts);
         if (nextAttempts >= 5) {
-          setCooldownSeconds(30);
-          setErrorMsg("Too many attempts. Please wait 30 seconds before trying again.");
+          const until = Date.now() + 30_000;
+          setCooldownUntil(until);
+          setNowMs(Date.now());
+          writePinLockState({ failedAttempts: nextAttempts, cooldownUntil: until });
+          setErrorMsg(
+            "Too many attempts. Please wait 30 seconds before trying again."
+          );
         } else {
+          writePinLockState({ failedAttempts: nextAttempts, cooldownUntil: 0 });
           setErrorMsg("Incorrect PIN. Please try again.");
         }
-        setTimeout(() => {
-          setPin("");
-        }, 350);
+        setTimeout(() => setPin(""), 350);
       } else {
         setPin("");
         setFailedAttempts(0);
-        setCooldownSeconds(0);
+        setCooldownUntil(0);
         setErrorMsg(null);
+        removeNamespacedItem("pinLockState");
       }
     }
   };
@@ -54,13 +115,22 @@ export function PinLockOverlay() {
     setErrorMsg(null);
   };
 
-  const handleRecoveryReset = () => {
+  const handleRecovery = () => {
+    if (isDemoMode) {
+      if (window.confirm("Reset Demo Mode data and unlock?")) {
+        resetDemoData();
+        exitDemoMode();
+      }
+      return;
+    }
     if (
       window.confirm(
-        "Reset this device's local app state to unlock? This clears local browser data on this device."
+        "Remove the local privacy PIN and clear personal browser storage on this device?"
       )
     ) {
-      resetDemoData();
+      removeNamespacedItem("mainState", "normal");
+      removeNamespacedItem("pinLockState", "normal");
+      window.location.href = "/";
     }
   };
 
@@ -139,7 +209,7 @@ export function PinLockOverlay() {
         {failedAttempts >= 3 && (
           <button
             type="button"
-            onClick={handleRecoveryReset}
+            onClick={handleRecovery}
             className="mt-4 text-[11px] font-medium text-on-surface-variant underline"
           >
             Forgot PIN? Reset local lock &amp; data

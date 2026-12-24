@@ -22,6 +22,7 @@ import {
 import { useSangini } from "@/lib/store";
 import { STITCH_MEDIA } from "@/lib/media";
 import { getDefaultRateForLang, speakText } from "@/lib/speech";
+import { MODE_CHANGE_EVENT } from "@/lib/persistence";
 import {
   MAX_DAILY_REAL_SCANS,
   deleteOrganizerHistoryItem,
@@ -282,11 +283,18 @@ export default function OrganizerPage() {
       setShowWarmLimitCard(true);
     };
 
+    const syncStorage = () => {
+      setScansUsedToday(getDailyOrganizerUsage().count);
+      setHistory(getOrganizerHistory());
+    };
+
     window.addEventListener("sangini-organizer-done", handleDone);
     window.addEventListener("sangini-organizer-limit", handleLimit);
+    window.addEventListener(MODE_CHANGE_EVENT, syncStorage);
     return () => {
       window.removeEventListener("sangini-organizer-done", handleDone);
       window.removeEventListener("sangini-organizer-limit", handleLimit);
+      window.removeEventListener(MODE_CHANGE_EVENT, syncStorage);
       cancelSpeech();
     };
   }, []);

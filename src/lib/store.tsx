@@ -36,6 +36,15 @@ import {
   getTodayIsoDate,
 } from "@/lib/memoryProfiler";
 import {
+  clearDemoNamespaceOnly,
+  getActiveStorageMode,
+  isDemoModeActive,
+  readNamespacedItem,
+  setActiveStorageMode,
+  writeNamespacedItem,
+} from "@/lib/persistence";
+
+import {
   fetchVipStatus,
   incrementDailyOrganizerUsage,
   markDailyLimitReached,
@@ -43,24 +52,11 @@ import {
   saveTodayOrganizerScan,
   type OrganizerHistoryItem,
 } from "@/lib/organizerLimit";
-
-const STORAGE_KEY = "sangini_pwa_state_v1";
-const DEMO_STORAGE_KEY = "sangini_demo_state_v1";
-const ACTIVE_MODE_KEY = "sangini_active_mode";
 const FIRST_VISIT_KEY = "sangini_first_visit_ts";
 const ACTION_COUNT_KEY = "sangini_action_count";
 
 function readIsDemoMode(): boolean {
-  if (typeof window === "undefined") return false;
-  try {
-    return window.sessionStorage.getItem(ACTIVE_MODE_KEY) === "demo";
-  } catch {
-    return false;
-  }
-}
-
-function getActiveStorageKey(): string {
-  return readIsDemoMode() ? DEMO_STORAGE_KEY : STORAGE_KEY;
+  return isDemoModeActive();
 }
 
 export function incrementUserAction(): number {
@@ -183,7 +179,7 @@ interface SanginiContextValue {
   addCoins: (amount: number) => void;
   unlockBadge: (badge: string) => void;
   redeemReward: (rewardId: string, cost: number) => boolean;
-  resetDemoData: () => void;
+  resetDemoData: () => boolean;
   enterDemoMode: () => void;
   exitDemoMode: () => void;
   updateGuidance: (patch: Partial<GuidanceState>) => void;
@@ -209,10 +205,10 @@ export function SanginiProvider({ children }: { children: React.ReactNode }) {
       if (!window.localStorage.getItem(FIRST_VISIT_KEY)) {
         window.localStorage.setItem(FIRST_VISIT_KEY, String(Date.now()));
       }
-      const demoActive = readIsDemoMode();
+      const mode = getActiveStorageMode();
+      const demoActive = mode === "demo";
       setIsDemoMode(demoActive);
-      const storageKey = demoActive ? DEMO_STORAGE_KEY : STORAGE_KEY;
-      const raw = window.localStorage.getItem(storageKey);
+      const raw = readNamespacedItem("mainState", mode);
 
       if (raw) {
         const parsed = JSON.parse(raw) as Partial<SanginiStoreState>;
@@ -272,7 +268,7 @@ export function SanginiProvider({ children }: { children: React.ReactNode }) {
         }
       } else if (demoActive) {
         const demoSeed = { ...createSeedState(), isDemoMode: true };
-        window.localStorage.setItem(DEMO_STORAGE_KEY, JSON.stringify(demoSeed));
+        writeNamespacedItem("mainState", JSON.stringify(demoSeed), "demo");
         setState(demoSeed);
       }
     } catch {
@@ -285,11 +281,7 @@ export function SanginiProvider({ children }: { children: React.ReactNode }) {
   // Persist to the active isolated storage key whenever state changes after hydration
   useEffect(() => {
     if (!hydrated) return;
-    try {
-      window.localStorage.setItem(getActiveStorageKey(), JSON.stringify(state));
-    } catch {
-      // Ignore quota errors cleanly
-    }
+    writeNamespacedItem("mainState", JSON.stringify(state));
   }, [state, hydrated]);
 
   // Keep document <html lang="..."> synced with selected language (avoids SSR hydration mismatch)
@@ -1366,38 +1358,50 @@ export function SanginiProvider({ children }: { children: React.ReactNode }) {
     [state.profile.language]
   );
 
-  const resetDemoData = useCallback(() => {
-    const demoActive = readIsDemoMode();
-    const fresh = demoActive
-      ? { ...createSeedState(), isDemoMode: true }
-      : createCleanInitialState();
+  /**
+   * Reset ONLY Demo Mode data. Strictly rejects execution in Normal mode
+   * so personal household records can never be wiped by Reset Demo Data.
+   */
+  const resetDemoData = useCallback((): boolean => {
+    if (!readIsDemoMode()) {
+      return false;
+    }
+    clearDemoNamespaceOnly();
+    const fresh: SanginiStoreState = { ...createSeedState(), isDemoMode: true };
+    writeNamespacedItem("mainState", JSON.stringify(fresh), "demo");
     setState(fresh);
     setIsLocked(false);
-    try {
-      window.localStorage.setItem(getActiveStorageKey(), JSON.stringify(fresh));
-    } catch {
-      // noop
-    }
+    return true;
   }, []);
 
   const enterDemoMode = useCallback(() => {
-    const demoSeed: SanginiStoreState = {
-      ...createSeedState(),
-      isDemoMode: true,
-      guidance: {
-        onboardingStep: "done",
-        tourCompleted: true,
-        tourSkipped: false,
-        tourStep: 3,
-        seenSections: {},
-        dismissedTips: [],
-      },
-    };
-    try {
-      window.sessionStorage.setItem(ACTIVE_MODE_KEY, "demo");
-      window.localStorage.setItem(DEMO_STORAGE_KEY, JSON.stringify(demoSeed));
-    } catch {
-      // noop
+    setActiveStorageMode("demo");
+    const existingDemoRaw = readNamespacedItem("mainState", "demo");
+    let demoSeed: SanginiStoreState | null = null;
+    if (existingDemoRaw) {
+      try {
+        const parsed = JSON.parse(existingDemoRaw) as SanginiStoreState;
+        if (parsed && parsed.profile && Array.isArray(parsed.expenses)) {
+          demoSeed = { ...createSeedState(), ...parsed, isDemoMode: true };
+        }
+      } catch {
+        demoSeed = null;
+      }
+    }
+    if (!demoSeed) {
+      demoSeed = {
+        ...createSeedState(),
+        isDemoMode: true,
+        guidance: {
+          onboardingStep: "done",
+          tourCompleted: true,
+          tourSkipped: false,
+          tourStep: 3,
+          seenSections: {},
+          dismissedTips: [],
+        },
+      };
+      writeNamespacedItem("mainState", JSON.stringify(demoSeed), "demo");
     }
     setIsDemoMode(true);
     setIsLocked(false);
@@ -1405,9 +1409,9 @@ export function SanginiProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const exitDemoMode = useCallback(() => {
+    setActiveStorageMode("normal");
     try {
-      window.sessionStorage.removeItem(ACTIVE_MODE_KEY);
-      const raw = window.localStorage.getItem(STORAGE_KEY);
+      const raw = readNamespacedItem("mainState", "normal");
       if (raw) {
         const parsed = JSON.parse(raw) as SanginiStoreState;
         setState({ ...createCleanInitialState(), ...parsed, isDemoMode: false });

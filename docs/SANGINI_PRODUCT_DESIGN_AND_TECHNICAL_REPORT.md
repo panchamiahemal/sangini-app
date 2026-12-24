@@ -1,6 +1,6 @@
 # Sangini — Product Design & Technical Report (PDR)
 
-> **Status:** Working prototype — Phase 2.1 complete (awaiting real-device field validation)  
+> **Status:** Working prototype — Phase 2.1.1 complete (automated unit tests passing; awaiting live Vercel/Redis & real-device testing)  
 > **Repository path:** `G:\Projects\Sangini App\Prototype`  
 > **Primary audience:** Homemakers in Gujarat, India  
 > **Default language:** Gujarati script (`gu`)  

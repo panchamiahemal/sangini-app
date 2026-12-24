@@ -23,6 +23,7 @@ import {
 import { useRouter } from "next/navigation";
 import { useSangini, incrementUserAction } from "@/lib/store";
 import { getTodayIsoDate } from "@/lib/memoryProfiler";
+import { MODE_CHANGE_EVENT } from "@/lib/persistence";
 import {
   addIngredientsToGroceryList,
   getLocalDateKeyForOffset,
@@ -107,8 +108,13 @@ export default function SmartRasoiPage() {
   const [mealPlan, setMealPlan] = useState<Record<string, PlannedMealEntry>>({});
 
   useEffect(() => {
-    setGroceryItems(loadGroceryList());
-    setMealPlan(loadMealPlan());
+    const sync = () => {
+      setGroceryItems(loadGroceryList());
+      setMealPlan(loadMealPlan());
+    };
+    sync();
+    window.addEventListener(MODE_CHANGE_EVENT, sync);
+    return () => window.removeEventListener(MODE_CHANGE_EVENT, sync);
   }, []);
 
   // Support deep linking from Chat Meal Reminder Card (/rasoi?meal=breakfast&day=1)

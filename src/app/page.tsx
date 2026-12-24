@@ -17,7 +17,8 @@ import { useSangini } from "@/lib/store";
 import { LANGUAGE_OPTIONS } from "@/lib/seed";
 import { STITCH_MEDIA } from "@/lib/media";
 import { InstallAppHelper } from "@/components/InstallAppHelper";
-import type { DietaryPref, LanguageCode, ToneMode } from "@/types/sangini";
+import { parseMultilingualInput } from "@/lib/i18n";
+import type { LanguageCode, ToneMode } from "@/types/sangini";
 
 const WELCOME_COPY: Record<
   LanguageCode,
@@ -168,9 +169,12 @@ export default function WelcomeOnboardingPage() {
   const [step, setStep] = useState<"welcome" | "setup" | "ai_intro">("welcome");
   const [language, setLanguage] = useState<LanguageCode>("gu");
   const [tone, setTone] = useState<ToneMode>("saheli");
-  const [foodType, setFoodType] = useState<DietaryPref>("Veg");
   const [name, setName] = useState("");
   const [city, setCity] = useState("");
+  const [aiPreviewResult, setAiPreviewResult] = useState<{
+    prompt: string;
+    reply: string;
+  } | null>(null);
 
   useEffect(() => {
     if (hydrated && state.profile.onboarded) {
@@ -186,7 +190,6 @@ export default function WelcomeOnboardingPage() {
       language,
       tone,
     });
-    updateProfile({ dietary: [foodType] });
     updateGuidance({
       onboardingStep: "ai_intro",
       tourCompleted: false,
@@ -208,19 +211,12 @@ export default function WelcomeOnboardingPage() {
         : language === "en"
         ? "What should I cook today?"
         : "આજે શું બનાવું?";
-    addChatMessage({ sender: "user", kind: "text", text: sample });
-    addChatMessage({
-      sender: "sangini",
-      kind: "text",
-      text:
-        language === "hi"
-          ? "नमस्ते! आज की रसोई के लिए आप रसोई टैब देख सकती हैं या यहाँ बोलकर पूछ सकती हैं।"
-          : language === "en"
-          ? "Hello! Check the Rasoi tab for meal ideas, or speak/type anytime here."
-          : "નમસ્તે! આજની રસોઈ માટે તમે રસોઈ વિભાગ જોઈ શકો છો અથવા અહીં બોલીને પૂછી શકો છો.",
+    // Run the real local parser directly — do NOT save fake messages into permanent chat history
+    const parsed = parseMultilingualInput(sample, language);
+    setAiPreviewResult({
+      prompt: sample,
+      reply: parsed.replyText,
     });
-    updateGuidance({ onboardingStep: "done" });
-    router.push("/chat");
   };
 
   const handleEnterHome = () => {
@@ -274,12 +270,30 @@ export default function WelcomeOnboardingPage() {
             <Mic className="h-5 w-5" />
             <span>
               {language === "hi"
-                ? 'आजमाएँ: "आज क्या बनाऊँ?"'
+                ? 'उदाहरण देखें: "आज क्या बनाऊँ?"'
                 : language === "en"
-                ? 'Try: "What should I cook today?"'
-                : 'અજમાવો: "આજે શું બનાવું?"'}
+                ? 'Try Example: "What should I cook today?"'
+                : 'ઉદાહરણ જુઓ: "આજે શું બનાવું?"'}
             </span>
           </button>
+
+          {aiPreviewResult && (
+            <div className="space-y-2 rounded-2xl border border-[#075E54]/20 bg-[#EFEAE2] p-3 text-xs">
+              <span className="inline-block rounded-full bg-white px-2 py-0.5 text-[10px] font-semibold text-[#904D00]">
+                {language === "hi"
+                  ? "उदाहरण (ऑफ़लाइन पूर्वावलोकन — चैट में सेव नहीं)"
+                  : language === "en"
+                  ? "Example preview (offline assistant — not saved to chat)"
+                  : "ઉદાહરણ (ઓફલાઇન પ્રીવ્યૂ — ચેટમાં સેવ થયું નથી)"}
+              </span>
+              <p className="rounded-xl bg-[#D9FDD3] px-3 py-1.5 font-medium text-on-surface">
+                {aiPreviewResult.prompt}
+              </p>
+              <p className="rounded-xl bg-white px-3 py-2 text-on-surface">
+                {aiPreviewResult.reply}
+              </p>
+            </div>
+          )}
         </section>
 
         <div className="space-y-2.5">
@@ -539,7 +553,7 @@ export default function WelcomeOnboardingPage() {
                 <Heart className="h-4 w-4 text-primary" />
               </div>
               <p className="text-xs text-on-surface-variant">
-                &ldquo;Hey {name.split(" ")[0] || "Meera"}! Ready for lunch?&rdquo;
+                &ldquo;Hey {name.trim().split(" ")[0] || "friend"}! Ready for lunch?&rdquo;
               </p>
             </button>
 
@@ -557,63 +571,42 @@ export default function WelcomeOnboardingPage() {
                 <HeartHandshake className="h-4 w-4 text-secondary" />
               </div>
               <p className="text-xs text-on-surface-variant">
-                &ldquo;Namaste {name.split(" ")[0] || "Meera"} Didi!&rdquo;
+                &ldquo;Namaste {name.trim().split(" ")[0] || "Didi"}!&rdquo;
               </p>
             </button>
           </div>
         </section>
 
-        {/* Step 3: Name & City (side-by-side) */}
+        {/* Step 3: Name & Optional City */}
         <section className="space-y-2.5">
-          <h2 className="text-sm font-semibold text-on-surface">3. Your name &amp; city</h2>
+          <h2 className="text-sm font-semibold text-on-surface">
+            3. Your name &amp; city (optional)
+          </h2>
           <div className="grid grid-cols-2 gap-2">
             <label className="flex flex-col gap-1">
-              <span className="text-xs text-on-surface-variant">Your Name</span>
+              <span className="text-xs text-on-surface-variant">Name (Optional)</span>
               <input
                 type="text"
                 value={name}
                 onChange={(e) => setName(e.target.value)}
-                placeholder="e.g. Meera"
+                placeholder="Your name"
                 className="min-h-[48px] w-full rounded-xl border border-outline-variant bg-surface-container-lowest px-3 text-sm text-on-surface outline-none focus:border-primary"
               />
             </label>
             <label className="flex flex-col gap-1">
-              <span className="text-xs text-on-surface-variant">City (for Tithi)</span>
+              <span className="text-xs text-on-surface-variant">City (Optional)</span>
               <input
                 type="text"
                 value={city}
                 onChange={(e) => setCity(e.target.value)}
-                placeholder="e.g. Jetpur"
+                placeholder="Your city"
                 className="min-h-[48px] w-full rounded-xl border border-outline-variant bg-surface-container-lowest px-3 text-sm text-on-surface outline-none focus:border-primary"
               />
             </label>
           </div>
-        </section>
-
-        {/* Step 4: Food Preference (Strict Filter for Rasoi) */}
-        <section className="space-y-2">
-          <h2 className="text-sm font-semibold text-on-surface">
-            4. Family food preference
-          </h2>
-          <div className="grid grid-cols-2 gap-2">
-            {(["Veg", "Jain", "Swaminarayan", "Non-Veg"] as DietaryPref[]).map((opt) => {
-              const active = foodType === opt;
-              return (
-                <button
-                  key={opt}
-                  type="button"
-                  onClick={() => setFoodType(opt)}
-                  className={`min-h-[42px] rounded-xl px-3 text-xs font-semibold transition ${
-                    active
-                      ? "border-2 border-primary bg-mint-soft text-primary"
-                      : "border border-outline-variant bg-surface-container-lowest text-on-surface"
-                  }`}
-                >
-                  {opt}
-                </button>
-              );
-            })}
-          </div>
+          <p className="text-[11px] text-on-surface-variant">
+            Food preferences and family members can be added anytime inside Rasoi or Profile.
+          </p>
         </section>
 
         <footer className="mt-auto -mx-4 -mb-5 border-t border-outline-variant bg-surface-container-low px-4 py-4">

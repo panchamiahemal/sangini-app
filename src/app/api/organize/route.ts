@@ -1,5 +1,16 @@
 import { NextRequest, NextResponse } from "next/server";
 import { isVipRequestAuthorized } from "@/lib/vipAuth";
+import {
+  atomicDecrementFloorZero,
+  atomicReserveSlot,
+  getTrustedClientIp,
+  isRedisConfigured,
+} from "@/lib/redisAtomic";
+import {
+  MAX_ORGANIZE_REQUEST_BYTES,
+  readBoundedRequestText,
+  validateImagePayload,
+} from "@/lib/imageValidation";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
@@ -20,39 +31,9 @@ interface OrganizeResponseBody {
 
 const MAX_DEVICE_SCANS_PER_DAY = 2;
 const MAX_GLOBAL_SCANS_PER_DAY = 150;
-const MAX_IMAGE_BASE64_CHARS = 7_000_000; // ~5 MB max binary
-const ALLOWED_MIME_TYPES = new Set([
-  "image/jpeg",
-  "image/png",
-  "image/webp",
-  "image/avif",
-]);
+const DAILY_TTL_SECONDS = 26 * 60 * 60;
 
-function hasValidImageMagicBytes(base64: string): boolean {
-  try {
-    const sample = Buffer.from(base64.slice(0, 64), "base64");
-    if (sample.length < 12) return false;
-    // JPEG: FF D8 FF
-    if (sample[0] === 0xff && sample[1] === 0xd8 && sample[2] === 0xff) return true;
-    // PNG: 89 50 4E 47
-    if (sample[0] === 0x89 && sample[1] === 0x50 && sample[2] === 0x4e && sample[3] === 0x47)
-      return true;
-    // WebP: RIFF....WEBP
-    if (
-      sample.slice(0, 4).toString("ascii") === "RIFF" &&
-      sample.slice(8, 12).toString("ascii") === "WEBP"
-    )
-      return true;
-    // AVIF: ....ftypavif / ftypmif1
-    const ftyp = sample.slice(4, 12).toString("ascii");
-    if (ftyp.startsWith("ftyp")) return true;
-    return false;
-  } catch {
-    return false;
-  }
-}
-
-// Local dev-only in-memory Map (NOT relied upon in production serverless)
+// Local dev-only in-memory Map (NEVER used in production serverless)
 const devCountsMap = new Map<string, number>();
 
 function getTodayKey(): string {
@@ -80,67 +61,28 @@ function pruneOldKeys(today: string): void {
   }
 }
 
-function isRedisConfigured(): boolean {
-  return Boolean(
-    process.env.UPSTASH_REDIS_REST_URL?.trim() &&
-      process.env.UPSTASH_REDIS_REST_TOKEN?.trim()
-  );
-}
-
-async function atomicReserveRedis(key: string): Promise<number | null> {
-  const url = process.env.UPSTASH_REDIS_REST_URL?.trim();
-  const token = process.env.UPSTASH_REDIS_REST_TOKEN?.trim();
-  if (!url || !token) return null;
-  try {
-    // Atomic pipeline so INCR and EXPIRE execute together (keys can never become permanent)
-    const res = await fetch(`${url}/pipeline`, {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${token}`,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify([
-        ["INCR", key],
-        ["EXPIRE", key, 93600, "NX"],
-      ]),
-      cache: "no-store",
-    });
-    if (!res.ok) return null;
-    const json = await res.json();
-    const count = Number(json?.[0]?.result ?? 1);
-    return Number.isFinite(count) ? count : null;
-  } catch {
-    return null;
-  }
-}
-
-async function releaseRedisSlot(key: string): Promise<void> {
-  const url = process.env.UPSTASH_REDIS_REST_URL?.trim();
-  const token = process.env.UPSTASH_REDIS_REST_TOKEN?.trim();
-  if (!url || !token) return;
-  await fetch(`${url}/decr/${encodeURIComponent(key)}`, {
-    method: "POST",
-    headers: { Authorization: `Bearer ${token}` },
-    cache: "no-store",
-  }).catch(() => undefined);
-}
-
-async function reserveScanSlot(key: string): Promise<number | null> {
+async function reserveScanSlot(
+  key: string,
+  limit: number
+): Promise<number | null> {
   if (isRedisConfigured()) {
-    return atomicReserveRedis(key);
+    // True atomic Lua EVAL: checks limit, increments, and sets TTL if new in 1 step
+    return atomicReserveSlot(key, limit, DAILY_TTL_SECONDS);
   }
   if (process.env.NODE_ENV === "production") {
     // Fail safely in production when no shared atomic store is configured
     return null;
   }
-  const next = (devCountsMap.get(key) ?? 0) + 1;
+  const current = devCountsMap.get(key) ?? 0;
+  if (current >= limit) return -1;
+  const next = current + 1;
   devCountsMap.set(key, next);
   return next;
 }
 
 async function releaseScanSlot(key: string): Promise<void> {
   if (isRedisConfigured()) {
-    await releaseRedisSlot(key);
+    await atomicDecrementFloorZero(key);
     return;
   }
   if (process.env.NODE_ENV !== "production") {
@@ -348,87 +290,78 @@ export async function POST(req: NextRequest) {
   const today = getTodayKey();
   pruneOldKeys(today);
 
-  // Prefer Vercel's trusted proxy header before generic x-forwarded-for
-  const clientIp =
-    req.headers.get("x-vercel-forwarded-for")?.split(",")[0]?.trim() ||
-    req.headers.get("x-real-ip")?.trim() ||
-    req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
-    "unknown";
+  const clientIp = getTrustedClientIp(req.headers);
   const userAgent = req.headers.get("user-agent") || "unknown";
   const uaHash = hashUserAgent(userAgent);
   const deviceKey = `${today}_${clientIp}_${uaHash}`;
   const globalKey = `global_${today}`;
 
+  // Enforce bounded streaming body size BEFORE parsing JSON
+  const bounded = await readBoundedRequestText(req, MAX_ORGANIZE_REQUEST_BYTES);
+  if (!bounded.ok) {
+    return NextResponse.json(
+      { fallback: true, reason: bounded.error, vip },
+      { status: bounded.status }
+    );
+  }
+
   let body: { imageBase64?: string; mimeType?: string; language?: string };
   try {
-    body = await req.json();
+    body = JSON.parse(bounded.text);
   } catch {
-    return NextResponse.json({ fallback: true, reason: "invalid_body", vip }, { status: 400 });
+    return NextResponse.json(
+      { fallback: true, reason: "invalid_json", vip },
+      { status: 400 }
+    );
   }
 
-  const rawBase64 = typeof body.imageBase64 === "string" ? body.imageBase64 : "";
-  const imageBase64 = extractBase64Payload(rawBase64).trim();
-  const mimeType =
-    typeof body.mimeType === "string" ? body.mimeType.trim().toLowerCase() : "";
   const language = typeof body.language === "string" ? body.language : "gu";
+  const rawBase64 = typeof body.imageBase64 === "string" ? body.imageBase64 : "";
+  const declaredMime = typeof body.mimeType === "string" ? body.mimeType : "";
 
-  if (!imageBase64) {
+  const validated = validateImagePayload(rawBase64, declaredMime);
+  if (!validated.ok) {
     return NextResponse.json(
-      { fallback: true, reason: "missing_image", vip },
-      { status: 400 }
-    );
-  }
-  if (!ALLOWED_MIME_TYPES.has(mimeType)) {
-    return NextResponse.json(
-      { fallback: true, reason: "unsupported_mime_type", vip },
-      { status: 400 }
-    );
-  }
-  if (imageBase64.length > MAX_IMAGE_BASE64_CHARS) {
-    return NextResponse.json(
-      { fallback: true, reason: "image_too_large", vip },
-      { status: 413 }
-    );
-  }
-  if (!/^[A-Za-z0-9+/=\r\n]+$/.test(imageBase64) || !hasValidImageMagicBytes(imageBase64)) {
-    return NextResponse.json(
-      { fallback: true, reason: "invalid_image_data", vip },
-      { status: 400 }
+      { fallback: true, reason: validated.error, vip },
+      { status: validated.status }
     );
   }
 
-  // Atomic slot reservation BEFORE expensive AI processing (never count invalid requests)
+  const { base64: imageBase64, mimeType } = validated;
+
+  // Atomic Lua reservation BEFORE expensive AI processing
   let remaining: number | null = null;
   let rateLimitMode: "redis" | "dev-memory" | "unconfigured-prod" | "vip" = "vip";
   let reservedDevice = false;
   let reservedGlobal = false;
 
   if (!vip) {
-    const devReserved = await reserveScanSlot(deviceKey);
+    const devReserved = await reserveScanSlot(deviceKey, MAX_DEVICE_SCANS_PER_DAY);
     if (devReserved === null) {
-      // Production without shared atomic Redis: fail safely instead of granting unlimited AI access
+      // Production without shared atomic Redis: fail safely
       const defaults = getLocalizedDefaults(language);
-      return NextResponse.json({
-        ok: true,
-        fallback: true,
-        reason: "rate_limit_store_unconfigured",
-        rateLimitMode: "unconfigured-prod",
-        vip: false,
-        remaining: 0,
-        visionSource: "fallback-smart",
-        detectedSpace: defaults.detectedSpace,
-        detectedItems: defaults.detectedItems,
-        steps: defaults.steps,
-        suggestedProducts: defaults.suggestedProducts,
-        organizedImageBase64: null,
-        organizedImageMimeType: null,
-        organizedImageDataUrl: null,
-        imageSource: "none",
-      });
+      return NextResponse.json(
+        {
+          ok: true,
+          fallback: true,
+          reason: "rate_limit_store_unconfigured",
+          rateLimitMode: "unconfigured-prod",
+          vip: false,
+          remaining: 0,
+          visionSource: "fallback-smart",
+          detectedSpace: defaults.detectedSpace,
+          detectedItems: defaults.detectedItems,
+          steps: defaults.steps,
+          suggestedProducts: defaults.suggestedProducts,
+          organizedImageBase64: null,
+          organizedImageMimeType: null,
+          organizedImageDataUrl: null,
+          imageSource: "none",
+        },
+        { status: 503 }
+      );
     }
-    reservedDevice = true;
-    if (devReserved > MAX_DEVICE_SCANS_PER_DAY) {
-      await releaseScanSlot(deviceKey);
+    if (devReserved === -1) {
       return NextResponse.json(
         {
           limitReached: true,
@@ -438,11 +371,22 @@ export async function POST(req: NextRequest) {
         { status: 429 }
       );
     }
+    reservedDevice = true;
 
-    const globReserved = await reserveScanSlot(globalKey);
-    if (globReserved === null || globReserved > MAX_GLOBAL_SCANS_PER_DAY) {
+    const globReserved = await reserveScanSlot(globalKey, MAX_GLOBAL_SCANS_PER_DAY);
+    if (globReserved === null) {
       await releaseScanSlot(deviceKey);
-      if (globReserved !== null) await releaseScanSlot(globalKey);
+      return NextResponse.json(
+        {
+          fallback: true,
+          reason: "rate_limit_store_unconfigured",
+          message: "AI scan service is temporarily unavailable.",
+        },
+        { status: 503 }
+      );
+    }
+    if (globReserved === -1) {
+      await releaseScanSlot(deviceKey);
       return NextResponse.json(
         {
           limitReached: true,

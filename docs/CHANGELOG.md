@@ -4,7 +4,24 @@ All dates and commit references below are verified from `git log` in `G:\Project
 
 ---
 
-## Phase 2.1 — 2026-12-24 *(working tree)*
+## Phase 2.1.1 — 2026-12-24 *(working tree prior to commit)*
+- **Summary:** Completed all outstanding Phase 2.1 integrity, isolation, onboarding, guided-tour, API security, PIN cooldown, and automated regression test requirements.
+- **Added:**
+  - `src/lib/persistence.ts` — Central mode-aware storage namespace resolver (`STORAGE_KEYS`, `clearDemoNamespaceOnly` strictly blocking execution outside Demo Mode, `MODE_CHANGE_EVENT`).
+  - `src/lib/redisAtomic.ts` — Atomic Upstash Redis Lua `EVAL` scripts (`atomicReserveSlot`, `atomicIncrWithTtl`, `atomicDecrementFloorZero`) and trusted proxy IP helper (`getTrustedClientIp`).
+  - `src/lib/imageValidation.ts` — Bounded streaming request-body reader (`readBoundedRequestText`), strict MIME allowlist, base64 syntax/size cap, and binary signature verification (including strict ISO-BMFF AVIF brand checking and MIME/signature cross-check).
+  - `vitest.config.ts` and `src/__tests__/` (`persistence-isolation.test.ts`, `financial-dates.test.ts`, `security-validation.test.ts`).
+- **Modified:**
+  - `src/lib/groceryList.ts`, `src/lib/organizerLimit.ts`, `src/lib/store.tsx`, `src/app/rasoi/page.tsx`, `src/app/organizer/page.tsx` — Migrated ALL user-specific storage modules to `persistence.ts` so zero personal data crosses into Demo Mode; locked `resetDemoData()` so it returns `false` outside Demo Mode and clears only demo keys.
+  - `src/app/profile/page.tsx` — Hid `Reset Demo Data` button outside Demo Mode.
+  - `src/app/page.tsx` — Removed fictional `"Meera"` / `"Jetpur"` placeholders and deferred food preferences out of onboarding to Rasoi; Step 2 AI intro honestly runs `parseMultilingualInput` clearly labelled as an offline example preview (not saved to permanent chat history).
+  - `src/components/guidance/InteractiveMiniTour.tsx` — Upgraded to a real DOM `getBoundingClientRect()` spotlight cutout overlay with dynamic positioning, scroll/resize sync, missing-target retry/skip, and Gujarati/Hindi/English copy.
+  - `src/components/guidance/SectionGuidanceTip.tsx` — Added language-aware (`gu`/`hi`/`en`) tip support.
+  - `src/components/PinLockOverlay.tsx` — Persisted `failedAttempts` + `cooldownUntil` timestamp via `persistence.ts` so 30s cooldown survives page reload (never storing the PIN in a new key).
+  - `src/app/api/vip/verify/route.ts` — Replaced pipeline/Map fallback with atomic Lua `EVAL` and **production fail-closed (HTTP 503)** when Redis is unconfigured/unavailable.
+  - `src/app/api/organize/route.ts` — Bounded streaming body size check before `JSON.parse()`, strict binary image/AVIF validation, atomic Lua `EVAL` reservation & expiry, and **production fail-closed (HTTP 503)** when Redis is unconfigured/unavailable.
+
+## Phase 2.1 — 2026-12-24 (`a25b1d6`)
 - **Summary:** Data integrity (clean new-user initial state + isolated demo mode), Hybrid Onboarding (Option 3) with interactive mini-tour & contextual guidance, financial accuracy, PIN privacy, and API security hardening.
 - **Added:**
   - `src/lib/dateFinance.ts` — Centralised local calendar date helpers (`getLocalDateKey`, `getLocalDateKeyFromIso`, `getLocalMonthKey`, `isIsoInLocalMonth`, `computeMonthlyExpenseSummary`, `isValidUpiId`).
