@@ -434,7 +434,7 @@ export default function ChatHubPage() {
   const currentLang =
     LANGUAGE_OPTIONS.find((l) => l.code === state.profile.language)?.label || "Gujarati";
   const langPack = LANG_PACKS[state.profile.language] || LANG_PACKS.en;
-  const firstName = state.profile.name.split(" ")[0] || "Meera";
+  const firstName = state.profile.name.split(" ")[0] || "";
 
   useEffect(() => {
     if (view === "thread") {

@@ -4,10 +4,8 @@ import React, { useEffect, useState } from "react";
 import { MessageCircle, Star, X } from "lucide-react";
 import { useSangini } from "@/lib/store";
 import { buildFeedbackWhatsAppUrl } from "@/lib/whatsapp";
+import { readAppItem, writeAppItem } from "@/lib/persistence";
 
-const FIRST_VISIT_KEY = "sangini_first_visit_ts";
-const ACTION_COUNT_KEY = "sangini_action_count";
-const DISMISS_KEY = "sangini_feedback_dismissed_until";
 const FIVE_MINUTES_MS = 5 * 60 * 1000;
 const REQUIRED_ACTIONS = 5;
 
@@ -31,15 +29,15 @@ export function DelayedFeedbackBanner() {
   useEffect(() => {
     const checkEligibility = () => {
       try {
-        const dismissedUntil = Number(window.localStorage.getItem(DISMISS_KEY) || "0");
+        const dismissedUntil = Number(readAppItem("feedbackDismissedUntil") || "0");
         if (dismissedUntil > Date.now()) {
           setEligible(false);
           return;
         }
         const firstVisit = Number(
-          window.localStorage.getItem(FIRST_VISIT_KEY) || String(Date.now())
+          readAppItem("firstVisitTs") || String(Date.now())
         );
-        const actions = Number(window.localStorage.getItem(ACTION_COUNT_KEY) || "0");
+        const actions = Number(readAppItem("actionCount") || "0");
         const elapsed = Date.now() - firstVisit;
         if (elapsed >= FIVE_MINUTES_MS && actions >= REQUIRED_ACTIONS) {
           setEligible(true);
@@ -63,7 +61,7 @@ export function DelayedFeedbackBanner() {
   const handleDismiss = () => {
     try {
       // Remind later after 24 hours
-      window.localStorage.setItem(DISMISS_KEY, String(Date.now() + 24 * 3600 * 1000));
+      writeAppItem("feedbackDismissedUntil", String(Date.now() + 24 * 3600 * 1000));
     } catch {
       // ignore
     }

@@ -187,7 +187,7 @@ export default function ProfilePage() {
   const handleTestVoice = () => {
     const sample =
       LANG_PACKS[state.profile.language]?.greeting(
-        state.profile.name.split(" ")[0] || "Meera"
+        state.profile.name.split(" ")[0] || ""
       ) || "Namaste, I am Sangini.";
     speakText(sample, state.profile.language, {
       rate: activeRate,

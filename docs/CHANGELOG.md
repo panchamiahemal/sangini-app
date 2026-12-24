@@ -4,7 +4,24 @@ All dates and commit references below are verified from `git log` in `G:\Project
 
 ---
 
-## Phase 2.1.1 — 2026-12-24 *(working tree prior to commit)*
+## Phase 2.1.2 — 2026-12-24 *(working tree on top of `b10adc0`)*
+- **Summary:** Final integrity corrections for legacy migration/quarantine, atomic single-Lua VIP rate limiting, fictional onboarding default removal, PIN cooldown expiry reset, zero direct storage bypasses, and expanded Vitest suites.
+- **Added:**
+  - `src/lib/onboarding.ts` — Pure `applyOnboardingProfile()` helper preserving blank name/city and Gujarati (`gu`) default without fictional values.
+  - `src/lib/pinLock.ts` — Pure PIN cooldown state normalizer and transition helper (`normalizePinLockState`, `recordFailedPinAttempt`, `computeRemainingCooldownSeconds`) resetting both `failedAttempts` and `cooldownUntil` on expiry and recovering safely from corrupted records.
+  - `src/components/LegacyQuarantineBanner.tsx` — Discreet retain-or-discard review banner rendered only when ambiguous/corrupted pre-isolation legacy data is quarantined.
+  - `src/__tests__/legacy-migration.test.ts`, `src/__tests__/vip-rate-limit.test.ts`, `src/__tests__/onboarding-integrity.test.ts`, `src/__tests__/pin-cooldown.test.ts`.
+- **Modified:**
+  - `src/lib/persistence.ts` — Added schema-v2 versioned idempotent migration (`runLegacyStorageMigration`), per-key validation, backup-before-delete, ambiguous/corrupt quarantine (`sangini_legacy_quarantine_v2`), interrupted-run (`in_progress`) recovery, explicit retain/discard helpers, and `readAppItem`/`writeAppItem`/`removeAppItem` wrappers.
+  - `src/lib/store.tsx`, `src/components/DelayedFeedbackBanner.tsx` — Routed all app-wide feedback keys through `persistence.ts` (zero direct `localStorage`/`sessionStorage` calls remain outside `persistence.ts`); ran legacy migration on startup; replaced `"Meera Patel"` / `"Jetpur"` onboarding fallbacks with `applyOnboardingProfile()`.
+  - `src/app/layout.tsx` — Mounted `<LegacyQuarantineBanner />` under `<DemoModeBanner />`.
+  - `src/app/profile/page.tsx`, `src/app/chat/page.tsx` — Removed remaining `"Meera"` voice/greeting fallbacks.
+  - `src/components/PinLockOverlay.tsx` — Wired `src/lib/pinLock.ts` with resume (`visibilitychange`/`focus`) and timer sync resetting both counters on expiry.
+  - `src/lib/redisAtomic.ts`, `src/app/api/vip/verify/route.ts` — Replaced separate read → check → verify → increment flow with single atomic Lua `EVAL` (`ATOMIC_VIP_ATTEMPT_LUA` returning `{ allowed, count, locked }`), production fail-closed `503`, and post-success counter clearing.
+  - `src/__tests__/persistence-isolation.test.ts` — Extended with full Normal→Demo, Demo→Normal, PIN isolation, and Reset Demo Data rejection checks.
+- **Unverified in local environment:** Real-Redis 20-concurrent Lua execution and real-Redis TTL expiry integration tests are gated via `it.skipIf(!hasRealRedis)` and were skipped because Docker daemon is not running and no Redis/Upstash test credentials are present locally.
+
+## Phase 2.1.1 — 2026-12-24 (`b10adc0`)
 - **Summary:** Completed all outstanding Phase 2.1 integrity, isolation, onboarding, guided-tour, API security, PIN cooldown, and automated regression test requirements.
 - **Added:**
   - `src/lib/persistence.ts` — Central mode-aware storage namespace resolver (`STORAGE_KEYS`, `clearDemoNamespaceOnly` strictly blocking execution outside Demo Mode, `MODE_CHANGE_EVENT`).

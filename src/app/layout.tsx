@@ -5,6 +5,7 @@ import { DelayedFeedbackBanner } from "@/components/DelayedFeedbackBanner";
 import { ChatRedirectListener } from "@/components/ChatRedirectListener";
 import { PersistentAIButton } from "@/components/PersistentAIButton";
 import { DemoModeBanner } from "@/components/DemoModeBanner";
+import { LegacyQuarantineBanner } from "@/components/LegacyQuarantineBanner";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -74,6 +75,7 @@ export default function RootLayout({
         <SanginiProvider>
           <div className="relative mx-auto min-h-screen w-full max-w-[420px] overflow-x-clip bg-[#EFEAE2] shadow-xl">
             <DemoModeBanner />
+            <LegacyQuarantineBanner />
             <ChatRedirectListener />
             <PinLockOverlay />
             {children}

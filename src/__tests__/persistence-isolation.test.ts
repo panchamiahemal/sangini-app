@@ -21,6 +21,10 @@ import {
   incrementDailyOrganizerUsage,
   saveOrganizerHistoryItem,
 } from "@/lib/organizerLimit";
+import {
+  readPinLockState,
+  writePinLockState,
+} from "@/lib/pinLock";
 
 function createMemoryStorage() {
   const map = new Map<string, string>();
@@ -40,14 +44,10 @@ describe("Stage 1 & 2 — Clean initial state & complete Demo Mode isolation", (
   beforeEach(() => {
     const localStorage = createMemoryStorage();
     const sessionStorage = createMemoryStorage();
-    const listeners = new Set<() => void>();
     (globalThis as unknown as Record<string, unknown>).window = {
       localStorage,
       sessionStorage,
-      dispatchEvent: () => {
-        listeners.forEach((fn) => fn());
-        return true;
-      },
+      dispatchEvent: () => true,
     };
   });
 
@@ -69,10 +69,23 @@ describe("Stage 1 & 2 — Clean initial state & complete Demo Mode isolation", (
     expect(clean.rewards.streakDays).toBe(0);
   });
 
-  it("isolates grocery list, meal plan, organizer history, usage, and main state across modes", () => {
-    // 1. Write personal records in Normal Mode
+  it("Test A & B: isolates profile, expenses, grocery list, meal plan, organizer history/usage, and PIN state across modes", () => {
+    // Test A — Normal to Demo isolation
     setActiveStorageMode("normal");
-    writeNamespacedItem("mainState", JSON.stringify({ personal: true }));
+    const personal = createCleanInitialState();
+    personal.profile.name = "Kavita Joshi";
+    personal.profile.city = "Vadodara";
+    personal.expenses = [
+      {
+        id: "pe-1",
+        title: "Sabzi",
+        amount: 240,
+        category: "Veggies",
+        date: "2026-12-24",
+        source: "manual",
+      },
+    ];
+    writeNamespacedItem("mainState", JSON.stringify(personal));
     saveGroceryList([{ id: "g1", name: "Milk", quantity: "1L", purchased: false }]);
     saveMealPlan({
       "2026-12-24_lunch": {
@@ -94,16 +107,18 @@ describe("Stage 1 & 2 — Clean initial state & complete Demo Mode isolation", (
       suggestedProducts: [],
       isRealAi: false,
     });
+    writePinLockState({ failedAttempts: 2, cooldownUntil: 0 });
 
-    // 2. Switch to Demo Mode and verify personal data is NOT visible
+    // Switch to Demo Mode => zero personal records visible
     setActiveStorageMode("demo");
     expect(readNamespacedItem("mainState")).toBeNull();
     expect(loadGroceryList()).toEqual([]);
     expect(loadMealPlan()).toEqual({});
     expect(getDailyOrganizerUsage().count).toBe(0);
     expect(getOrganizerHistory()).toEqual([]);
+    expect(readPinLockState().failedAttempts).toBe(0);
 
-    // 3. Write Demo records
+    // Test B — Demo to Normal isolation
     writeNamespacedItem("mainState", JSON.stringify({ demo: true }));
     saveGroceryList([{ id: "dg1", name: "Demo Sugar", quantity: "2kg", purchased: false }]);
     saveMealPlan({
@@ -114,6 +129,7 @@ describe("Stage 1 & 2 — Clean initial state & complete Demo Mode isolation", (
         dishName: "Demo Dal",
       },
     });
+    incrementDailyOrganizerUsage();
     saveOrganizerHistoryItem({
       id: "org-d1",
       createdAt: "2026-12-24T11:00:00Z",
@@ -125,47 +141,68 @@ describe("Stage 1 & 2 — Clean initial state & complete Demo Mode isolation", (
       suggestedProducts: [],
       isRealAi: false,
     });
+    writePinLockState({ failedAttempts: 4, cooldownUntil: 0 });
 
-    // 4. Switch back to Normal Mode and confirm every personal record is untouched
+    // Switch back to Normal Mode => zero demo records visible, personal untouched
     setActiveStorageMode("normal");
-    expect(JSON.parse(readNamespacedItem("mainState")!)).toEqual({ personal: true });
+    const restored = JSON.parse(readNamespacedItem("mainState")!);
+    expect(restored.profile.name).toBe("Kavita Joshi");
+    expect(restored.expenses[0].amount).toBe(240);
     expect(loadGroceryList().map((i) => i.name)).toEqual(["Milk"]);
     expect(loadMealPlan()["2026-12-24_lunch"]?.dishName).toBe("Personal Khichdi");
     expect(getDailyOrganizerUsage().count).toBe(1);
     expect(getOrganizerHistory().map((h) => h.detectedSpace)).toEqual(["Personal Shelf"]);
+    expect(readPinLockState().failedAttempts).toBe(2);
 
-    // 5. Re-enter Demo Mode and confirm demo records persist
+    // Re-enter Demo Mode => demo records persist independently
     setActiveStorageMode("demo");
     expect(loadGroceryList().map((i) => i.name)).toEqual(["Demo Sugar"]);
     expect(getOrganizerHistory().map((h) => h.detectedSpace)).toEqual(["Demo Shelf"]);
+    expect(readPinLockState().failedAttempts).toBe(4);
   });
 
-  it("clearDemoNamespaceOnly strictly refuses to run in Normal Mode and never deletes personal keys", () => {
+  it("Test D: clearDemoNamespaceOnly clears all demo keys, preserves all personal keys, and rejects execution outside Demo Mode", () => {
     setActiveStorageMode("normal");
     writeNamespacedItem("mainState", "PERSONAL_STATE");
     writeNamespacedItem("groceryList", "PERSONAL_GROCERY");
+    writeNamespacedItem("mealPlan", "PERSONAL_MEAL");
+    writeNamespacedItem("organizerHistory", "PERSONAL_HISTORY");
+    writeNamespacedItem("organizerDailyUsage", "PERSONAL_USAGE");
+    writeNamespacedItem("pinLockState", "PERSONAL_PIN");
 
     const blockedResult = clearDemoNamespaceOnly();
     expect(blockedResult).toBe(false);
     expect(readNamespacedItem("mainState")).toBe("PERSONAL_STATE");
     expect(readNamespacedItem("groceryList")).toBe("PERSONAL_GROCERY");
+    expect(readNamespacedItem("mealPlan")).toBe("PERSONAL_MEAL");
+    expect(readNamespacedItem("organizerHistory")).toBe("PERSONAL_HISTORY");
+    expect(readNamespacedItem("organizerDailyUsage")).toBe("PERSONAL_USAGE");
+    expect(readNamespacedItem("pinLockState")).toBe("PERSONAL_PIN");
 
     // In Demo Mode, only demo keys are cleared
     setActiveStorageMode("demo");
     writeNamespacedItem("mainState", "DEMO_STATE");
     writeNamespacedItem("groceryList", "DEMO_GROCERY");
+    writeNamespacedItem("mealPlan", "DEMO_MEAL");
+    writeNamespacedItem("organizerHistory", "DEMO_HISTORY");
+    writeNamespacedItem("organizerDailyUsage", "DEMO_USAGE");
+    writeNamespacedItem("pinLockState", "DEMO_PIN");
 
     const allowedResult = clearDemoNamespaceOnly();
     expect(allowedResult).toBe(true);
-    expect(readNamespacedItem("mainState")).toBeNull();
-    expect(readNamespacedItem("groceryList")).toBeNull();
+    for (const k of Object.keys(STORAGE_KEYS) as (keyof typeof STORAGE_KEYS)[]) {
+      expect(readNamespacedItem(k, "demo")).toBeNull();
+    }
 
     // Personal keys remain completely untouched
     setActiveStorageMode("normal");
     expect(readNamespacedItem("mainState")).toBe("PERSONAL_STATE");
     expect(readNamespacedItem("groceryList")).toBe("PERSONAL_GROCERY");
+    expect(readNamespacedItem("mealPlan")).toBe("PERSONAL_MEAL");
+    expect(readNamespacedItem("organizerHistory")).toBe("PERSONAL_HISTORY");
+    expect(readNamespacedItem("organizerDailyUsage")).toBe("PERSONAL_USAGE");
+    expect(readNamespacedItem("pinLockState")).toBe("PERSONAL_PIN");
 
-    // Sanity check distinct namespace names
     Object.values(STORAGE_KEYS).forEach(({ normal, demo }) => {
       expect(normal).not.toBe(demo);
     });
@@ -183,7 +220,7 @@ describe("Stage 1 & 2 — Clean initial state & complete Demo Mode isolation", (
       "Sabzi"
     );
     expect(addedCount).toBe(1);
-    expect(original[0].purchased).toBe(true); // original object NOT mutated
+    expect(original[0].purchased).toBe(true);
     expect(items.find((i) => i.name.toLowerCase() === "tomato")?.purchased).toBe(false);
     expect(items.length).toBe(2);
   });

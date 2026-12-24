@@ -39,10 +39,14 @@ import {
   clearDemoNamespaceOnly,
   getActiveStorageMode,
   isDemoModeActive,
+  readAppItem,
   readNamespacedItem,
+  runLegacyStorageMigration,
   setActiveStorageMode,
+  writeAppItem,
   writeNamespacedItem,
 } from "@/lib/persistence";
+import { applyOnboardingProfile } from "@/lib/onboarding";
 
 import {
   fetchVipStatus,
@@ -52,9 +56,6 @@ import {
   saveTodayOrganizerScan,
   type OrganizerHistoryItem,
 } from "@/lib/organizerLimit";
-const FIRST_VISIT_KEY = "sangini_first_visit_ts";
-const ACTION_COUNT_KEY = "sangini_action_count";
-
 function readIsDemoMode(): boolean {
   return isDemoModeActive();
 }
@@ -62,9 +63,9 @@ function readIsDemoMode(): boolean {
 export function incrementUserAction(): number {
   if (typeof window === "undefined") return 0;
   try {
-    const current = Number(window.localStorage.getItem(ACTION_COUNT_KEY) || "0");
+    const current = Number(readAppItem("actionCount") || "0");
     const next = current + 1;
-    window.localStorage.setItem(ACTION_COUNT_KEY, String(next));
+    writeAppItem("actionCount", String(next));
     window.dispatchEvent(new CustomEvent("sangini-action", { detail: next }));
     return next;
   } catch {
@@ -199,12 +200,13 @@ export function SanginiProvider({ children }: { children: React.ReactNode }) {
   const [isDemoMode, setIsDemoMode] = useState(false);
   const [organizerProcessing, setOrganizerProcessing] = useState(false);
 
-  // Load persisted state from localStorage once on mount (isolated demo vs normal account)
+  // Load persisted state from central persistence once on mount (runs versioned legacy migration first)
   useEffect(() => {
     try {
-      if (!window.localStorage.getItem(FIRST_VISIT_KEY)) {
-        window.localStorage.setItem(FIRST_VISIT_KEY, String(Date.now()));
+      if (!readAppItem("firstVisitTs")) {
+        writeAppItem("firstVisitTs", String(Date.now()));
       }
+      runLegacyStorageMigration();
       const mode = getActiveStorageMode();
       const demoActive = mode === "demo";
       setIsDemoMode(demoActive);
@@ -311,14 +313,7 @@ export function SanginiProvider({ children }: { children: React.ReactNode }) {
     (params: { name: string; city: string; language: LanguageCode; tone: ToneMode }) => {
       setState((prev) => ({
         ...prev,
-        profile: {
-          ...prev.profile,
-          name: params.name.trim() || "Meera Patel",
-          city: params.city.trim() || "Jetpur",
-          language: params.language,
-          tone: params.tone,
-          onboarded: true,
-        },
+        profile: applyOnboardingProfile(prev.profile, params),
         lastUpdated: new Date().toISOString(),
       }));
     },

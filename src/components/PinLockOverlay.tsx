@@ -1,41 +1,16 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useCallback } from "react";
 import { Lock, Delete } from "lucide-react";
 import { useSangini } from "@/lib/store";
+import { removeNamespacedItem } from "@/lib/persistence";
 import {
-  readNamespacedItem,
-  removeNamespacedItem,
-  writeNamespacedItem,
-} from "@/lib/persistence";
-
-interface PersistedPinLockState {
-  failedAttempts: number;
-  cooldownUntil: number; // epoch ms
-}
-
-function readPinLockState(): PersistedPinLockState {
-  try {
-    const raw = readNamespacedItem("pinLockState");
-    if (!raw) return { failedAttempts: 0, cooldownUntil: 0 };
-    const parsed = JSON.parse(raw) as Partial<PersistedPinLockState>;
-    const cooldownUntil =
-      typeof parsed.cooldownUntil === "number" && parsed.cooldownUntil > Date.now()
-        ? parsed.cooldownUntil
-        : 0;
-    const failedAttempts =
-      typeof parsed.failedAttempts === "number" && parsed.failedAttempts >= 0
-        ? Math.floor(parsed.failedAttempts)
-        : 0;
-    return { failedAttempts, cooldownUntil };
-  } catch {
-    return { failedAttempts: 0, cooldownUntil: 0 };
-  }
-}
-
-function writePinLockState(next: PersistedPinLockState): void {
-  writeNamespacedItem("pinLockState", JSON.stringify(next));
-}
+  clearPinLockState,
+  computeRemainingCooldownSeconds,
+  readPinLockState,
+  recordFailedPinAttempt,
+  writePinLockState,
+} from "@/lib/pinLock";
 
 export function PinLockOverlay() {
   const { isLocked, isDemoMode, unlockApp, resetDemoData, exitDemoMode } =
@@ -46,26 +21,52 @@ export function PinLockOverlay() {
   const [cooldownUntil, setCooldownUntil] = useState(0);
   const [nowMs, setNowMs] = useState(() => Date.now());
 
-  const cooldownSeconds = Math.max(0, Math.ceil((cooldownUntil - nowMs) / 1000));
+  const cooldownSeconds = computeRemainingCooldownSeconds(cooldownUntil, nowMs);
+
+  const syncFromStorage = useCallback(() => {
+    const current = Date.now();
+    const saved = readPinLockState(current);
+    setFailedAttempts(saved.failedAttempts);
+    setCooldownUntil(saved.cooldownUntil);
+    setNowMs(current);
+    if (saved.cooldownUntil === 0) {
+      setErrorMsg((prev) =>
+        prev && prev.includes("Too many attempts") ? null : prev
+      );
+    }
+  }, []);
 
   // Hydrate persisted cooldown on mount / lock change (survives page reload)
   useEffect(() => {
     if (!isLocked) return;
-    const saved = readPinLockState();
-    setFailedAttempts(saved.failedAttempts);
-    setCooldownUntil(saved.cooldownUntil);
-    setNowMs(Date.now());
-  }, [isLocked]);
+    syncFromStorage();
+  }, [isLocked, syncFromStorage]);
 
-  // Tick every second while cooldown is active; clear when expired
+  // Also refresh when app/tab resumes from background (handles expired cooldown on resume)
+  useEffect(() => {
+    if (!isLocked) return;
+    const handleResume = () => {
+      if (document.visibilityState === "visible") {
+        syncFromStorage();
+      }
+    };
+    document.addEventListener("visibilitychange", handleResume);
+    window.addEventListener("focus", handleResume);
+    return () => {
+      document.removeEventListener("visibilitychange", handleResume);
+      window.removeEventListener("focus", handleResume);
+    };
+  }, [isLocked, syncFromStorage]);
+
+  // Tick every 500ms while cooldown is active; clear BOTH fields when expired
   useEffect(() => {
     if (cooldownUntil <= 0) return;
     const id = setInterval(() => {
       const current = Date.now();
       setNowMs(current);
       if (current >= cooldownUntil) {
+        clearPinLockState();
         setCooldownUntil(0);
-        writePinLockState({ failedAttempts: 0, cooldownUntil: 0 });
         setFailedAttempts(0);
         setErrorMsg(null);
       }
@@ -76,7 +77,16 @@ export function PinLockOverlay() {
   if (!isLocked) return null;
 
   const handleDigit = (digit: string) => {
-    if (cooldownSeconds > 0 || pin.length >= 4) return;
+    if (pin.length >= 4) return;
+    const current = Date.now();
+    const persisted = readPinLockState(current);
+    if (computeRemainingCooldownSeconds(persisted.cooldownUntil, current) > 0) {
+      setFailedAttempts(persisted.failedAttempts);
+      setCooldownUntil(persisted.cooldownUntil);
+      setNowMs(current);
+      return;
+    }
+
     const next = pin + digit;
     setPin(next);
     setErrorMsg(null);
@@ -84,18 +94,19 @@ export function PinLockOverlay() {
     if (next.length === 4) {
       const ok = unlockApp(next);
       if (!ok) {
-        const nextAttempts = failedAttempts + 1;
-        setFailedAttempts(nextAttempts);
-        if (nextAttempts >= 5) {
-          const until = Date.now() + 30_000;
-          setCooldownUntil(until);
-          setNowMs(Date.now());
-          writePinLockState({ failedAttempts: nextAttempts, cooldownUntil: until });
+        const { next: updated, triggeredCooldown } = recordFailedPinAttempt(
+          persisted,
+          current
+        );
+        writePinLockState(updated);
+        setFailedAttempts(updated.failedAttempts);
+        setCooldownUntil(updated.cooldownUntil);
+        setNowMs(current);
+        if (triggeredCooldown) {
           setErrorMsg(
             "Too many attempts. Please wait 30 seconds before trying again."
           );
         } else {
-          writePinLockState({ failedAttempts: nextAttempts, cooldownUntil: 0 });
           setErrorMsg("Incorrect PIN. Please try again.");
         }
         setTimeout(() => setPin(""), 350);
@@ -104,7 +115,7 @@ export function PinLockOverlay() {
         setFailedAttempts(0);
         setCooldownUntil(0);
         setErrorMsg(null);
-        removeNamespacedItem("pinLockState");
+        clearPinLockState();
       }
     }
   };
@@ -129,7 +140,7 @@ export function PinLockOverlay() {
       )
     ) {
       removeNamespacedItem("mainState", "normal");
-      removeNamespacedItem("pinLockState", "normal");
+      clearPinLockState();
       window.location.href = "/";
     }
   };

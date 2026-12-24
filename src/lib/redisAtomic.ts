@@ -32,7 +32,7 @@ return current
  *  - If already >= limit, returns -1 (rejected without inflating counter)
  *  - Otherwise increments, assigns TTL if new, and returns the new count
  */
-const ATOMIC_RESERVE_LUA = `
+export const ATOMIC_RESERVE_LUA = `
 local limit = tonumber(ARGV[1])
 local ttl = tonumber(ARGV[2])
 local current = tonumber(redis.call("GET", KEYS[1]) or "0")
@@ -45,6 +45,93 @@ if nextVal == 1 then
 end
 return nextVal
 `;
+
+export const VIP_MAX_ATTEMPTS = 5;
+export const VIP_WINDOW_SECONDS = 15 * 60; // 15 minutes
+
+/**
+ * Rich atomic Lua script returning { allowed (0|1), nextCount, locked (0|1) }:
+ *  - Reads current count
+ *  - If already >= limit, returns { 0, current, 1 } WITHOUT incrementing
+ *  - Otherwise increments, sets TTL ONLY when nextVal == 1, and returns { 1, nextVal, nextVal >= limit and 1 or 0 }
+ */
+export const ATOMIC_VIP_ATTEMPT_LUA = `
+local limit = tonumber(ARGV[1])
+local ttl = tonumber(ARGV[2])
+local current = tonumber(redis.call("GET", KEYS[1]) or "0")
+if current >= limit then
+  return { 0, current, 1 }
+end
+local nextVal = redis.call("INCR", KEYS[1])
+if nextVal == 1 then
+  redis.call("EXPIRE", KEYS[1], ttl)
+end
+local locked = 0
+if nextVal >= limit then
+  locked = 1
+end
+return { 1, nextVal, locked }
+`;
+
+export interface AtomicVipAttemptResult {
+  allowed: boolean;
+  count: number;
+  locked: boolean;
+}
+
+/**
+ * Atomically checks the failure/attempt limit, rejects if maxed without incrementing,
+ * increments eligible attempts, and sets TTL ONLY on the first attempt.
+ * Returns null if Redis is unavailable or errors (caller MUST fail closed in production).
+ */
+export async function atomicReserveVipAttempt(
+  key: string,
+  maxAttempts: number,
+  windowSeconds: number
+): Promise<AtomicVipAttemptResult | null> {
+  const url = process.env.UPSTASH_REDIS_REST_URL?.trim();
+  const token = process.env.UPSTASH_REDIS_REST_TOKEN?.trim();
+  if (!url || !token) return null;
+
+  try {
+    const res = await fetch(`${url}/eval`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${token}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify([
+        ATOMIC_VIP_ATTEMPT_LUA,
+        "1",
+        key,
+        String(maxAttempts),
+        String(windowSeconds),
+      ]),
+      cache: "no-store",
+    });
+    if (!res.ok) return null;
+    const json = await res.json();
+    const tuple = json?.result;
+    if (!Array.isArray(tuple) || tuple.length < 3) return null;
+    const allowedFlag = Number(tuple[0]);
+    const count = Number(tuple[1]);
+    const lockedFlag = Number(tuple[2]);
+    if (
+      !Number.isFinite(allowedFlag) ||
+      !Number.isFinite(count) ||
+      !Number.isFinite(lockedFlag)
+    ) {
+      return null;
+    }
+    return {
+      allowed: allowedFlag === 1,
+      count,
+      locked: lockedFlag === 1,
+    };
+  } catch {
+    return null;
+  }
+}
 
 async function evalRedis(
   script: string,

@@ -7,51 +7,44 @@ import {
   verifyPasscode,
 } from "@/lib/vipAuth";
 import {
-  atomicIncrWithTtl,
+  VIP_MAX_ATTEMPTS,
+  VIP_WINDOW_SECONDS,
+  atomicReserveVipAttempt,
   getTrustedClientIp,
   isRedisConfigured,
   redisDelete,
-  redisGetInt,
+  type AtomicVipAttemptResult,
 } from "@/lib/redisAtomic";
 
-const MAX_VIP_ATTEMPTS = 5;
-const WINDOW_SECONDS = 15 * 60; // 15 minutes
-// Dev-only fallback (NEVER used in production)
+// Dev-only non-production fallback (NEVER executed when NODE_ENV === "production")
 const devAttempts = new Map<string, { count: number; resetAt: number }>();
 
 function getClientKey(req: NextRequest): string {
   return `vip_fail_${getTrustedClientIp(req.headers)}`;
 }
 
-async function readAttemptCount(key: string): Promise<number | null> {
+async function reserveAttempt(key: string): Promise<AtomicVipAttemptResult | null> {
   if (isRedisConfigured()) {
-    return redisGetInt(key);
+    return atomicReserveVipAttempt(key, VIP_MAX_ATTEMPTS, VIP_WINDOW_SECONDS);
   }
   if (process.env.NODE_ENV === "production") {
-    // Fail closed in production when shared atomic store is unavailable
-    return null;
-  }
-  const existing = devAttempts.get(key);
-  if (!existing || existing.resetAt < Date.now()) return 0;
-  return existing.count;
-}
-
-async function incrementAttemptCount(key: string): Promise<number | null> {
-  if (isRedisConfigured()) {
-    return atomicIncrWithTtl(key, WINDOW_SECONDS);
-  }
-  if (process.env.NODE_ENV === "production") {
+    // Fail closed in production when shared atomic Redis store is unavailable
     return null;
   }
   const now = Date.now();
   const existing = devAttempts.get(key);
-  if (!existing || existing.resetAt < now) {
-    devAttempts.set(key, { count: 1, resetAt: now + WINDOW_SECONDS * 1000 });
-    return 1;
+  const active = existing && existing.resetAt > now ? existing : null;
+  if (active && active.count >= VIP_MAX_ATTEMPTS) {
+    return { allowed: false, count: active.count, locked: true };
   }
-  const next = existing.count + 1;
-  devAttempts.set(key, { count: next, resetAt: existing.resetAt });
-  return next;
+  const nextCount = active ? active.count + 1 : 1;
+  const resetAt = active ? active.resetAt : now + VIP_WINDOW_SECONDS * 1000;
+  devAttempts.set(key, { count: nextCount, resetAt });
+  return {
+    allowed: true,
+    count: nextCount,
+    locked: nextCount >= VIP_MAX_ATTEMPTS,
+  };
 }
 
 async function clearAttemptCount(key: string): Promise<void> {
@@ -77,9 +70,21 @@ export async function POST(req: NextRequest) {
     );
   }
 
+  let body: { passcode?: unknown };
+  try {
+    body = await req.json();
+  } catch {
+    return NextResponse.json({ valid: false }, { status: 400 });
+  }
+
+  if (typeof body?.passcode !== "string") {
+    return NextResponse.json({ valid: false }, { status: 400 });
+  }
+
+  // Single atomic check + reject-if-maxed + increment + first-failure TTL reservation
   const key = getClientKey(req);
-  const currentFails = await readAttemptCount(key);
-  if (currentFails === null) {
+  const reservation = await reserveAttempt(key);
+  if (reservation === null) {
     return NextResponse.json(
       {
         valid: false,
@@ -89,7 +94,8 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  if (currentFails >= MAX_VIP_ATTEMPTS) {
+  // Already locked BEFORE this request? Reject immediately without verifying passcode or incrementing.
+  if (!reservation.allowed) {
     return NextResponse.json(
       {
         valid: false,
@@ -99,26 +105,9 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  let body: { passcode?: string };
-  try {
-    body = await req.json();
-  } catch {
-    return NextResponse.json({ valid: false }, { status: 400 });
-  }
-
-  const submitted = typeof body.passcode === "string" ? body.passcode : "";
+  const submitted = body.passcode;
   if (!verifyPasscode(submitted)) {
-    const count = await incrementAttemptCount(key);
-    if (count === null) {
-      return NextResponse.json(
-        {
-          valid: false,
-          message: "Verification service is temporarily unavailable.",
-        },
-        { status: 503 }
-      );
-    }
-    const status = count >= MAX_VIP_ATTEMPTS ? 429 : 401;
+    const status = reservation.locked ? 429 : 401;
     return NextResponse.json(
       {
         valid: false,
@@ -131,6 +120,7 @@ export async function POST(req: NextRequest) {
     );
   }
 
+  // Successful authentication: clear reservation counter so no failure window persists
   await clearAttemptCount(key);
 
   const token = createVipSessionToken();
