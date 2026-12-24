@@ -455,3 +455,93 @@ export function calculateStaffAttendanceSummary(
     note: `Custom rate: ₹${member.salaryAmount.toLocaleString("en-IN")} (${member.salaryFrequency}).`,
   };
 }
+
+export interface HomeStaffDashboardRow {
+  staff: StaffMember;
+  todayStatus: AttendanceStatus | null;
+  monthSummary: StaffAttendanceSummary;
+}
+
+export interface HomeStaffDashboardSummary {
+  totalActive: number;
+  presentToday: number;
+  absentToday: number;
+  halfDayToday: number;
+  notMarkedToday: number;
+  monthlyPresentDays: number;
+  monthlyHalfDays: number;
+  monthlyAbsentDays: number;
+  monthlyEffectiveDays: number;
+  rows: HomeStaffDashboardRow[];
+}
+
+/**
+ * Look up a staff member's saved attendance status for a given date (`YYYY-MM-DD`).
+ * Matches by `staffId` first, with legacy name fallback only when `staffId` is absent.
+ */
+export function getTodayStaffAttendanceStatus(
+  member: StaffMember,
+  logs: MaidAttendanceLog[],
+  dateIso: string
+): AttendanceStatus | null {
+  const match = logs.find((l) => {
+    if (l.date !== dateIso) return false;
+    return l.staffId
+      ? l.staffId === member.id
+      : normalizeText(l.maidName) === normalizeText(member.name);
+  });
+  return match ? match.status : null;
+}
+
+/**
+ * Compute live Home Dashboard summary strictly from active, non-deleted staff
+ * and real stored attendance logs. Reuses `calculateStaffAttendanceSummary`.
+ * Never includes inactive or soft-deleted staff in today's active list,
+ * and never invents salary figures or attendance data.
+ */
+export function computeHomeStaffDashboardSummary(
+  staffList: StaffMember[],
+  logs: MaidAttendanceLog[],
+  todayIso: string
+): HomeStaffDashboardSummary {
+  const monthPrefix = todayIso.slice(0, 7);
+  const activeStaff = staffList.filter((s) => s.active && !s.deletedAt);
+
+  let presentToday = 0;
+  let absentToday = 0;
+  let halfDayToday = 0;
+  let notMarkedToday = 0;
+  let monthlyPresentDays = 0;
+  let monthlyHalfDays = 0;
+  let monthlyAbsentDays = 0;
+  let monthlyEffectiveDays = 0;
+
+  const rows: HomeStaffDashboardRow[] = activeStaff.map((staff) => {
+    const todayStatus = getTodayStaffAttendanceStatus(staff, logs, todayIso);
+    if (todayStatus === "present") presentToday += 1;
+    else if (todayStatus === "absent") absentToday += 1;
+    else if (todayStatus === "half_day") halfDayToday += 1;
+    else notMarkedToday += 1;
+
+    const monthSummary = calculateStaffAttendanceSummary(staff, logs, monthPrefix);
+    monthlyPresentDays += monthSummary.presentDays;
+    monthlyHalfDays += monthSummary.halfDays;
+    monthlyAbsentDays += monthSummary.absentDays;
+    monthlyEffectiveDays += monthSummary.effectiveDays;
+
+    return { staff, todayStatus, monthSummary };
+  });
+
+  return {
+    totalActive: activeStaff.length,
+    presentToday,
+    absentToday,
+    halfDayToday,
+    notMarkedToday,
+    monthlyPresentDays,
+    monthlyHalfDays,
+    monthlyAbsentDays,
+    monthlyEffectiveDays,
+    rows,
+  };
+}

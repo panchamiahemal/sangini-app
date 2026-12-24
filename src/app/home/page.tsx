@@ -6,6 +6,7 @@ import { Award, BookOpen, MessageSquare, Users } from "lucide-react";
 import { HomeHeader } from "@/components/home/HomeHeader";
 import { SanginiAIEntryCard } from "@/components/home/SanginiAIEntryCard";
 import { HouseholdQuickActions } from "@/components/home/HouseholdQuickActions";
+import { HomeStaffDashboardCard } from "@/components/home/HomeStaffDashboardCard";
 import { EarningJourneyCard } from "@/components/home/EarningJourneyCard";
 import { HouseholdReminders } from "@/components/home/HouseholdReminders";
 import { HomeGroceryPreview } from "@/components/home/HomeGroceryPreview";
@@ -40,6 +41,8 @@ export default function HomePage() {
         <div id="tour-home-actions">
           <HouseholdQuickActions />
         </div>
+
+        <HomeStaffDashboardCard />
 
         <EarningJourneyCard />
 

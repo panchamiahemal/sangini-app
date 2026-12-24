@@ -1,6 +1,8 @@
 import { describe, it, expect } from "vitest";
 import {
   calculateStaffAttendanceSummary,
+  computeHomeStaffDashboardSummary,
+  getTodayStaffAttendanceStatus,
   parseAttendanceIntent,
   resolveStaffCategoryFromText,
   resolveStaffMatch,
@@ -8,7 +10,7 @@ import {
   upsertStaffAttendanceLog,
 } from "@/lib/homeStaff";
 import { createCleanInitialState, createSeedState } from "@/lib/seed";
-import type { StaffMember } from "@/types/sangini";
+import type { MaidAttendanceLog, StaffMember } from "@/types/sangini";
 
 const makeStaff = (overrides: Partial<StaffMember>): StaffMember => ({
   id: overrides.id || "s1",
@@ -233,5 +235,128 @@ describe("Home Staff — models, resolution, attendance & salary", () => {
 
     const gopal = resolveStaffMatch(staff, parseAttendanceIntent("Gopal absent"));
     expect(gopal.kind).toBe("not_found_name");
+  });
+
+  it("computes empty Home Dashboard summary when no active staff exist", () => {
+    const empty = computeHomeStaffDashboardSummary([], [], "2026-12-24");
+    expect(empty).toEqual({
+      totalActive: 0,
+      presentToday: 0,
+      absentToday: 0,
+      halfDayToday: 0,
+      notMarkedToday: 0,
+      monthlyPresentDays: 0,
+      monthlyHalfDays: 0,
+      monthlyAbsentDays: 0,
+      monthlyEffectiveDays: 0,
+      rows: [],
+    });
+
+    // Only inactive / deleted staff => still empty active dashboard state
+    const onlyInactive = computeHomeStaffDashboardSummary(
+      [
+        makeStaff({ id: "i1", name: "Old Maid", active: false }),
+        makeStaff({
+          id: "d1",
+          name: "Removed Driver",
+          active: false,
+          deletedAt: "2026-12-10T00:00:00.000Z",
+        }),
+      ],
+      [{ id: "l1", staffId: "i1", maidName: "Old Maid", date: "2026-12-24", status: "present" }],
+      "2026-12-24"
+    );
+    expect(onlyInactive.totalActive).toBe(0);
+    expect(onlyInactive.rows).toEqual([]);
+    expect(onlyInactive.presentToday).toBe(0);
+  });
+
+  it("computes Present, Absent, Half Day, Not Marked and monthly totals excluding inactive staff", () => {
+    const staffList = [
+      makeStaff({ id: "s1", name: "Rekhaben", category: "કામવાળા", active: true }),
+      makeStaff({ id: "s2", name: "Maheshbhai", category: "ડ્રાઈવર", active: true }),
+      makeStaff({ id: "s3", name: "Savitaben", category: "રસોઈયા", active: true }),
+      makeStaff({ id: "s4", name: "Kiranbhai", category: "માળી", active: true }),
+      makeStaff({ id: "inactive", name: "Old Helper", category: "કામવાળા", active: false }),
+    ];
+    const logs = [
+      // Today (2026-12-24)
+      { id: "a1", staffId: "s1", maidName: "Rekhaben", date: "2026-12-24", status: "present" as const },
+      { id: "a2", staffId: "s2", maidName: "Maheshbhai", date: "2026-12-24", status: "absent" as const },
+      { id: "a3", maidName: "Savitaben", date: "2026-12-24", status: "half_day" as const }, // legacy no-staffId
+      // Inactive staff log must NOT pollute active dashboard counts
+      { id: "a4", staffId: "inactive", maidName: "Old Helper", date: "2026-12-24", status: "present" as const },
+      // Earlier in the same month (history)
+      { id: "h1", staffId: "s1", maidName: "Rekhaben", date: "2026-12-20", status: "present" as const },
+      { id: "h2", staffId: "s2", maidName: "Maheshbhai", date: "2026-12-21", status: "half_day" as const },
+    ];
+
+    expect(getTodayStaffAttendanceStatus(staffList[2], logs, "2026-12-24")).toBe("half_day");
+    expect(getTodayStaffAttendanceStatus(staffList[3], logs, "2026-12-24")).toBeNull();
+
+    const summary = computeHomeStaffDashboardSummary(staffList, logs, "2026-12-24");
+    expect(summary.totalActive).toBe(4);
+    expect(summary.presentToday).toBe(1);
+    expect(summary.absentToday).toBe(1);
+    expect(summary.halfDayToday).toBe(1);
+    expect(summary.notMarkedToday).toBe(1);
+    expect(summary.rows.map((r) => r.staff.id)).toEqual(["s1", "s2", "s3", "s4"]);
+    expect(summary.monthlyPresentDays).toBe(2); // s1: 20th + 24th
+    expect(summary.monthlyHalfDays).toBe(2); // s2: 21st + s3: 24th
+    expect(summary.monthlyAbsentDays).toBe(1); // s2: 24th
+    expect(summary.monthlyEffectiveDays).toBe(3); // 2 + 2*0.5
+  });
+
+  it("supports quick mark, prevents duplicate, allows intentional status change, and keeps history intact", () => {
+    const staffList = [
+      makeStaff({ id: "s1", name: "Rekhaben", category: "કામવાળા", active: true }),
+    ];
+    let logs: MaidAttendanceLog[] = [
+      { id: "prev-day", staffId: "s1", maidName: "Rekhaben", date: "2026-12-23", status: "present" },
+    ];
+
+    // Quick mark today as present
+    const mark1 = upsertStaffAttendanceLog(logs, {
+      staffId: "s1",
+      maidName: "Rekhaben",
+      date: "2026-12-24",
+      status: "present",
+      allowOverwrite: false,
+    });
+    expect(mark1.ok).toBe(true);
+    if (!mark1.ok) return;
+    logs = mark1.logs;
+    expect(computeHomeStaffDashboardSummary(staffList, logs, "2026-12-24").presentToday).toBe(1);
+
+    // Duplicate mark without overwrite is blocked
+    const dup = upsertStaffAttendanceLog(logs, {
+      staffId: "s1",
+      maidName: "Rekhaben",
+      date: "2026-12-24",
+      status: "absent",
+      allowOverwrite: false,
+    });
+    expect(dup.ok).toBe(false);
+    expect(logs).toHaveLength(2);
+
+    // Intentional overwrite updates status immediately and preserves previous-day history
+    const overwrite = upsertStaffAttendanceLog(logs, {
+      staffId: "s1",
+      maidName: "Rekhaben",
+      date: "2026-12-24",
+      status: "absent",
+      allowOverwrite: true,
+    });
+    expect(overwrite.ok).toBe(true);
+    if (!overwrite.ok) return;
+    logs = overwrite.logs;
+
+    expect(logs).toHaveLength(2); // NO duplicate record created
+    expect(logs.find((l) => l.date === "2026-12-23")?.status).toBe("present"); // history untouched
+    const updatedSummary = computeHomeStaffDashboardSummary(staffList, logs, "2026-12-24");
+    expect(updatedSummary.presentToday).toBe(0);
+    expect(updatedSummary.absentToday).toBe(1);
+    expect(updatedSummary.monthlyPresentDays).toBe(1);
+    expect(updatedSummary.monthlyAbsentDays).toBe(1);
   });
 });
