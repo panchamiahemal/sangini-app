@@ -4,13 +4,15 @@ All dates and commit references below are verified from `git log` in `G:\Project
 
 ---
 
-## Stage 3.3 — Mandatory Mobile Number Registration & Account Activation — 2026-12-25 *(uncommitted on top of `dfd31de`)*
-- **Summary:** Implemented mandatory Indian mobile-number registration and `pending_mobile` → `active` account activation over the existing TiDB `accounts` table (zero new tables or migrations). **Registered mobile is NOT verified mobile (`mobile_verified_at` remains `NULL`; OTP deferred). Stage 3.4 release gate remains CLOSED.**
+## Stage 3.3 — Mandatory Mobile Number Registration & Account Activation — 2026-12-25 (`b47a73a`, parent `dfd31de`)
+- **Status:** Committed & pushed (`b47a73a`); pending final CI/review closeout. **Stage 3.4 release gate remains CLOSED.**
+- **Summary:** Implemented mandatory Indian mobile-number registration and `pending_mobile` → `active` account activation over the existing TiDB `accounts` table (zero new tables or migrations). **Registered mobile is NOT verified mobile (`mobile_verified_at` remains `NULL`; OTP deferred).**
 - **Added:**
-  - `src/lib/auth/mobile.ts` — Pure Indian mobile normalisation & validation (`normalizeIndianMobile`, `isValidIndianE164Mobile`) supporting Gujarati/Devanagari digits and harmless spaces/hyphens → `+91[6-9]XXXXXXXXX`.
-  - `src/app/api/auth/mobile/route.ts` — `POST /api/auth/mobile` with CSRF `Origin` validation, online session validation (ignores client `accountId`), Upstash Redis throttling, 1 KB bounded body read, `Cache-Control: no-store`, and generic `409` duplicate responses preserving the session.
-  - `src/__tests__/stage-3-3-mobile-registration.test.ts` — Comprehensive tests for normalisation, activation, `1062` conflicts, concurrency, idempotency, overwrite protection, disabled/invalid states, API security, and Stage 3.4 release gate.
+  - `src/lib/auth/mobile.ts` — Pure Indian mobile normalisation & validation (`normalizeIndianMobile`, `isValidIndianE164Mobile`) rejecting control characters (`CR/LF/NUL/tabs`), supporting Gujarati/Devanagari digits and harmless spaces/hyphens → `+91[6-9]XXXXXXXXX`.
+  - `src/app/api/auth/mobile/route.ts` — `POST /api/auth/mobile` with fail-closed production `APP_ORIGIN` CSRF validation, online session validation (`getIdentityDb()` inside `try/catch`, ignores client `accountId`), Upstash Redis throttling (wrapped in `try/catch` → `503` on failure), 1 KB bounded body read, `Cache-Control: no-store`, and generic `409` duplicate responses preserving the session.
+  - `src/__tests__/stage-3-3-mobile-registration.test.ts` — 10 tests covering normalisation, activation, `1062` conflicts, concurrency, idempotency, overwrite protection, disabled/invalid states, API security, `413` body limit, Redis `429`/`503`, missing production `APP_ORIGIN`, `getIdentityDb()` throw, and Stage 3.4 release gate.
 - **Modified:** `src/lib/auth/accounts.ts` (`registerAccountMobile`), `src/app/auth/page.tsx` (Gujarati-first mobile registration UI with loading/error/success states, preserving logout retry, zero full mobile display after save, explicit non-verified status), and `docs/`.
+- **Local Verification:** `npm run test` (19 files, 152/152 passed), `npx tsc --noEmit` (exit `0`), `npm run build` (23/23 static pages + `/api/auth/mobile` + Edge `Middleware` `34.7 kB`, exit `0`), `git diff --check` (exit `0`). *(Vercel deployment completed for `b47a73a`; end-to-end live OAuth/mobile testing not yet executed.)*
 
 ## Stage 3.2.3.1 / 3.2.3.2 — SQL Splitter Fix & Initial TiDB Migration — 2026-12-25 (`dfd31de`)
 - Fixed `splitSqlStatements()` in `scripts/migrate-identity.mjs` (comment lines stripped before splitting on `;`, single-quoted string literals preserved) and added `src/__tests__/migrate-sql-splitter.test.ts`.
@@ -25,7 +27,7 @@ All dates and commit references below are verified from `git log` in `G:\Project
   - `src/middleware.ts` & `src/app/auth/page.tsx` — Minimal Google Sign-In / pending-registration / Stage 3.4 gate UI and Edge middleware redirecting authenticated session cookies away from household routes.
   - `.env.example` (placeholders only) & `src/__tests__/stage-3-2-auth.test.ts` (16 tests covering DB schema/errors/`1062` race, PKCE S256 RFC 7636 vector, Redis atomic consume/replay/expiry, cryptographic ID token verification via local JWKS, sessions/revocation/throttling/CSRF, and hard release gate).
 - **Modified:** `package.json` / `package-lock.json` (added `mysql2`, `jose`; scripts `test:auth`, `db:migrate:identity`, `db:verify:identity`) and `docs/`.
-- **Verification:** `npm run test` (17 files, 136/136 passed), `npm run test:migration` (23/23), `npm run test:security` (14/14), clean `npm run build` (23/23 static build entries + Edge `Middleware` `34.5 kB`, exit `0`). Live TiDB migration & Vercel env var setup remain pending owner execution.
+- **Verification:** `npm run test` (17 files, 136/136 passed), `npm run test:migration` (23/23), `npm run test:security` (14/14), clean `npm run build` (23/23 static build entries + Edge `Middleware` `34.5 kB`, exit `0`). *(Historical Stage 3.2 note: live TiDB migration was subsequently executed and verified in Stage 3.2.3.2 on `dfd31de`, and Stage 3.3 mobile registration was implemented in `b47a73a`.)*
 
 ## Stage 3.1.1 — TiDB Architecture Correction & Security Finalisation — 2026-12-25 (`559b8bd`)
 - **Summary:** Updated Stage 3.1 architecture from Neon/PostgreSQL to the owner-selected **TiDB Cloud Starter — MySQL Compatible (`v8.5.3`)** identity database (`sangini-identity` / `sangini_identity`, Singapore `ap-southeast-1`), finalised Upstash Redis PKCE/state/nonce security, and recorded that Google OAuth 2.0 credentials have been obtained (not configured). Zero application code, tables, dependencies, or credentials changed.

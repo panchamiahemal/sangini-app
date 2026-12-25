@@ -1,6 +1,6 @@
 # Sangini — Stage 3.1.1: Identity Registry & Authentication Architecture (TiDB)
 
-> **Status:** Approved Baseline (`559b8bd`) — **Stage 3.2 Migrated (`dfd31de`) & Stage 3.3 Implemented (Uncommitted; Release-Gated on Stage 3.4)**
+> **Status:** Approved Baseline (`559b8bd`) — **Stage 3.2 Migrated (`dfd31de`) & Stage 3.3 Committed (`b47a73a`, Pending CI & Final Closeout; Release-Gated on Stage 3.4)**
 >
 > **Implementation Status:** Stage 3.2 Google OAuth/TiDB infrastructure migrated (`accounts` + `auth_sessions`, empty, verified). Stage 3.3 mandatory mobile registration implemented (`src/lib/auth/mobile.ts`, `registerAccountMobile()`, `POST /api/auth/mobile`, Gujarati `/auth` UI; **registered ≠ verified**, `mobile_verified_at` stays `NULL`, OTP deferred). **Stage 3.4 local account isolation is NOT implemented and `HOUSEHOLD_ACCESS_ENABLED_FOR_AUTH` remains `false`.**
 >

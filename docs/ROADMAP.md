@@ -1,6 +1,6 @@
 # Sangini — Roadmap
 
-> Items are only marked **Completed** once implemented and validated with passing type-check and production build. **Phase 3** product direction and core requirements have been approved by the product owner, but implementation has not started and detailed technical design and identity database provider selection remain pending. Later phases (**Phase 4**, **Phase 5**, and **Future**) remain proposed and subject to further approval.
+> Items are only marked **Completed** once implemented and validated with passing type-check and production build. **Phase 3** product direction and **TiDB Cloud Starter (`v8.5.3`)** identity database are approved: Stages 3.1–3.2 are implemented and migrated (`dfd31de`), Stage 3.3 is committed (`b47a73a`, pending CI/review closeout), and Stage 3.4 has not started. Later phases (**Phase 4**, **Phase 5**, and **Future**) remain proposed and subject to further approval.
 
 ## Completed
 - **Pre-Phase-1 Working Prototype (2026-12-20 – 2026-12-21):** Chat, 7-day seasonal Rasoi, Ghar Hisab with vendor CRUD & bill split, Room Organizer with AI vision/After image & history, Mera Hunar 24h stories, Rewards, Guide, Family Taste Vault, 6-accordion Profile.
@@ -27,7 +27,7 @@
 ## Upcoming & Proposed Future Phases *(Not Yet Implemented)*
 
 ### Phase 3 — Authentication-Ready Onboarding & Local Account Isolation
-**Status: Approved Product Direction — Not Implemented (Detailed Technical Design & Identity DB Provider Pending)**
+**Status: In Progress (Stages 3.1–3.2 Completed & Migrated; Stage 3.3 Committed `b47a73a`; Stage 3.4 Not Started)**
 
 #### Stage 3.1 — Identity Registry & Authentication Architecture
 **Status: Approved (`559b8bd`)**
@@ -39,7 +39,7 @@
 - Live TiDB migration executed and verified (`sangini_identity`, TiDB `v8.5.3`, 0 rows, `CHECK` disabled so app-side enforcement mandatory).
 
 #### Stage 3.3 — Mandatory Mobile Number Registration & Account Activation
-**Status: Implemented (Uncommitted — Pending Review; Release-Gated on Stage 3.4)**
+**Status: Committed (`b47a73a`) — Pending CI & Final Closeout; Release-Gated on Stage 3.4**
 - Implemented `src/lib/auth/mobile.ts`, `registerAccountMobile()` (`src/lib/auth/accounts.ts`), `POST /api/auth/mobile`, Gujarati-first `/auth` mobile registration screen, and `src/__tests__/stage-3-3-mobile-registration.test.ts`.
 - Normalises Indian mobile numbers to `+91XXXXXXXXXX`, enforces global uniqueness via TiDB `uk_accounts_mobile_normalized` (error `1062`), transitions `pending_mobile` → `active` atomically and idempotently, and prevents overwriting existing numbers or reactivating `disabled` accounts.
 - **No OTP verification:** A **registered** mobile number is **not** a **verified** mobile number (`mobile_verified_at` stays `NULL`).
