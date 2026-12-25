@@ -1,7 +1,11 @@
 import {
-  readNamespacedItem,
-  removeNamespacedItem,
-  writeNamespacedItem,
+  assertValidStorageOperationContext,
+  type StorageOperationContext,
+} from "@/lib/auth/storageContext";
+import {
+  readScopedItem,
+  removeScopedItem,
+  writeScopedItem,
 } from "@/lib/persistence";
 
 export const MAX_DAILY_REAL_SCANS = 2;
@@ -59,10 +63,13 @@ export async function clearServerVipSession(): Promise<void> {
   }
 }
 
-export function getDailyOrganizerUsage(): DailyOrganizerUsage {
+export function getDailyOrganizerUsage(
+  ctx: StorageOperationContext
+): DailyOrganizerUsage {
+  const validCtx = assertValidStorageOperationContext(ctx);
   const today = getTodayDateKey();
   try {
-    const raw = readNamespacedItem("organizerDailyUsage");
+    const raw = readScopedItem("organizerDailyUsage", validCtx);
     if (!raw) return { date: today, count: 0 };
     const parsed = JSON.parse(raw) as Partial<DailyOrganizerUsage>;
     if (
@@ -71,8 +78,8 @@ export function getDailyOrganizerUsage(): DailyOrganizerUsage {
       parsed.count < 0
     ) {
       const fresh: DailyOrganizerUsage = { date: today, count: 0 };
-      writeNamespacedItem("organizerDailyUsage", JSON.stringify(fresh));
-      removeNamespacedItem("organizerTodayScans");
+      writeScopedItem("organizerDailyUsage", validCtx, JSON.stringify(fresh));
+      removeScopedItem("organizerTodayScans", validCtx);
       return fresh;
     }
     return { date: today, count: Math.floor(parsed.count) };
@@ -81,31 +88,40 @@ export function getDailyOrganizerUsage(): DailyOrganizerUsage {
   }
 }
 
-export function incrementDailyOrganizerUsage(): DailyOrganizerUsage {
-  const current = getDailyOrganizerUsage();
+export function incrementDailyOrganizerUsage(
+  ctx: StorageOperationContext
+): DailyOrganizerUsage {
+  const validCtx = assertValidStorageOperationContext(ctx);
+  const current = getDailyOrganizerUsage(validCtx);
   const next: DailyOrganizerUsage = {
     date: current.date,
     count: current.count + 1,
   };
-  writeNamespacedItem("organizerDailyUsage", JSON.stringify(next));
+  writeScopedItem("organizerDailyUsage", validCtx, JSON.stringify(next));
   return next;
 }
 
-export function markDailyLimitReached(): DailyOrganizerUsage {
+export function markDailyLimitReached(
+  ctx: StorageOperationContext
+): DailyOrganizerUsage {
+  const validCtx = assertValidStorageOperationContext(ctx);
   const next: DailyOrganizerUsage = {
     date: getTodayDateKey(),
     count: MAX_DAILY_REAL_SCANS,
   };
-  writeNamespacedItem("organizerDailyUsage", JSON.stringify(next));
+  writeScopedItem("organizerDailyUsage", validCtx, JSON.stringify(next));
   return next;
 }
 
-export function getSavedTodayScans(): SavedOrganizerScan[] {
+export function getSavedTodayScans(
+  ctx: StorageOperationContext
+): SavedOrganizerScan[] {
+  const validCtx = assertValidStorageOperationContext(ctx);
   const today = getTodayDateKey();
   try {
-    const usage = getDailyOrganizerUsage();
+    const usage = getDailyOrganizerUsage(validCtx);
     if (usage.date !== today) return [];
-    const raw = readNamespacedItem("organizerTodayScans");
+    const raw = readScopedItem("organizerTodayScans", validCtx);
     if (!raw) return [];
     const parsed = JSON.parse(raw);
     return Array.isArray(parsed) ? parsed : [];
@@ -115,17 +131,20 @@ export function getSavedTodayScans(): SavedOrganizerScan[] {
 }
 
 export function saveTodayOrganizerScan(
+  ctx: StorageOperationContext,
   scan: SavedOrganizerScan
 ): SavedOrganizerScan[] {
-  const existing = getSavedTodayScans();
+  const validCtx = assertValidStorageOperationContext(ctx);
+  const existing = getSavedTodayScans(validCtx);
   const next = [scan, ...existing].slice(0, MAX_DAILY_REAL_SCANS);
-  writeNamespacedItem("organizerTodayScans", JSON.stringify(next));
+  writeScopedItem("organizerTodayScans", validCtx, JSON.stringify(next));
   return next;
 }
 
-export function resetRealScanLimit(): void {
+export function resetRealScanLimit(ctx: StorageOperationContext): void {
+  const validCtx = assertValidStorageOperationContext(ctx);
   const fresh: DailyOrganizerUsage = { date: getTodayDateKey(), count: 0 };
-  writeNamespacedItem("organizerDailyUsage", JSON.stringify(fresh));
+  writeScopedItem("organizerDailyUsage", validCtx, JSON.stringify(fresh));
 }
 
 export interface OrganizerHistoryItem {
@@ -141,9 +160,12 @@ export interface OrganizerHistoryItem {
   imageSource?: "gemini-image" | "pollinations-flux" | "sample" | "none";
 }
 
-export function getOrganizerHistory(): OrganizerHistoryItem[] {
+export function getOrganizerHistory(
+  ctx: StorageOperationContext
+): OrganizerHistoryItem[] {
+  const validCtx = assertValidStorageOperationContext(ctx);
   try {
-    const raw = readNamespacedItem("organizerHistory");
+    const raw = readScopedItem("organizerHistory", validCtx);
     if (!raw) return [];
     const parsed = JSON.parse(raw);
     return Array.isArray(parsed) ? parsed : [];
@@ -153,16 +175,22 @@ export function getOrganizerHistory(): OrganizerHistoryItem[] {
 }
 
 export function saveOrganizerHistoryItem(
+  ctx: StorageOperationContext,
   item: OrganizerHistoryItem
 ): OrganizerHistoryItem[] {
-  const existing = getOrganizerHistory().filter((h) => h.id !== item.id);
+  const validCtx = assertValidStorageOperationContext(ctx);
+  const existing = getOrganizerHistory(validCtx).filter((h) => h.id !== item.id);
   const next = [item, ...existing].slice(0, MAX_ORGANIZER_HISTORY);
-  writeNamespacedItem("organizerHistory", JSON.stringify(next));
+  writeScopedItem("organizerHistory", validCtx, JSON.stringify(next));
   return next;
 }
 
-export function deleteOrganizerHistoryItem(id: string): OrganizerHistoryItem[] {
-  const next = getOrganizerHistory().filter((h) => h.id !== id);
-  writeNamespacedItem("organizerHistory", JSON.stringify(next));
+export function deleteOrganizerHistoryItem(
+  ctx: StorageOperationContext,
+  id: string
+): OrganizerHistoryItem[] {
+  const validCtx = assertValidStorageOperationContext(ctx);
+  const next = getOrganizerHistory(validCtx).filter((h) => h.id !== id);
+  writeScopedItem("organizerHistory", validCtx, JSON.stringify(next));
   return next;
 }

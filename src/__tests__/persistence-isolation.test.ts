@@ -1,5 +1,9 @@
 import { describe, it, expect, beforeEach } from "vitest";
 import {
+  DEMO_STORAGE_CONTEXT,
+  UNAUTH_LOCAL_STORAGE_CONTEXT,
+} from "@/lib/auth/storageContext";
+import {
   clearDemoNamespaceOnly,
   readNamespacedItem,
   removeNamespacedItem,
@@ -86,8 +90,10 @@ describe("Stage 1 & 2 — Clean initial state & complete Demo Mode isolation", (
       },
     ];
     writeNamespacedItem("mainState", JSON.stringify(personal));
-    saveGroceryList([{ id: "g1", name: "Milk", quantity: "1L", purchased: false }]);
-    saveMealPlan({
+    saveGroceryList(UNAUTH_LOCAL_STORAGE_CONTEXT, [
+      { id: "g1", name: "Milk", quantity: "1L", purchased: false },
+    ]);
+    saveMealPlan(UNAUTH_LOCAL_STORAGE_CONTEXT, {
       "2026-12-24_lunch": {
         dateKey: "2026-12-24",
         mealTime: "lunch",
@@ -95,8 +101,8 @@ describe("Stage 1 & 2 — Clean initial state & complete Demo Mode isolation", (
         dishName: "Personal Khichdi",
       },
     });
-    incrementDailyOrganizerUsage();
-    saveOrganizerHistoryItem({
+    incrementDailyOrganizerUsage(UNAUTH_LOCAL_STORAGE_CONTEXT);
+    saveOrganizerHistoryItem(UNAUTH_LOCAL_STORAGE_CONTEXT, {
       id: "org-p1",
       createdAt: "2026-12-24T10:00:00Z",
       beforeImage: "b1",
@@ -107,21 +113,26 @@ describe("Stage 1 & 2 — Clean initial state & complete Demo Mode isolation", (
       suggestedProducts: [],
       isRealAi: false,
     });
-    writePinLockState({ failedAttempts: 2, cooldownUntil: 0 });
+    writePinLockState(UNAUTH_LOCAL_STORAGE_CONTEXT, {
+      failedAttempts: 2,
+      cooldownUntil: 0,
+    });
 
     // Switch to Demo Mode => zero personal records visible
     setActiveStorageMode("demo");
     expect(readNamespacedItem("mainState")).toBeNull();
-    expect(loadGroceryList()).toEqual([]);
-    expect(loadMealPlan()).toEqual({});
-    expect(getDailyOrganizerUsage().count).toBe(0);
-    expect(getOrganizerHistory()).toEqual([]);
-    expect(readPinLockState().failedAttempts).toBe(0);
+    expect(loadGroceryList(DEMO_STORAGE_CONTEXT)).toEqual([]);
+    expect(loadMealPlan(DEMO_STORAGE_CONTEXT)).toEqual({});
+    expect(getDailyOrganizerUsage(DEMO_STORAGE_CONTEXT).count).toBe(0);
+    expect(getOrganizerHistory(DEMO_STORAGE_CONTEXT)).toEqual([]);
+    expect(readPinLockState(DEMO_STORAGE_CONTEXT).failedAttempts).toBe(0);
 
     // Test B — Demo to Normal isolation
     writeNamespacedItem("mainState", JSON.stringify({ demo: true }));
-    saveGroceryList([{ id: "dg1", name: "Demo Sugar", quantity: "2kg", purchased: false }]);
-    saveMealPlan({
+    saveGroceryList(DEMO_STORAGE_CONTEXT, [
+      { id: "dg1", name: "Demo Sugar", quantity: "2kg", purchased: false },
+    ]);
+    saveMealPlan(DEMO_STORAGE_CONTEXT, {
       "2026-12-24_dinner": {
         dateKey: "2026-12-24",
         mealTime: "dinner",
@@ -129,8 +140,8 @@ describe("Stage 1 & 2 — Clean initial state & complete Demo Mode isolation", (
         dishName: "Demo Dal",
       },
     });
-    incrementDailyOrganizerUsage();
-    saveOrganizerHistoryItem({
+    incrementDailyOrganizerUsage(DEMO_STORAGE_CONTEXT);
+    saveOrganizerHistoryItem(DEMO_STORAGE_CONTEXT, {
       id: "org-d1",
       createdAt: "2026-12-24T11:00:00Z",
       beforeImage: "db1",
@@ -141,24 +152,37 @@ describe("Stage 1 & 2 — Clean initial state & complete Demo Mode isolation", (
       suggestedProducts: [],
       isRealAi: false,
     });
-    writePinLockState({ failedAttempts: 4, cooldownUntil: 0 });
+    writePinLockState(DEMO_STORAGE_CONTEXT, {
+      failedAttempts: 4,
+      cooldownUntil: 0,
+    });
 
     // Switch back to Normal Mode => zero demo records visible, personal untouched
     setActiveStorageMode("normal");
     const restored = JSON.parse(readNamespacedItem("mainState")!);
     expect(restored.profile.name).toBe("Kavita Joshi");
     expect(restored.expenses[0].amount).toBe(240);
-    expect(loadGroceryList().map((i) => i.name)).toEqual(["Milk"]);
-    expect(loadMealPlan()["2026-12-24_lunch"]?.dishName).toBe("Personal Khichdi");
-    expect(getDailyOrganizerUsage().count).toBe(1);
-    expect(getOrganizerHistory().map((h) => h.detectedSpace)).toEqual(["Personal Shelf"]);
-    expect(readPinLockState().failedAttempts).toBe(2);
+    expect(loadGroceryList(UNAUTH_LOCAL_STORAGE_CONTEXT).map((i) => i.name)).toEqual([
+      "Milk",
+    ]);
+    expect(
+      loadMealPlan(UNAUTH_LOCAL_STORAGE_CONTEXT)["2026-12-24_lunch"]?.dishName
+    ).toBe("Personal Khichdi");
+    expect(getDailyOrganizerUsage(UNAUTH_LOCAL_STORAGE_CONTEXT).count).toBe(1);
+    expect(
+      getOrganizerHistory(UNAUTH_LOCAL_STORAGE_CONTEXT).map((h) => h.detectedSpace)
+    ).toEqual(["Personal Shelf"]);
+    expect(readPinLockState(UNAUTH_LOCAL_STORAGE_CONTEXT).failedAttempts).toBe(2);
 
     // Re-enter Demo Mode => demo records persist independently
     setActiveStorageMode("demo");
-    expect(loadGroceryList().map((i) => i.name)).toEqual(["Demo Sugar"]);
-    expect(getOrganizerHistory().map((h) => h.detectedSpace)).toEqual(["Demo Shelf"]);
-    expect(readPinLockState().failedAttempts).toBe(4);
+    expect(loadGroceryList(DEMO_STORAGE_CONTEXT).map((i) => i.name)).toEqual([
+      "Demo Sugar",
+    ]);
+    expect(
+      getOrganizerHistory(DEMO_STORAGE_CONTEXT).map((h) => h.detectedSpace)
+    ).toEqual(["Demo Shelf"]);
+    expect(readPinLockState(DEMO_STORAGE_CONTEXT).failedAttempts).toBe(4);
   });
 
   it("Test D: clearDemoNamespaceOnly clears all demo keys, preserves all personal keys, and rejects execution outside Demo Mode", () => {
@@ -215,6 +239,7 @@ describe("Stage 1 & 2 — Clean initial state & complete Demo Mode isolation", (
       { id: "1", name: "Tomato", quantity: "1kg", purchased: true },
     ];
     const { items, addedCount } = addIngredientsToGroceryList(
+      UNAUTH_LOCAL_STORAGE_CONTEXT,
       original,
       ["tomato", "Onion"],
       "Sabzi"

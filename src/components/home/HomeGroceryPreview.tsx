@@ -12,12 +12,14 @@ import {
   type GroceryItem,
 } from "@/lib/groceryList";
 import { MODE_CHANGE_EVENT } from "@/lib/persistence";
+import { useSangini } from "@/lib/store";
 
 /**
  * Compact Home Dashboard preview backed by the EXACT SAME Grocery List store as Aaj Ki Rasoi.
  * Purchased items do NOT count toward the pending total.
  */
 export function HomeGroceryPreview() {
+  const { storageContext } = useSangini();
   const [items, setItems] = useState<GroceryItem[]>([]);
   const [adding, setAdding] = useState(false);
   const [itemName, setItemName] = useState("");
@@ -25,7 +27,7 @@ export function HomeGroceryPreview() {
 
   useEffect(() => {
     const sync = () => {
-      setItems(loadGroceryList());
+      setItems(loadGroceryList(storageContext));
     };
     sync();
     window.addEventListener(GROCERY_CHANGE_EVENT, sync);
@@ -34,7 +36,7 @@ export function HomeGroceryPreview() {
       window.removeEventListener(GROCERY_CHANGE_EVENT, sync);
       window.removeEventListener(MODE_CHANGE_EVENT, sync);
     };
-  }, []);
+  }, [storageContext]);
 
   const pendingItems = items.filter((i) => !i.purchased);
   const pendingCount = countPendingGroceryItems(items);
@@ -43,7 +45,7 @@ export function HomeGroceryPreview() {
     e.preventDefault();
     const cleaned = itemName.trim();
     if (!cleaned) return;
-    const { items: updated } = addIngredientsToGroceryList(items, [cleaned]);
+    const { items: updated } = addIngredientsToGroceryList(storageContext, items, [cleaned]);
     // Apply custom quantity if provided
     const withQty = updated.map((it) =>
       it.name.trim().toLowerCase() === cleaned.toLowerCase()
@@ -52,7 +54,7 @@ export function HomeGroceryPreview() {
     );
     // Persist via shared helper
     setItems(withQty);
-    saveGroceryList(withQty);
+    saveGroceryList(storageContext, withQty);
     setItemName("");
     setItemQty("1");
     setAdding(false);

@@ -72,6 +72,11 @@ import {
   writeAppItem,
   writeNamespacedItem,
 } from "@/lib/persistence";
+import {
+  DEMO_STORAGE_CONTEXT,
+  UNAUTH_LOCAL_STORAGE_CONTEXT,
+  type StorageOperationContext,
+} from "@/lib/auth/storageContext";
 import { runSafeStartupGate } from "@/lib/startupGate";
 import { applyOnboardingProfile } from "@/lib/onboarding";
 
@@ -258,6 +263,7 @@ interface SanginiContextValue {
   exitDemoMode: () => void;
   updateGuidance: (patch: Partial<GuidanceState>) => void;
   replayGuidance: () => void;
+  storageContext: StorageOperationContext;
   isDemoMode: boolean;
   monthlyTotal: number;
   todayTotal: number;
@@ -347,6 +353,15 @@ export function SanginiProvider({ children }: { children: React.ReactNode }) {
   const [isLocked, setIsLocked] = useState(false);
   const [isDemoMode, setIsDemoMode] = useState(false);
   const [organizerProcessing, setOrganizerProcessing] = useState(false);
+  const storageContext: StorageOperationContext = useMemo(
+    () => (isDemoMode ? DEMO_STORAGE_CONTEXT : UNAUTH_LOCAL_STORAGE_CONTEXT),
+    [isDemoMode]
+  );
+  const storageContextRef = useRef<StorageOperationContext>(storageContext);
+  const scopeEpochRef = useRef(0);
+  useEffect(() => {
+    storageContextRef.current = storageContext;
+  }, [storageContext]);
 
   const hydrateFromStorage = useCallback(async () => {
     setHydrated(false);
@@ -1430,18 +1445,27 @@ export function SanginiProvider({ children }: { children: React.ReactNode }) {
       fallbackAfterSvg: string;
     }) => {
       setOrganizerProcessing(true);
+      const jobCtx = storageContextRef.current;
+      const jobEpoch = scopeEpochRef.current;
       const vipActive = await fetchVipStatus();
+      if (jobEpoch !== scopeEpochRef.current) {
+        setOrganizerProcessing(false);
+        return;
+      }
       const lang = state.profile.language;
 
       const finishAndNotify = (item: OrganizerHistoryItem, is429?: boolean) => {
         setOrganizerProcessing(false);
+        if (jobEpoch !== scopeEpochRef.current) {
+          return;
+        }
         if (is429) {
           if (typeof window !== "undefined") {
             window.dispatchEvent(new CustomEvent("sangini-organizer-limit"));
           }
           return;
         }
-        saveOrganizerHistoryItem(item);
+        saveOrganizerHistoryItem(jobCtx, item);
 
         setState((prev) => {
           const readySpeech =
@@ -1517,8 +1541,12 @@ export function SanginiProvider({ children }: { children: React.ReactNode }) {
         });
 
         if (res.status === 429) {
+          if (jobEpoch !== scopeEpochRef.current) {
+            setOrganizerProcessing(false);
+            return;
+          }
           if (!vipActive) {
-            markDailyLimitReached();
+            markDailyLimitReached(jobCtx);
           }
           finishAndNotify(
             {
@@ -1546,8 +1574,12 @@ export function SanginiProvider({ children }: { children: React.ReactNode }) {
           Array.isArray(data.steps) &&
           data.steps.length > 0
         ) {
+          if (jobEpoch !== scopeEpochRef.current) {
+            setOrganizerProcessing(false);
+            return;
+          }
           if (!vipActive) {
-            incrementDailyOrganizerUsage();
+            incrementDailyOrganizerUsage(jobCtx);
           }
           const cleanDataUrl =
             typeof data.organizedImageDataUrl === "string" &&
@@ -1586,7 +1618,11 @@ export function SanginiProvider({ children }: { children: React.ReactNode }) {
             imageSource: data.imageSource || "pollinations-flux",
           };
 
-          saveTodayOrganizerScan({
+          if (jobEpoch !== scopeEpochRef.current) {
+            setOrganizerProcessing(false);
+            return;
+          }
+          saveTodayOrganizerScan(jobCtx, {
             id: historyItem.id,
             createdAt: historyItem.createdAt,
             photoDataUrl: input.dataUrl,
@@ -1638,6 +1674,8 @@ export function SanginiProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const enterDemoMode = useCallback(() => {
+    scopeEpochRef.current += 1;
+    storageContextRef.current = DEMO_STORAGE_CONTEXT;
     setActiveStorageMode("demo");
     const existingDemoRaw = readNamespacedItem("mainState", "demo");
     let demoSeed: SanginiStoreState | null = null;
@@ -1674,6 +1712,8 @@ export function SanginiProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const exitDemoMode = useCallback(() => {
+    scopeEpochRef.current += 1;
+    storageContextRef.current = UNAUTH_LOCAL_STORAGE_CONTEXT;
     setActiveStorageMode("normal");
     setPersistenceAllowed(false);
     setHydrated(false);
@@ -1888,6 +1928,7 @@ export function SanginiProvider({ children }: { children: React.ReactNode }) {
         exitDemoMode,
         updateGuidance,
         replayGuidance,
+        storageContext,
         isDemoMode,
         monthlyTotal,
         todayTotal,

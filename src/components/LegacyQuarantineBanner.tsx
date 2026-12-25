@@ -8,6 +8,7 @@ import {
   resolveAllQuarantinedEntries,
   type NamespacedKey,
 } from "@/lib/persistence";
+import { useSangini } from "@/lib/store";
 
 const KEY_LABELS: Record<NamespacedKey, string> = {
   mainState: "Profile & Hisab",
@@ -24,19 +25,25 @@ const KEY_LABELS: Record<NamespacedKey, string> = {
  * Gives the user an explicit retain-or-discard choice without silently mixing Demo/Normal records.
  */
 export function LegacyQuarantineBanner() {
+  const { storageContext } = useSangini();
   const [keys, setKeys] = useState<NamespacedKey[]>([]);
   const [notice, setNotice] = useState<string | null>(null);
 
   useEffect(() => {
+    if (storageContext.kind !== "unauth_local") {
+      setKeys([]);
+      return;
+    }
     const sync = () => {
       setKeys(Object.keys(getLegacyQuarantine()) as NamespacedKey[]);
     };
     sync();
     window.addEventListener(QUARANTINE_CHANGE_EVENT, sync);
     return () => window.removeEventListener(QUARANTINE_CHANGE_EVENT, sync);
-  }, []);
+  }, [storageContext.kind]);
 
-  if (keys.length === 0) return null;
+  // Authenticated accounts AND Demo Mode NEVER see or import ambiguous unscoped legacy records
+  if (storageContext.kind !== "unauth_local" || keys.length === 0) return null;
 
   const handleRetain = () => {
     const { resolved, skipped } = resolveAllQuarantinedEntries("retain_normal");

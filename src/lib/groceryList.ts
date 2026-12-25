@@ -1,6 +1,10 @@
 import {
-  readNamespacedItem,
-  writeNamespacedItem,
+  assertValidStorageOperationContext,
+  type StorageOperationContext,
+} from "@/lib/auth/storageContext";
+import {
+  readScopedItem,
+  writeScopedItem,
 } from "@/lib/persistence";
 
 export interface GroceryItem {
@@ -18,9 +22,10 @@ export interface PlannedMealEntry {
   dishName: string;
 }
 
-export function loadGroceryList(): GroceryItem[] {
+export function loadGroceryList(ctx: StorageOperationContext): GroceryItem[] {
+  const validCtx = assertValidStorageOperationContext(ctx);
   try {
-    const raw = readNamespacedItem("groceryList");
+    const raw = readScopedItem("groceryList", validCtx);
     if (!raw) return [];
     const parsed = JSON.parse(raw);
     return Array.isArray(parsed) ? parsed : [];
@@ -31,10 +36,14 @@ export function loadGroceryList(): GroceryItem[] {
 
 export const GROCERY_CHANGE_EVENT = "sangini-grocery-changed";
 
-export function saveGroceryList(items: GroceryItem[]): void {
+export function saveGroceryList(
+  ctx: StorageOperationContext,
+  items: GroceryItem[]
+): void {
+  const validCtx = assertValidStorageOperationContext(ctx);
   try {
-    writeNamespacedItem("groceryList", JSON.stringify(items));
-    if (typeof window !== "undefined") {
+    const ok = writeScopedItem("groceryList", validCtx, JSON.stringify(items));
+    if (ok && typeof window !== "undefined") {
       window.dispatchEvent(new CustomEvent(GROCERY_CHANGE_EVENT));
     }
   } catch {
@@ -48,6 +57,7 @@ export function countPendingGroceryItems(items: GroceryItem[]): number {
 
 /** Add ingredient names with case-insensitive deduplication (strictly immutable) */
 export function addIngredientsToGroceryList(
+  ctx: StorageOperationContext,
   current: GroceryItem[],
   ingredients: string[],
   sourceDish?: string
@@ -83,13 +93,16 @@ export function addIngredientsToGroceryList(
     addedCount += 1;
   }
 
-  saveGroceryList(next);
+  saveGroceryList(ctx, next);
   return { items: next, addedCount };
 }
 
-export function loadMealPlan(): Record<string, PlannedMealEntry> {
+export function loadMealPlan(
+  ctx: StorageOperationContext
+): Record<string, PlannedMealEntry> {
+  const validCtx = assertValidStorageOperationContext(ctx);
   try {
-    const raw = readNamespacedItem("mealPlan");
+    const raw = readScopedItem("mealPlan", validCtx);
     if (!raw) return {};
     const parsed = JSON.parse(raw);
     return parsed && typeof parsed === "object" && !Array.isArray(parsed)
@@ -100,9 +113,13 @@ export function loadMealPlan(): Record<string, PlannedMealEntry> {
   }
 }
 
-export function saveMealPlan(plan: Record<string, PlannedMealEntry>): void {
+export function saveMealPlan(
+  ctx: StorageOperationContext,
+  plan: Record<string, PlannedMealEntry>
+): void {
+  const validCtx = assertValidStorageOperationContext(ctx);
   try {
-    writeNamespacedItem("mealPlan", JSON.stringify(plan));
+    writeScopedItem("mealPlan", validCtx, JSON.stringify(plan));
   } catch {
     // ignore quota errors
   }

@@ -57,7 +57,7 @@ const FOOD_TYPES: FoodTypeFilter[] = ["Veg", "Jain", "Swaminarayan", "Non-Veg"];
 
 export default function SmartRasoiPage() {
   const router = useRouter();
-  const { state, updateProfile, lockApp, postMealCheckInTest } = useSangini();
+  const { state, storageContext, updateProfile, lockApp, postMealCheckInTest } = useSangini();
   const todayIso = getTodayIsoDate();
   const cookedTodayNames = useMemo(
     () =>
@@ -110,8 +110,8 @@ export default function SmartRasoiPage() {
 
   useEffect(() => {
     const sync = () => {
-      setGroceryItems(loadGroceryList());
-      setMealPlan(loadMealPlan());
+      setGroceryItems(loadGroceryList(storageContext));
+      setMealPlan(loadMealPlan(storageContext));
     };
     sync();
     if (typeof window !== "undefined" && window.location.hash === "#grocery-list") {
@@ -123,7 +123,7 @@ export default function SmartRasoiPage() {
       window.removeEventListener(MODE_CHANGE_EVENT, sync);
       window.removeEventListener(GROCERY_CHANGE_EVENT, sync);
     };
-  }, []);
+  }, [storageContext]);
 
   // Support deep linking from Chat Meal Reminder Card (/rasoi?meal=breakfast&day=1)
   useEffect(() => {
@@ -228,7 +228,7 @@ export default function SmartRasoiPage() {
       showToast(`Saved ${selectedDish.shortName} to meal plan`);
     }
     setMealPlan(next);
-    saveMealPlan(next);
+    saveMealPlan(storageContext, next);
     incrementUserAction();
   };
 
@@ -238,6 +238,7 @@ export default function SmartRasoiPage() {
       .map((s) => s.trim())
       .filter(Boolean);
     const { items, addedCount } = addIngredientsToGroceryList(
+      storageContext,
       groceryItems,
       parsedIngs,
       selectedDish.shortName
@@ -277,7 +278,7 @@ export default function SmartRasoiPage() {
       ];
     }
     setGroceryItems(next);
-    saveGroceryList(next);
+    saveGroceryList(storageContext, next);
     setNewGroceryName("");
     setNewGroceryQty("1");
   };
@@ -287,19 +288,19 @@ export default function SmartRasoiPage() {
       i.id === id ? { ...i, purchased: !i.purchased } : i
     );
     setGroceryItems(next);
-    saveGroceryList(next);
+    saveGroceryList(storageContext, next);
   };
 
   const handleEditGroceryQty = (id: string, qty: string) => {
     const next = groceryItems.map((i) => (i.id === id ? { ...i, quantity: qty } : i));
     setGroceryItems(next);
-    saveGroceryList(next);
+    saveGroceryList(storageContext, next);
   };
 
   const handleRemoveGrocery = (id: string) => {
     const next = groceryItems.filter((i) => i.id !== id);
     setGroceryItems(next);
-    saveGroceryList(next);
+    saveGroceryList(storageContext, next);
   };
 
   const handleSendPoll = () => {
@@ -946,7 +947,7 @@ export default function SmartRasoiPage() {
                   onClick={() => {
                     const remaining = groceryItems.filter((i) => !i.purchased);
                     setGroceryItems(remaining);
-                    saveGroceryList(remaining);
+                    saveGroceryList(storageContext, remaining);
                   }}
                   className="min-h-[36px] w-full rounded-xl bg-surface-container text-xs font-semibold text-on-surface-variant"
                 >

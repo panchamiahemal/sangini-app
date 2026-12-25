@@ -8,6 +8,7 @@ import {
   recordFailedPinAttempt,
   writePinLockState,
 } from "@/lib/pinLock";
+import { UNAUTH_LOCAL_STORAGE_CONTEXT } from "@/lib/auth/storageContext";
 import { setActiveStorageMode, writeNamespacedItem } from "@/lib/persistence";
 
 function createMemoryStorage() {
@@ -36,21 +37,21 @@ describe("Phase 2.1.2 — PIN cooldown persistence & expiry reset", () => {
 
   it("Test A: four incorrect attempts do not trigger cooldown", () => {
     const t0 = 1_700_000_000_000;
-    let state = readPinLockState(t0);
+    let state = readPinLockState(UNAUTH_LOCAL_STORAGE_CONTEXT, t0);
     for (let i = 1; i <= 4; i++) {
       const res = recordFailedPinAttempt(state, t0);
       expect(res.triggeredCooldown).toBe(false);
       expect(res.next.failedAttempts).toBe(i);
       expect(res.next.cooldownUntil).toBe(0);
       state = res.next;
-      writePinLockState(state);
+      writePinLockState(UNAUTH_LOCAL_STORAGE_CONTEXT, state);
     }
     expect(computeRemainingCooldownSeconds(state.cooldownUntil, t0)).toBe(0);
   });
 
   it("Test B: fifth incorrect attempt triggers exactly the configured 30s cooldown", () => {
     const t0 = 1_700_000_000_000;
-    let state = readPinLockState(t0);
+    let state = readPinLockState(UNAUTH_LOCAL_STORAGE_CONTEXT, t0);
     for (let i = 0; i < PIN_MAX_FAILED_ATTEMPTS - 1; i++) {
       state = recordFailedPinAttempt(state, t0).next;
     }
@@ -63,11 +64,11 @@ describe("Phase 2.1.2 — PIN cooldown persistence & expiry reset", () => {
 
   it("Test C: reload while cooldown is active retains remaining cooldown", () => {
     const t0 = 1_700_000_000_000;
-    writePinLockState({
+    writePinLockState(UNAUTH_LOCAL_STORAGE_CONTEXT, {
       failedAttempts: 5,
       cooldownUntil: t0 + PIN_COOLDOWN_MS,
     });
-    const reloaded = readPinLockState(t0 + 12_000);
+    const reloaded = readPinLockState(UNAUTH_LOCAL_STORAGE_CONTEXT, t0 + 12_000);
     expect(reloaded.failedAttempts).toBe(5);
     expect(reloaded.cooldownUntil).toBe(t0 + PIN_COOLDOWN_MS);
     expect(computeRemainingCooldownSeconds(reloaded.cooldownUntil, t0 + 12_000)).toBe(18);
@@ -75,16 +76,16 @@ describe("Phase 2.1.2 — PIN cooldown persistence & expiry reset", () => {
 
   it("Test D: reload after cooldown expiry resets BOTH failedAttempts and cooldownUntil to zero", () => {
     const t0 = 1_700_000_000_000;
-    writePinLockState({
+    writePinLockState(UNAUTH_LOCAL_STORAGE_CONTEXT, {
       failedAttempts: 5,
       cooldownUntil: t0 + PIN_COOLDOWN_MS,
     });
-    const afterExpiry = readPinLockState(t0 + PIN_COOLDOWN_MS + 1);
+    const afterExpiry = readPinLockState(UNAUTH_LOCAL_STORAGE_CONTEXT, t0 + PIN_COOLDOWN_MS + 1);
     expect(afterExpiry.failedAttempts).toBe(0);
     expect(afterExpiry.cooldownUntil).toBe(0);
 
     // Persisted record is cleared too so subsequent reads stay reset
-    const reread = readPinLockState(t0 + PIN_COOLDOWN_MS + 5_000);
+    const reread = readPinLockState(UNAUTH_LOCAL_STORAGE_CONTEXT, t0 + PIN_COOLDOWN_MS + 5_000);
     expect(reread).toEqual({ failedAttempts: 0, cooldownUntil: 0 });
   });
 
@@ -102,9 +103,12 @@ describe("Phase 2.1.2 — PIN cooldown persistence & expiry reset", () => {
 
   it("Test F: clearPinLockState resets attempts and cooldown cleanly on unlock", () => {
     const t0 = 1_700_000_000_000;
-    writePinLockState({ failedAttempts: 4, cooldownUntil: 0 });
-    clearPinLockState();
-    expect(readPinLockState(t0)).toEqual({ failedAttempts: 0, cooldownUntil: 0 });
+    writePinLockState(UNAUTH_LOCAL_STORAGE_CONTEXT, { failedAttempts: 4, cooldownUntil: 0 });
+    clearPinLockState(UNAUTH_LOCAL_STORAGE_CONTEXT);
+    expect(readPinLockState(UNAUTH_LOCAL_STORAGE_CONTEXT, t0)).toEqual({
+      failedAttempts: 0,
+      cooldownUntil: 0,
+    });
   });
 
   it("Test G: corrupted or malformed persisted cooldown recovers safely without permanent lockout", () => {
@@ -118,7 +122,7 @@ describe("Phase 2.1.2 — PIN cooldown persistence & expiry reset", () => {
     ];
     for (const sample of corruptSamples) {
       writeNamespacedItem("pinLockState", sample);
-      const recovered = readPinLockState(t0);
+      const recovered = readPinLockState(UNAUTH_LOCAL_STORAGE_CONTEXT, t0);
       expect(recovered).toEqual({ failedAttempts: 0, cooldownUntil: 0 });
     }
   });

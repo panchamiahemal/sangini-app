@@ -1,7 +1,11 @@
 import {
-  readNamespacedItem,
-  removeNamespacedItem,
-  writeNamespacedItem,
+  assertValidStorageOperationContext,
+  type StorageOperationContext,
+} from "@/lib/auth/storageContext";
+import {
+  readScopedItem,
+  removeScopedItem,
+  writeScopedItem,
 } from "@/lib/persistence";
 
 export const PIN_MAX_FAILED_ATTEMPTS = 5;
@@ -120,27 +124,36 @@ export function recordFailedPinAttempt(
   };
 }
 
-export function readPinLockState(nowMs: number = Date.now()): PersistedPinLockState {
-  const raw = readNamespacedItem("pinLockState");
+export function readPinLockState(
+  ctx: StorageOperationContext,
+  nowMs: number = Date.now()
+): PersistedPinLockState {
+  const validCtx = assertValidStorageOperationContext(ctx);
+  const raw = readScopedItem("pinLockState", validCtx);
   const { state, needsPersist } = normalizePinLockState(raw, nowMs);
   if (needsPersist) {
     if (state.failedAttempts === 0 && state.cooldownUntil === 0) {
-      removeNamespacedItem("pinLockState");
+      removeScopedItem("pinLockState", validCtx);
     } else {
-      writeNamespacedItem("pinLockState", JSON.stringify(state));
+      writeScopedItem("pinLockState", validCtx, JSON.stringify(state));
     }
   }
   return state;
 }
 
-export function writePinLockState(next: PersistedPinLockState): void {
+export function writePinLockState(
+  ctx: StorageOperationContext,
+  next: PersistedPinLockState
+): void {
+  const validCtx = assertValidStorageOperationContext(ctx);
   if (next.failedAttempts === 0 && next.cooldownUntil === 0) {
-    removeNamespacedItem("pinLockState");
+    removeScopedItem("pinLockState", validCtx);
     return;
   }
-  writeNamespacedItem("pinLockState", JSON.stringify(next));
+  writeScopedItem("pinLockState", validCtx, JSON.stringify(next));
 }
 
-export function clearPinLockState(): void {
-  removeNamespacedItem("pinLockState");
+export function clearPinLockState(ctx: StorageOperationContext): void {
+  const validCtx = assertValidStorageOperationContext(ctx);
+  removeScopedItem("pinLockState", validCtx);
 }

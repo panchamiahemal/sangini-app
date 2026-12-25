@@ -231,6 +231,7 @@ function compressImageFile(
 export default function OrganizerPage() {
   const {
     state,
+    storageContext,
     addCoins,
     unlockBadge,
     addChatMessage,
@@ -263,13 +264,13 @@ export default function OrganizerPage() {
 
   useEffect(() => {
     void fetchVipStatus().then((vip) => setIsVip(vip));
-    setScansUsedToday(getDailyOrganizerUsage().count);
-    setHistory(getOrganizerHistory());
+    setScansUsedToday(getDailyOrganizerUsage(storageContext).count);
+    setHistory(getOrganizerHistory(storageContext));
 
     const handleDone = (ev: Event) => {
       const custom = ev as CustomEvent<OrganizerHistoryItem>;
-      setScansUsedToday(getDailyOrganizerUsage().count);
-      setHistory(getOrganizerHistory());
+      setScansUsedToday(getDailyOrganizerUsage(storageContext).count);
+      setHistory(getOrganizerHistory(storageContext));
       if (custom.detail) {
         setAfterImgError(false);
         setActiveResult(custom.detail);
@@ -279,13 +280,13 @@ export default function OrganizerPage() {
     };
 
     const handleLimit = () => {
-      setScansUsedToday(getDailyOrganizerUsage().count);
+      setScansUsedToday(getDailyOrganizerUsage(storageContext).count);
       setShowWarmLimitCard(true);
     };
 
     const syncStorage = () => {
-      setScansUsedToday(getDailyOrganizerUsage().count);
-      setHistory(getOrganizerHistory());
+      setScansUsedToday(getDailyOrganizerUsage(storageContext).count);
+      setHistory(getOrganizerHistory(storageContext));
     };
 
     window.addEventListener("sangini-organizer-done", handleDone);
@@ -297,7 +298,7 @@ export default function OrganizerPage() {
       window.removeEventListener(MODE_CHANGE_EVENT, syncStorage);
       cancelSpeech();
     };
-  }, []);
+  }, [storageContext]);
 
   useEffect(() => {
     if (!showAdModal || adSeconds <= 0) return;
@@ -342,7 +343,7 @@ export default function OrganizerPage() {
       isRealAi: false,
       imageSource: "sample",
     };
-    const nextHistory = saveOrganizerHistoryItem(item);
+    const nextHistory = saveOrganizerHistoryItem(storageContext, item);
     setHistory(nextHistory);
     setActiveResult(item);
     setViewMode("split");
@@ -371,7 +372,7 @@ export default function OrganizerPage() {
 
     const vipActive = await fetchVipStatus();
     setIsVip(vipActive);
-    const latestUsage = getDailyOrganizerUsage();
+    const latestUsage = getDailyOrganizerUsage(storageContext);
     setScansUsedToday(latestUsage.count);
     if (!vipActive && latestUsage.count >= MAX_DAILY_REAL_SCANS) {
       triggerWarmLimitNotice();
@@ -550,7 +551,7 @@ export default function OrganizerPage() {
   };
 
   const handleDeleteHistoryItem = (id: string) => {
-    const next = deleteOrganizerHistoryItem(id);
+    const next = deleteOrganizerHistoryItem(storageContext, id);
     setHistory(next);
     if (activeResult?.id === id) {
       setActiveResult(null);

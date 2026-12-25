@@ -78,6 +78,7 @@ export default function ProfilePage() {
   const router = useRouter();
   const {
     state,
+    storageContext,
     isDemoMode,
     updateProfile,
     updateMealReminder,
@@ -872,7 +873,7 @@ export default function ProfilePage() {
             <button
               type="button"
               onClick={() => {
-                resetRealScanLimit();
+                resetRealScanLimit(storageContext);
                 showToast("Daily AI Organizer limit reset (2 of 2 left).");
               }}
               className="flex min-h-[38px] w-full items-center justify-center gap-1.5 rounded-xl border border-primary/30 bg-mint-soft/70 text-xs font-semibold text-primary"

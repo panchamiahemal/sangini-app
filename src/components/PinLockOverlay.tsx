@@ -3,7 +3,8 @@
 import React, { useState, useEffect, useCallback } from "react";
 import { Lock, Delete } from "lucide-react";
 import { useSangini } from "@/lib/store";
-import { removeNamespacedItem } from "@/lib/persistence";
+import { removeScopedItem } from "@/lib/persistence";
+import { validateStorageOperationContext } from "@/lib/auth/storageContext";
 import {
   clearPinLockState,
   computeRemainingCooldownSeconds,
@@ -13,7 +14,7 @@ import {
 } from "@/lib/pinLock";
 
 export function PinLockOverlay() {
-  const { isLocked, isDemoMode, unlockApp, resetDemoData, exitDemoMode } =
+  const { isLocked, isDemoMode, storageContext, unlockApp, resetDemoData, exitDemoMode } =
     useSangini();
   const [pin, setPin] = useState("");
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -25,7 +26,7 @@ export function PinLockOverlay() {
 
   const syncFromStorage = useCallback(() => {
     const current = Date.now();
-    const saved = readPinLockState(current);
+    const saved = readPinLockState(storageContext, current);
     setFailedAttempts(saved.failedAttempts);
     setCooldownUntil(saved.cooldownUntil);
     setNowMs(current);
@@ -34,7 +35,7 @@ export function PinLockOverlay() {
         prev && prev.includes("Too many attempts") ? null : prev
       );
     }
-  }, []);
+  }, [storageContext]);
 
   // Hydrate persisted cooldown on mount / lock change (survives page reload)
   useEffect(() => {
@@ -65,21 +66,21 @@ export function PinLockOverlay() {
       const current = Date.now();
       setNowMs(current);
       if (current >= cooldownUntil) {
-        clearPinLockState();
+        clearPinLockState(storageContext);
         setCooldownUntil(0);
         setFailedAttempts(0);
         setErrorMsg(null);
       }
     }, 500);
     return () => clearInterval(id);
-  }, [cooldownUntil]);
+  }, [cooldownUntil, storageContext]);
 
   if (!isLocked) return null;
 
   const handleDigit = (digit: string) => {
     if (pin.length >= 4) return;
     const current = Date.now();
-    const persisted = readPinLockState(current);
+    const persisted = readPinLockState(storageContext, current);
     if (computeRemainingCooldownSeconds(persisted.cooldownUntil, current) > 0) {
       setFailedAttempts(persisted.failedAttempts);
       setCooldownUntil(persisted.cooldownUntil);
@@ -98,7 +99,7 @@ export function PinLockOverlay() {
           persisted,
           current
         );
-        writePinLockState(updated);
+        writePinLockState(storageContext, updated);
         setFailedAttempts(updated.failedAttempts);
         setCooldownUntil(updated.cooldownUntil);
         setNowMs(current);
@@ -115,7 +116,7 @@ export function PinLockOverlay() {
         setFailedAttempts(0);
         setCooldownUntil(0);
         setErrorMsg(null);
-        clearPinLockState();
+        clearPinLockState(storageContext);
       }
     }
   };
@@ -127,20 +128,26 @@ export function PinLockOverlay() {
   };
 
   const handleRecovery = () => {
-    if (isDemoMode) {
+    const validated = validateStorageOperationContext(storageContext);
+    if (!validated.ok) {
+      setErrorMsg("Unable to reset local lock safely because account scope is invalid.");
+      return;
+    }
+    const validCtx = validated.context;
+    if (validCtx.kind === "demo" || isDemoMode) {
       if (window.confirm("Reset Demo Mode data and unlock?")) {
         resetDemoData();
         exitDemoMode();
       }
       return;
     }
-    if (
-      window.confirm(
-        "Remove the local privacy PIN and clear personal browser storage on this device?"
-      )
-    ) {
-      removeNamespacedItem("mainState", "normal");
-      clearPinLockState();
+    const promptText =
+      validCtx.kind === "account"
+        ? "Remove the local privacy PIN and clear saved browser data for this account only on this device?"
+        : "Remove the local privacy PIN and clear legacy unscoped browser storage on this device?";
+    if (window.confirm(promptText)) {
+      removeScopedItem("mainState", validCtx);
+      clearPinLockState(validCtx);
       window.location.href = "/";
     }
   };

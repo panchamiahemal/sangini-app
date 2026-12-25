@@ -12,7 +12,14 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 export async function POST(req: NextRequest) {
-  const expectedOrigin = getAppOrigin() || req.nextUrl.origin;
+  const configuredOrigin = getAppOrigin();
+  if (!configuredOrigin && process.env.NODE_ENV === "production") {
+    return NextResponse.json(
+      { ok: false, revoked: false, error: "service_unavailable" },
+      { status: 503, headers: { "Cache-Control": "no-store" } }
+    );
+  }
+  const expectedOrigin = configuredOrigin || req.nextUrl.origin;
   if (!verifySameOriginCsrf(req.headers, expectedOrigin)) {
     return NextResponse.json(
       { ok: false, error: "invalid_origin" },

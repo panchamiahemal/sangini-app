@@ -5,6 +5,13 @@
  * backup-before-delete, ambiguous-data quarantine, and wraps app-wide keys.
  */
 
+import {
+  validatePersonalStorageContext,
+  validateStorageOperationContext,
+  type PersonalStorageContext,
+  type StorageOperationContext,
+} from "@/lib/auth/storageContext";
+
 export type StorageMode = "normal" | "demo";
 
 export const ACTIVE_MODE_KEY = "sangini_active_mode";
@@ -364,6 +371,144 @@ export function removeNamespacedItem(
     // ignore errors
     return false;
   }
+}
+
+/**
+ * Strictly resolve a key for an authenticated account or Demo Mode.
+ * - Rejects missing, null, undefined, `unauth_local`, and malformed `accountId` values.
+ * - NEVER falls back to unscoped `STORAGE_KEYS[key].normal`.
+ */
+export function resolvePersonalStorageKeyResult(
+  key: NamespacedKey,
+  ctx: PersonalStorageContext | null | undefined
+): ResolveStorageKeyResult {
+  const validated = validatePersonalStorageContext(ctx);
+  if (!validated.ok) {
+    return { ok: false, error: validated.error };
+  }
+  if (validated.context.kind === "demo") {
+    return { ok: true, storageKey: STORAGE_KEYS[key].demo };
+  }
+  return resolveStorageKeyResult(key, "normal", validated.context.accountId);
+}
+
+/**
+ * Strictly resolve a key for an explicit `StorageOperationContext`.
+ * - `{ kind: "demo" }` -> `STORAGE_KEYS[key].demo`.
+ * - `{ kind: "account"; accountId }` -> `sangini_acct_<id>_<normalKey>` (fails closed on invalid ID).
+ * - `{ kind: "unauth_local" }` -> explicit pre-Stage-3.4.4 unauthenticated prototype key only.
+ * - Missing/null/undefined/invalid -> fails closed (`invalid_account_scope`).
+ */
+export function resolveStorageOperationKeyResult(
+  key: NamespacedKey,
+  ctx: StorageOperationContext | null | undefined
+): ResolveStorageKeyResult {
+  const validated = validateStorageOperationContext(ctx);
+  if (!validated.ok) {
+    return { ok: false, error: validated.error };
+  }
+  if (validated.context.kind === "demo") {
+    return { ok: true, storageKey: STORAGE_KEYS[key].demo };
+  }
+  if (validated.context.kind === "account") {
+    return resolveStorageKeyResult(key, "normal", validated.context.accountId);
+  }
+  return { ok: true, storageKey: STORAGE_KEYS[key].normal };
+}
+
+export function readPersonalItemStrict(
+  key: NamespacedKey,
+  ctx: PersonalStorageContext | null | undefined
+): StorageOpResult<string | null> {
+  if (typeof window === "undefined") {
+    return { ok: true, value: null };
+  }
+  const resolved = resolvePersonalStorageKeyResult(key, ctx);
+  if (!resolved.ok) {
+    return { ok: false, error: resolved.error };
+  }
+  return safeGetItem(resolved.storageKey);
+}
+
+export function readScopedItemStrict(
+  key: NamespacedKey,
+  ctx: StorageOperationContext | null | undefined
+): StorageOpResult<string | null> {
+  if (typeof window === "undefined") {
+    return { ok: true, value: null };
+  }
+  const resolved = resolveStorageOperationKeyResult(key, ctx);
+  if (!resolved.ok) {
+    return { ok: false, error: resolved.error };
+  }
+  return safeGetItem(resolved.storageKey);
+}
+
+export function readScopedItem(
+  key: NamespacedKey,
+  ctx: StorageOperationContext | null | undefined
+): string | null {
+  const res = readScopedItemStrict(key, ctx);
+  return res.ok ? (res.value ?? null) : null;
+}
+
+export function writeScopedItem(
+  key: NamespacedKey,
+  ctx: StorageOperationContext | null | undefined,
+  value: string
+): boolean {
+  if (typeof window === "undefined") return false;
+  const resolved = resolveStorageOperationKeyResult(key, ctx);
+  if (!resolved.ok) {
+    return false;
+  }
+  try {
+    window.localStorage.setItem(resolved.storageKey, value);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function removeScopedItem(
+  key: NamespacedKey,
+  ctx: StorageOperationContext | null | undefined
+): boolean {
+  if (typeof window === "undefined") return false;
+  const resolved = resolveStorageOperationKeyResult(key, ctx);
+  if (!resolved.ok) {
+    return false;
+  }
+  try {
+    window.localStorage.removeItem(resolved.storageKey);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Safely clear ONLY Demo Mode keys (`STORAGE_KEYS.*.demo`).
+ * Never requires `sessionStorage` to authorize normal/account storage and NEVER touches
+ * any `sangini_acct_*` or unscoped normal keys.
+ */
+export function clearDemoContextOnly(ctx: PersonalStorageContext): boolean {
+  if (!ctx || ctx.kind !== "demo") {
+    return false;
+  }
+  let allOk = true;
+  for (const k of ALL_NAMESPACED_KEYS) {
+    const resolved = resolvePersonalStorageKeyResult(k, ctx);
+    if (!resolved.ok) {
+      allOk = false;
+      continue;
+    }
+    const res = removeAndVerifyItem(resolved.storageKey);
+    if (!res.ok) {
+      allOk = false;
+    }
+  }
+  return allOk;
 }
 
 /**
