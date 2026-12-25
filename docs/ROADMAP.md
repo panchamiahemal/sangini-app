@@ -1,6 +1,6 @@
 # Sangini — Roadmap
 
-> Items are only marked **Completed** once implemented and validated with passing type-check and production build. **Phase 3** product direction and **TiDB Cloud Starter (`v8.5.3`)** identity database are approved: Stages 3.1–3.2 are implemented and migrated (`dfd31de`), Stage 3.3 is committed (`b47a73a`, pending CI/review closeout), and Stage 3.4 has not started. Later phases (**Phase 4**, **Phase 5**, and **Future**) remain proposed and subject to further approval.
+> Items are only marked **Completed** once implemented and validated with passing type-check and production build. **Phase 3** product direction and **TiDB Cloud Starter (`v8.5.3`)** identity database are approved: Stages 3.1–3.3 are completed and migrated (`dfd31de`, `b47a73a`), **Stages 3.4.2–3.4.6 are completed and merged on `main` (`8af54d6`, CI run `51844770924` passed)**, and the **Stage 3.5 Release Readiness Audit** verdict is **`READY WITH CONDITIONS`**. **`HOUSEHOLD_ACCESS_ENABLED_FOR_AUTH` remains `false`** pending remaining live browser checks and separate explicit owner activation approval. Later phases (**Phase 4**, **Phase 5**, and **Future**) remain proposed and subject to further approval.
 
 ## Completed
 - **Pre-Phase-1 Working Prototype (2026-12-20 – 2026-12-21):** Chat, 7-day seasonal Rasoi, Ghar Hisab with vendor CRUD & bill split, Room Organizer with AI vision/After image & history, Mera Hunar 24h stories, Rewards, Guide, Family Taste Vault, 6-accordion Profile.
@@ -27,7 +27,7 @@
 ## Upcoming & Proposed Future Phases *(Not Yet Implemented)*
 
 ### Phase 3 — Authentication-Ready Onboarding & Local Account Isolation
-**Status: In Progress (Stages 3.1–3.2 Completed & Migrated; Stage 3.3 Committed `b47a73a`; Stage 3.4 Not Started)**
+**Status: In Progress — Release Gate CLOSED (`HOUSEHOLD_ACCESS_ENABLED_FOR_AUTH = false`; Stages 3.1–3.4.6 Completed on `main` `8af54d6`; Stage 3.5 Audit: `READY WITH CONDITIONS`)**
 
 #### Stage 3.1 — Identity Registry & Authentication Architecture
 **Status: Approved (`559b8bd`)**
@@ -39,7 +39,7 @@
 - Live TiDB migration executed and verified (`sangini_identity`, TiDB `v8.5.3`, 0 rows, `CHECK` disabled so app-side enforcement mandatory).
 
 #### Stage 3.3 — Mandatory Mobile Number Registration & Account Activation
-**Status: Committed (`b47a73a`) — Pending CI & Final Closeout; Release-Gated on Stage 3.4**
+**Status: Completed & Approved (`b47a73a` — CI Passed; Release-Gated on Stage 3.4)**
 - Implemented `src/lib/auth/mobile.ts`, `registerAccountMobile()` (`src/lib/auth/accounts.ts`), `POST /api/auth/mobile`, Gujarati-first `/auth` mobile registration screen, and `src/__tests__/stage-3-3-mobile-registration.test.ts`.
 - Normalises Indian mobile numbers to `+91XXXXXXXXXX`, enforces global uniqueness via TiDB `uk_accounts_mobile_normalized` (error `1062`), transitions `pending_mobile` → `active` atomically and idempotently, and prevents overwriting existing numbers or reactivating `disabled` accounts.
 - **No OTP verification:** A **registered** mobile number is **not** a **verified** mobile number (`mobile_verified_at` stays `NULL`).
@@ -56,13 +56,22 @@ Authentication & mobile activation must precede the existing first-time user onb
 - Do **not** reintroduce mandatory family, vendor, expense, or food-preference setup during registration (food preferences remain progressively collected through Rasoi).
 - Returning users must not be forced through first-time onboarding again.
 
-#### Stage 3.4 — Account-Scoped Local Data Isolation
-- Wire the existing optional `accountId` persistence scope (`src/lib/persistence.ts`) to the authenticated Sangini account ID.
-- All personal household and application data remains **local-first** (no household-data cloud database or automatic sync in Phase 3).
-- Account switching and logout must lock the previous workspace and prevent cross-account exposure.
-- Logout must **not** delete local data; returning to the same account on the same device restores its existing local workspace.
-- A new device starts with an empty local workspace (no cross-device sync).
-- Offline functionality must **not** bypass authentication; preserve PWA offline functionality without exposing another account's data.
+#### Stage 3.4 — Account-Scoped Local Data Isolation, Live Acceptance & Security Hardening
+**Status: Completed on `main` (`69a07f0`, `5cde801`, `97ff6a3`, `931dd84`, `8af54d6`); Release Gate CLOSED (`HOUSEHOLD_ACCESS_ENABLED_FOR_AUTH = false`)**
+- **Stage 3.4.2 (`69a07f0`, PR #1):** Explicit `PersonalStorageContext` / `StorageOperationContext`, fail-closed scoping across all 7 personal storage modules, non-destructive clean-start verification for account/demo startup, epoch-guarded `workspaceTransition.ts`.
+- **Stage 3.4.3 (`5cde801`, PR #2):** Strict `authBootstrap.ts` state machine (`GET /api/auth/me` online identity authority), cross-tab `ACCOUNT_CHANGED`/`AUTH_LOGOUT`/`SESSION_EXPIRED` handling, persistent Gujarati offline-session banner (`PwaManager`), route/auth-guarded `LegacyQuarantineBanner`, and hardened `public/sw.js` (`v2`, `/offline` fallback, `PURGE_HTML_CACHE`).
+- **Stage 3.4.4 (`97ff6a3`, PR #3):** Synchronous `storageContextRef`/`authSnapshotRef` lock hardening, logout online re-validation, `/offline` UX fix (removed misleading `/home`, `/rasoi`, `/hisab` links), and 8 acceptance tests (incl. `node:vm` SW execution & 7-module A/B isolation).
+- **Stage 3.4.5 (`931dd84`, PR #4):** Fixed Upstash REST API contract to official `POST ${url}` command-array syntax (`["EVAL", ...]`, `["SET", ...]`). Live production acceptance on `https://sangini-app.vercel.app` **PASSED** for Google OAuth (`S256` PKCE + `__Host-sangini_oauth_bind`), mandatory mobile registration (`mobile_verified_at = NULL`), duplicate mobile rejection, SHA-256 session lifecycle & logout revocation, release gate (`307` / `403`), and exact transactional TiDB cleanup (`accounts: 0`, `auth_sessions: 0`).
+- **Stage 3.4.6 (`8af54d6`, CI run `51844770924` passed):** Single shared strict HTTPS `getRedisRestConfig()` validator across `redisAtomic.ts`, `oauthRedis.ts`, and `env.ts`; removed all `req.nextUrl.origin` fallbacks from Google OAuth start/callback routes (`503` JSON `no-store` fail-closed); upgraded CI Redis proxy to HTTPS (`NODE_EXTRA_CA_CERTS`); added 7 security regression tests (`24/24` files, `193/193` tests).
+
+#### Stage 3.5 — Release Readiness Audit
+**Status: Completed (Audit Only — Verdict: `READY WITH CONDITIONS`; `HOUSEHOLD_ACCESS_ENABLED_FOR_AUTH = false`)**
+- Remaining release blockers before general/controlled household-access activation:
+  - Interactive live OAuth re-test specifically on `8af54d6` (**NOT RUN**; prior full live pass on `931dd84`).
+  - Manual real-browser Chrome checks: Offline reload & `sangini-pwa-v2` Cache Storage (**BLOCKED** by tool policy), `bfcache` `pageshow.persisted` (**NOT RUN**), and 2-tab logout/`ACCOUNT_CHANGED` sync (**NOT RUN**).
+  - Controlled Account A/B household workspace switching smoke test & rollback plan (**BLOCKED** while gate is `false`).
+  - Option 3 post-activation onboarding check and separate explicit owner activation approval.
+- All personal household data remains **local-first** (no cloud household-data database or sync in Phase 3); logout locks without deleting local data.
 - Clearly communicate that local data may be lost if browser storage or the device is lost or cleared.
 - Do **not** add cloud backup or household-data synchronization in Phase 3.
 
