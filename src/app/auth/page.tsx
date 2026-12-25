@@ -1,5 +1,9 @@
 "use client";
 
+import {
+  broadcastAuthSyncEvent,
+  requestServiceWorkerPurgeHtmlCache,
+} from "@/lib/auth/authBootstrap";
 import React, { Suspense, useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import {
@@ -170,6 +174,8 @@ function AuthPageContent() {
         return;
       }
 
+      broadcastAuthSyncEvent("AUTH_LOGOUT");
+      requestServiceWorkerPurgeHtmlCache();
       setMobileInput("");
       setMobileError(null);
       setMobileSuccess(null);

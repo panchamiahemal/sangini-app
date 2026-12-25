@@ -1,27 +1,21 @@
 /**
- * Sangini Offline-First Service Worker (versioned cache).
+ * Sangini Offline-First Service Worker (Stage 3.4.3 security-hardened).
  *
  * Security & correctness rules:
  *  - Versioned cache name; old `sangini-pwa-*` caches deleted on activate.
  *  - Never caches non-GET requests (POST/PUT/DELETE).
- *  - Never caches `/api/*` (VIP auth, session checks, Organizer AI, Redis).
- *  - Never caches failed, non-200, or opaque responses.
- *  - Same-origin app shell routes, static JS/CSS chunks, icons & images load offline
- *    after the user visits Sangini online at least once.
+ *  - Never caches `/api/*` (auth/session checks, VIP auth, Organizer AI, Redis).
+ *  - Never caches `/auth` or household HTML navigations (prevents offline auth bypass).
+ *  - Offline navigation falls back strictly to `/offline` (never cached `/home`).
+ *  - Handles `PURGE_HTML_CACHE` messages on logout / account switch.
+ *  - Static JS/CSS chunks, icons, manifest & images stay fast and offline-ready.
  */
 
 const CACHE_PREFIX = "sangini-pwa-";
-const CACHE_VERSION = "v1";
+const CACHE_VERSION = "v2";
 const CACHE_NAME = `${CACHE_PREFIX}${CACHE_VERSION}`;
 
 const APP_SHELL_URLS = [
-  "/",
-  "/home",
-  "/rasoi",
-  "/hisab",
-  "/chat",
-  "/earning",
-  "/profile",
   "/offline",
   "/manifest.json",
   "/icon-192.svg",
@@ -76,6 +70,34 @@ self.addEventListener("activate", (event) => {
   );
 });
 
+self.addEventListener("message", (event) => {
+  if (event.data && event.data.type === "PURGE_HTML_CACHE") {
+    event.waitUntil(
+      caches.open(CACHE_NAME).then(async (cache) => {
+        const requests = await cache.keys();
+        await Promise.all(
+          requests
+            .filter((req) => {
+              const u = new URL(req.url);
+              if (u.pathname === "/offline") return false;
+              const isStatic =
+                u.pathname.startsWith("/_next/static/") ||
+                u.pathname.startsWith("/images/") ||
+                u.pathname.endsWith(".svg") ||
+                u.pathname.endsWith(".png") ||
+                u.pathname.endsWith(".jpg") ||
+                u.pathname.endsWith(".webp") ||
+                u.pathname.endsWith(".woff2") ||
+                u.pathname === "/manifest.json";
+              return !isStatic;
+            })
+            .map((req) => cache.delete(req))
+        );
+      })
+    );
+  }
+});
+
 self.addEventListener("fetch", (event) => {
   const { request } = event;
 
@@ -85,10 +107,10 @@ self.addEventListener("fetch", (event) => {
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
 
-  // Never cache VIP auth, session-sensitive, AI, or any /api/* routes
+  // Never cache VIP auth, /api/auth/me, session-sensitive, AI, or any /api/* routes
   if (url.pathname.startsWith("/api/")) {
     event.respondWith(
-      fetch(request).catch(
+      fetch(request, { cache: "no-store" }).catch(
         () =>
           new Response(
             JSON.stringify({
@@ -98,7 +120,10 @@ self.addEventListener("fetch", (event) => {
             }),
             {
               status: 503,
-              headers: { "Content-Type": "application/json" },
+              headers: {
+                "Content-Type": "application/json",
+                "Cache-Control": "no-store",
+              },
             }
           )
       )
@@ -106,25 +131,19 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  // HTML navigations: network-first, updating cache on 200 OK; offline fallback chain
+  // HTML navigations: NEVER cache household routes or /auth (prevents offline auth bypass).
+  // Offline fallback goes strictly to /offline.
   if (request.mode === "navigate") {
     event.respondWith(
       (async () => {
-        const cache = await caches.open(CACHE_NAME);
         try {
-          const networkRes = await fetch(request);
-          if (isCacheableResponse(networkRes)) {
-            cache.put(url.pathname, networkRes.clone()).catch(() => undefined);
-          }
-          return networkRes;
+          return await fetch(request, { cache: "no-store" });
         } catch {
-          const cachedRoute =
-            (await cache.match(url.pathname)) ||
-            (await cache.match("/home")) ||
-            (await cache.match("/offline"));
-          if (cachedRoute) return cachedRoute;
+          const cache = await caches.open(CACHE_NAME);
+          const offlineFallback = await cache.match("/offline");
+          if (offlineFallback) return offlineFallback;
           return new Response(
-            "Sangini needs an internet connection for its first load.",
+            "Sangini needs an internet connection to verify your account and load.",
             { status: 503, headers: { "Content-Type": "text/plain; charset=utf-8" } }
           );
         }
