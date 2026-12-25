@@ -1,6 +1,6 @@
 # Sangini — Roadmap
 
-> Items are only marked **Completed** once implemented and validated with passing type-check and production build. **Phase 3** product direction and **TiDB Cloud Starter (`v8.5.3`)** identity database are approved: Stages 3.1–3.3 are completed and migrated (`dfd31de`, `b47a73a`), **Stages 3.4.2–3.4.6 are completed and merged on `main` (`8af54d6`, CI run `51844770924` passed)**, and the **Stage 3.5 Release Readiness Audit** verdict is **`READY WITH CONDITIONS`**. **`HOUSEHOLD_ACCESS_ENABLED_FOR_AUTH` remains `false`** pending remaining live browser checks and separate explicit owner activation approval. Later phases (**Phase 4**, **Phase 5**, and **Future**) remain proposed and subject to further approval.
+> Items are only marked **Completed** once implemented and validated with passing type-check and production build. **Phase 3** product direction and **TiDB Cloud Starter (`v8.5.3`)** identity database are approved: Stages 3.1–3.5.3 are implemented on `main`, and **Stage 3.5.3** enabled controlled household access (`HOUSEHOLD_ACCESS_ENABLED_FOR_AUTH = true` for `active` accounts only; `pending_mobile`, `disabled`, invalid, expired, and revoked sessions remain blocked). Manual Chrome checks (`offline`/Cache Storage, `bfcache`, 2-tab logout) remain pending post-activation verification. Later phases (**Phase 4**, **Phase 5**, and **Future**) remain proposed and subject to further approval.
 
 ## Completed
 - **Pre-Phase-1 Working Prototype (2026-12-20 – 2026-12-21):** Chat, 7-day seasonal Rasoi, Ghar Hisab with vendor CRUD & bill split, Room Organizer with AI vision/After image & history, Mera Hunar 24h stories, Rewards, Guide, Family Taste Vault, 6-accordion Profile.
@@ -27,7 +27,7 @@
 ## Upcoming & Proposed Future Phases *(Not Yet Implemented)*
 
 ### Phase 3 — Authentication-Ready Onboarding & Local Account Isolation
-**Status: In Progress — Release Gate CLOSED (`HOUSEHOLD_ACCESS_ENABLED_FOR_AUTH = false`; Stages 3.1–3.4.6 Completed on `main` `8af54d6`; Stage 3.5 Audit: `READY WITH CONDITIONS`)**
+**Status: Controlled Activation Enabled (Stage 3.5.3 — `HOUSEHOLD_ACCESS_ENABLED_FOR_AUTH = true`, `active` accounts only; Kill-Switch Ready)**
 
 #### Stage 3.1 — Identity Registry & Authentication Architecture
 **Status: Approved (`559b8bd`)**
@@ -64,8 +64,11 @@ Authentication & mobile activation must precede the existing first-time user onb
 - **Stage 3.4.5 (`931dd84`, PR #4):** Fixed Upstash REST API contract to official `POST ${url}` command-array syntax (`["EVAL", ...]`, `["SET", ...]`). Live production acceptance on `https://sangini-app.vercel.app` **PASSED** for Google OAuth (`S256` PKCE + `__Host-sangini_oauth_bind`), mandatory mobile registration (`mobile_verified_at = NULL`), duplicate mobile rejection, SHA-256 session lifecycle & logout revocation, release gate (`307` / `403`), and exact transactional TiDB cleanup (`accounts: 0`, `auth_sessions: 0`).
 - **Stage 3.4.6 (`8af54d6`, CI run `51844770924` passed):** Single shared strict HTTPS `getRedisRestConfig()` validator across `redisAtomic.ts`, `oauthRedis.ts`, and `env.ts`; removed all `req.nextUrl.origin` fallbacks from Google OAuth start/callback routes (`503` JSON `no-store` fail-closed); upgraded CI Redis proxy to HTTPS (`NODE_EXTRA_CA_CERTS`); added 7 security regression tests (`24/24` files, `193/193` tests).
 
-#### Stage 3.5 — Release Readiness Audit
-**Status: Completed (Audit Only — Verdict: `READY WITH CONDITIONS`; `HOUSEHOLD_ACCESS_ENABLED_FOR_AUTH = false`)**
+#### Stage 3.5.3 — Controlled Household Access Activation
+**Status: Activated (Owner Approved — `HOUSEHOLD_ACCESS_ENABLED_FOR_AUTH = true` for `active` accounts only)**
+- Enabled `HOUSEHOLD_ACCESS_ENABLED_FOR_AUTH = true`, added online active-only session validation on `POST /api/organize` when a session cookie is present, updated `/api/auth/me` & `/api/auth/mobile` `releaseGate` values, and added the Gujarati `"સંગીની ખોલો (Open Sangini)"` `/home` button on `/auth` for activated accounts.
+- `pending_mobile`, `disabled`, invalid, expired, and revoked sessions remain strictly blocked; rollback restores `HOUSEHOLD_ACCESS_ENABLED_FOR_AUTH = false` (or promotes `6SmvP97ixMvaPaqpiJEdtHFRkwfR` / `a7d714d`).
+- Manual Chrome checks (offline reload, `sangini-pwa-v2` Cache Storage, `bfcache`, 2-tab logout) remain waived/pending post-activation verification.
 - Remaining release blockers before general/controlled household-access activation:
   - Interactive live OAuth re-test specifically on `8af54d6` (**NOT RUN**; prior full live pass on `931dd84`).
   - Manual real-browser Chrome checks: Offline reload & `sangini-pwa-v2` Cache Storage (**BLOCKED** by tool policy), `bfcache` `pageshow.persisted` (**NOT RUN**), and 2-tab logout/`ACCOUNT_CHANGED` sync (**NOT RUN**).

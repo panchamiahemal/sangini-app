@@ -1,13 +1,15 @@
 /**
- * Hard Stage 3.2 -> Stage 3.4 Release Gate.
+ * Stage 3.5.3 Controlled Household Access Release Gate.
  *
- * CRITICAL: Local `accountId` isolation in `src/lib/persistence.ts` is NOT wired into
- * runtime callers yet. Until Stage 3.4 is implemented, tested, and approved:
- *  - NO authenticated normal user (`pending_mobile` OR `active`) may access household routes.
- *  - Unauthenticated prototype/Demo Mode continues to operate strictly isolated as before.
+ * Set to `true` after Stage 3.4.2–3.4.6 account-scoped local persistence, auth bootstrap,
+ * service-worker hardening, Upstash REST alignment, and Stage 3.5 audit completion.
+ * - ONLY `active` authenticated accounts may access household workspace & APIs.
+ * - `pending_mobile`, `disabled`, invalid, expired, and revoked sessions remain BLOCKED.
+ * - Unauthenticated prototype / Demo Mode continues to operate strictly isolated.
+ * - Instant rollback kill-switch: set back to `false` to block all auth household access.
  */
 
-export const HOUSEHOLD_ACCESS_ENABLED_FOR_AUTH = false;
+export const HOUSEHOLD_ACCESS_ENABLED_FOR_AUTH = true;
 
 export const SESSION_COOKIE_PROD = "__Host-sangini_session";
 export const SESSION_COOKIE_DEV = "sangini_session";
@@ -84,8 +86,9 @@ export function evaluateHouseholdRouteGate(params: {
 
 /**
  * Server-side permission check for household access.
- * Always returns `false` in Stage 3.2 — both `pending_mobile` AND `active` accounts
- * stay blocked until Stage 3.4 account isolation is complete and approved.
+ * - Returns `true` ONLY when `HOUSEHOLD_ACCESS_ENABLED_FOR_AUTH` is `true` AND
+ *   the server-validated account `registrationStatus` is `"active"`.
+ * - `pending_mobile`, `disabled`, and `null` ALWAYS return `false`.
  */
 export function canAccessHouseholdWorkspace(
   registrationStatus: "pending_mobile" | "active" | "disabled" | null

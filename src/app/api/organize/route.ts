@@ -1,10 +1,18 @@
 import { NextRequest, NextResponse } from "next/server";
 import { isVipRequestAuthorized } from "@/lib/vipAuth";
 import {
+  canAccessHouseholdWorkspace,
   evaluateHouseholdApiGate,
   SESSION_COOKIE_DEV,
   SESSION_COOKIE_PROD,
 } from "@/lib/auth/accessGate";
+import { getIdentityDb } from "@/lib/auth/db";
+import { getDatabaseUrl } from "@/lib/auth/env";
+import {
+  clearSessionCookie,
+  getSessionTokenFromRequest,
+  validateAuthSession,
+} from "@/lib/auth/sessions";
 import {
   atomicDecrementFloorZero,
   atomicReserveSlot,
@@ -291,9 +299,11 @@ function extractBase64Payload(raw: string): string {
 }
 
 export async function POST(req: NextRequest) {
-  // Defense-in-depth Stage 3.2 -> Stage 3.4 release gate at API boundary:
-  // fail closed for any request carrying a Sangini auth session cookie (valid, invalid, or expired)
-  // before reserving Redis slots, parsing body, or invoking AI.
+  // Defense-in-depth auth & release gate at API boundary (runs BEFORE Redis/body/AI):
+  // - If kill-switch gate is false: reject any request carrying a session cookie with 403.
+  // - If gate is true and a session cookie is present: validate online and allow ONLY `active`
+  //   accounts (`pending_mobile`, `disabled`, invalid, expired, and revoked fail closed).
+  // - Unauthenticated prototype / Demo Mode requests (no session cookie) remain allowed.
   const hasAuthSessionCookie = Boolean(
     req.cookies.get(SESSION_COOKIE_PROD)?.value ||
       req.cookies.get(SESSION_COOKIE_DEV)?.value
@@ -311,6 +321,55 @@ export async function POST(req: NextRequest) {
       },
       { status: apiGate.status, headers: { "Cache-Control": "no-store" } }
     );
+  }
+  if (hasAuthSessionCookie) {
+    const rawToken = getSessionTokenFromRequest(req);
+    if (!rawToken) {
+      const res = NextResponse.json(
+        { ok: false, error: "unauthenticated" },
+        { status: 401, headers: { "Cache-Control": "no-store" } }
+      );
+      clearSessionCookie(res);
+      return res;
+    }
+    if (!getDatabaseUrl()) {
+      return NextResponse.json(
+        { ok: false, error: "service_unavailable" },
+        { status: 503, headers: { "Cache-Control": "no-store" } }
+      );
+    }
+    try {
+      const db = getIdentityDb();
+      const validation = await validateAuthSession(db, rawToken);
+      if (!validation.ok) {
+        const res = NextResponse.json(
+          {
+            ok: false,
+            error:
+              validation.reason === "account_disabled"
+                ? "account_disabled"
+                : "unauthenticated",
+          },
+          {
+            status: validation.reason === "account_disabled" ? 403 : 401,
+            headers: { "Cache-Control": "no-store" },
+          }
+        );
+        clearSessionCookie(res);
+        return res;
+      }
+      if (!canAccessHouseholdWorkspace(validation.session.registrationStatus)) {
+        return NextResponse.json(
+          { ok: false, error: "mobile_registration_required" },
+          { status: 403, headers: { "Cache-Control": "no-store" } }
+        );
+      }
+    } catch {
+      return NextResponse.json(
+        { ok: false, error: "service_unavailable" },
+        { status: 503, headers: { "Cache-Control": "no-store" } }
+      );
+    }
   }
 
   const vip = isVipAuthorized(req);

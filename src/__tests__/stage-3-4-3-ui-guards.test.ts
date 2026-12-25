@@ -189,7 +189,7 @@ describe("Stage 3.4.3 Final Review — Actual UI Components", () => {
     ).toBe("");
   });
 
-  it("LegacyQuarantineBanner wording does not imply Google account import and release gate stays false", () => {
+  it("LegacyQuarantineBanner wording does not imply Google account import and gate is active", () => {
     const src = fs.readFileSync(
       path.join(process.cwd(), "src", "components", "LegacyQuarantineBanner.tsx"),
       "utf8"
@@ -197,6 +197,6 @@ describe("Stage 3.4.3 Final Review — Actual UI Components", () => {
     expect(src).not.toContain("Keep in My Account");
     expect(src).toContain("Keep in Local Prototype");
     expect(src).toContain("never copied into any Google account");
-    expect(HOUSEHOLD_ACCESS_ENABLED_FOR_AUTH).toBe(false);
+    expect(HOUSEHOLD_ACCESS_ENABLED_FOR_AUTH).toBe(true);
   });
 });

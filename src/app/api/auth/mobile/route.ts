@@ -201,6 +201,9 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    const workspaceAccessEnabled = canAccessHouseholdWorkspace(
+      result.registrationStatus
+    );
     return NextResponse.json(
       {
         ok: true,
@@ -208,11 +211,8 @@ export async function POST(req: NextRequest) {
         alreadyRegistered: result.alreadyRegistered,
         // OTP verification is deferred — mobile number is NOT verified!
         mobileVerified: false,
-        // Hard Stage 3.4 release gate remains CLOSED
-        workspaceAccessEnabled: canAccessHouseholdWorkspace(
-          result.registrationStatus
-        ),
-        releaseGate: "stage_3_4_required",
+        workspaceAccessEnabled,
+        releaseGate: workspaceAccessEnabled ? "enabled" : "stage_3_4_required",
       },
       { status: 200, headers: NO_STORE_HEADERS }
     );

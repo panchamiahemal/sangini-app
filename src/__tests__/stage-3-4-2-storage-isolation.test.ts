@@ -392,8 +392,8 @@ describe("Stage 3.4.2 — Explicit PersonalStorageContext & Satellite Isolation"
     });
   });
 
-  it("keeps Stage 3.4 release gate strictly CLOSED", () => {
-    expect(HOUSEHOLD_ACCESS_ENABLED_FOR_AUTH).toBe(false);
+  it("reflects Stage 3.5.3 controlled household access activation", () => {
+    expect(HOUSEHOLD_ACCESS_ENABLED_FOR_AUTH).toBe(true);
   });
 
   it("Round 1 (1–6): account and Demo startup NEVER invoke legacy migration or destructive clean-start and leave legacy/quarantine/backups unchanged", async () => {

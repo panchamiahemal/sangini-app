@@ -122,13 +122,17 @@ describe("Stage 3.4.3 — Auth Bootstrap State Machine", () => {
     });
   });
 
-  it("respects closed release gate and pending_mobile without exposing household data", () => {
-    // Current production gate is FALSE
-    expect(HOUSEHOLD_ACCESS_ENABLED_FOR_AUTH).toBe(false);
-    expect(canAccessHouseholdWorkspace("active")).toBe(false);
+  it("respects release gate kill-switch and blocks pending_mobile without exposing household data", () => {
+    // Stage 3.5.3 active gate allows ONLY active accounts
+    expect(HOUSEHOLD_ACCESS_ENABLED_FOR_AUTH).toBe(true);
+    expect(canAccessHouseholdWorkspace("active")).toBe(true);
+    expect(canAccessHouseholdWorkspace("pending_mobile")).toBe(false);
+    expect(canAccessHouseholdWorkspace("disabled")).toBe(false);
 
+    // Kill-switch simulation (releaseGateEnabled: false) MUST still fail closed
     const gateClosedSnap = classifyAuthMeResponse({
       status: 200,
+      releaseGateEnabled: false,
       body: {
         authenticated: true,
         accountId: "acc_user_1234",
@@ -659,7 +663,7 @@ describe("Stage 3.4.3 — Account Switching, Stale Races, Legacy Protection & Lo
     expect(readScopedItem("mainState", accA)).toContain("Logout User");
   });
 
-  it("confirms service worker and release gate cannot be bypassed", () => {
+  it("confirms service worker restrictions and active-only household access gate", () => {
     const sw = fs.readFileSync(path.join(process.cwd(), "public", "sw.js"), "utf8");
     expect(sw).not.toContain('cache.match("/home")');
     expect(sw).not.toContain('"/home",');
@@ -667,12 +671,15 @@ describe("Stage 3.4.3 — Account Switching, Stale Races, Legacy Protection & Lo
     expect(sw).toContain('fetch(request, { cache: "no-store" })');
     expect(sw).toContain("PURGE_HTML_CACHE");
 
-    expect(HOUSEHOLD_ACCESS_ENABLED_FOR_AUTH).toBe(false);
+    expect(HOUSEHOLD_ACCESS_ENABLED_FOR_AUTH).toBe(true);
+    expect(canAccessHouseholdWorkspace("active")).toBe(true);
+    expect(canAccessHouseholdWorkspace("pending_mobile")).toBe(false);
+    expect(canAccessHouseholdWorkspace("disabled")).toBe(false);
     expect(
       evaluateHouseholdRouteGate({ pathname: "/home", hasAuthSessionCookie: true })
-    ).toEqual({ allow: false, redirectTo: "/auth?gate=stage_3_4" });
+    ).toEqual({ allow: true });
     expect(
       evaluateHouseholdApiGate({ pathname: "/api/organize", hasAuthSessionCookie: true })
-    ).toEqual({ allow: false, status: 403, error: "household_access_disabled" });
+    ).toEqual({ allow: true });
   });
 });

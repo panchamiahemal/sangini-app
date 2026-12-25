@@ -761,17 +761,17 @@ describe("Stage 3.2 — Server-Managed Sessions, Cookies & CSRF", () => {
   });
 });
 
-describe("Stage 3.2 — Hard Release Gate & Access Restrictions", () => {
-  it("blocks BOTH pending_mobile AND active accounts from household workspace before Stage 3.4", () => {
+describe("Stage 3.5.3 — Controlled Household Access Gate & Role Restrictions", () => {
+  it("allows ONLY active accounts while blocking null, pending_mobile, and disabled accounts", () => {
     expect(canAccessHouseholdWorkspace(null)).toBe(false);
     expect(canAccessHouseholdWorkspace("pending_mobile")).toBe(false);
-    expect(canAccessHouseholdWorkspace("active")).toBe(false);
+    expect(canAccessHouseholdWorkspace("active")).toBe(true);
     expect(canAccessHouseholdWorkspace("disabled")).toBe(false);
 
     for (const prefix of HOUSEHOLD_ROUTE_PREFIXES) {
       expect(
         evaluateHouseholdRouteGate({ pathname: prefix, hasAuthSessionCookie: true })
-      ).toEqual({ allow: false, redirectTo: "/auth?gate=stage_3_4" });
+      ).toEqual({ allow: true });
 
       // Unauthenticated prototype / Demo Mode remains intact
       expect(
@@ -799,7 +799,7 @@ describe("Stage 3.2 — Hard Release Gate & Access Restrictions", () => {
     expect(SESSION_COOKIE_DEV).toBe("sangini_session");
   });
 
-  it("enforces Stage 3.4 release gate on household APIs via middleware and route handler while allowing auth & VIP APIs", async () => {
+  it("allows active session cookies on household APIs while blocking pending_mobile, disabled, invalid, expired, and DB-down", async () => {
     expect(HOUSEHOLD_API_PATHS).toEqual(["/api/organize"]);
 
     // Allowed APIs & unauthenticated household API
@@ -817,27 +817,21 @@ describe("Stage 3.2 — Hard Release Gate & Access Restrictions", () => {
       evaluateHouseholdApiGate({ pathname: "/api/organize", hasAuthSessionCookie: false })
     ).toEqual({ allow: true });
 
-    // Middleware returns 403 JSON (never HTML redirect) for gated API with auth cookie
-    const mwApiBlocked = middleware(
+    // Middleware passes household API & page requests through when gate is enabled
+    const mwApi = middleware(
       new NextRequest("http://localhost:3000/api/organize", {
         method: "POST",
         headers: { cookie: `${SESSION_COOKIE_PROD}=${"v".repeat(43)}` },
       })
     );
-    expect(mwApiBlocked.status).toBe(403);
-    expect(await mwApiBlocked.json()).toMatchObject({
-      ok: false,
-      error: "household_access_disabled",
-    });
+    expect(mwApi.status).toBe(200);
 
-    // Middleware redirects authenticated household page request to /auth?gate=stage_3_4
-    const mwPageBlocked = middleware(
+    const mwPage = middleware(
       new NextRequest("http://localhost:3000/home", {
         headers: { cookie: `${SESSION_COOKIE_DEV}=${"v".repeat(43)}` },
       })
     );
-    expect(mwPageBlocked.status).toBe(307);
-    expect(mwPageBlocked.headers.get("location")).toContain("/auth?gate=stage_3_4");
+    expect(mwPage.status).toBe(200);
 
     // Middleware allows unauthenticated /api/organize (prototype / Demo Mode)
     const mwAnonApi = middleware(
@@ -845,28 +839,122 @@ describe("Stage 3.2 — Hard Release Gate & Access Restrictions", () => {
     );
     expect(mwAnonApi.status).toBe(200);
 
-    // Direct POST /api/organize fails closed (403) for valid-looking, invalid, and expired cookies
+    // Direct POST /api/organize validates session online when cookie is present
+    const dbMod = await import("@/lib/auth/db");
+    const sessionsMod = await import("@/lib/auth/sessions");
+    const origDbUrl = process.env.DATABASE_URL;
+    process.env.DATABASE_URL = "mysql://mock:pass@db.example:4000/sangini_identity";
+    vi.spyOn(dbMod, "getIdentityDb").mockReturnValue({
+      queryRows: async () => [],
+      execute: async () => ({ affectedRows: 0 }),
+    });
     const { POST: organizePost } = await import("@/app/api/organize/route");
-    for (const cookieHeader of [
-      `${SESSION_COOKIE_PROD}=${"a".repeat(43)}`,
-      `${SESSION_COOKIE_DEV}=invalid-short`,
-      `${SESSION_COOKIE_DEV}=expired_session_token_placeholder_123456`,
-    ]) {
-      const res = await organizePost(
+
+    try {
+      // Short / malformed cookie -> 401
+      const shortRes = await organizePost(
         new NextRequest("http://localhost:3000/api/organize", {
           method: "POST",
-          headers: {
-            "content-type": "application/json",
-            cookie: cookieHeader,
-          },
+          headers: { "content-type": "application/json", cookie: `${SESSION_COOKIE_DEV}=invalid-short` },
           body: JSON.stringify({}),
         })
       );
-      expect(res.status).toBe(403);
-      expect(await res.json()).toMatchObject({
+      expect(shortRes.status).toBe(401);
+
+      // Expired / invalid session -> 401 + cookie cleared
+      vi.spyOn(sessionsMod, "validateAuthSession").mockResolvedValueOnce({
         ok: false,
-        error: "household_access_disabled",
+        reason: "expired",
       });
+      const expRes = await organizePost(
+        new NextRequest("http://localhost:3000/api/organize", {
+          method: "POST",
+          headers: { "content-type": "application/json", cookie: `${SESSION_COOKIE_DEV}=${"e".repeat(43)}` },
+          body: JSON.stringify({}),
+        })
+      );
+      expect(expRes.status).toBe(401);
+      expect(expRes.cookies.get(SESSION_COOKIE_PROD)?.maxAge).toBe(0);
+
+      // Disabled account -> 403 + cookie cleared
+      vi.spyOn(sessionsMod, "validateAuthSession").mockResolvedValueOnce({
+        ok: false,
+        reason: "account_disabled",
+      });
+      const disRes = await organizePost(
+        new NextRequest("http://localhost:3000/api/organize", {
+          method: "POST",
+          headers: { "content-type": "application/json", cookie: `${SESSION_COOKIE_PROD}=${"d".repeat(43)}` },
+          body: JSON.stringify({}),
+        })
+      );
+      expect(disRes.status).toBe(403);
+      expect(await disRes.json()).toMatchObject({ ok: false, error: "account_disabled" });
+      expect(disRes.cookies.get(SESSION_COOKIE_PROD)?.maxAge).toBe(0);
+
+      // pending_mobile account -> 403 mobile_registration_required
+      vi.spyOn(sessionsMod, "validateAuthSession").mockResolvedValueOnce({
+        ok: true,
+        touchedDb: false,
+        session: {
+          sessionId: "ses_pm",
+          accountId: "acc_pm",
+          googleEmail: "pm@example.com",
+          registrationStatus: "pending_mobile",
+          createdAtMs: Date.now(),
+          expiresAtMs: Date.now() + 100000,
+          lastSeenAtMs: Date.now(),
+        },
+      });
+      const pmRes = await organizePost(
+        new NextRequest("http://localhost:3000/api/organize", {
+          method: "POST",
+          headers: { "content-type": "application/json", cookie: `${SESSION_COOKIE_PROD}=${"p".repeat(43)}` },
+          body: JSON.stringify({}),
+        })
+      );
+      expect(pmRes.status).toBe(403);
+      expect(await pmRes.json()).toMatchObject({ ok: false, error: "mobile_registration_required" });
+
+      // DB error -> 503 service_unavailable (fail closed)
+      vi.spyOn(sessionsMod, "validateAuthSession").mockRejectedValueOnce(new Error("db down"));
+      const dbRes = await organizePost(
+        new NextRequest("http://localhost:3000/api/organize", {
+          method: "POST",
+          headers: { "content-type": "application/json", cookie: `${SESSION_COOKIE_PROD}=${"x".repeat(43)}` },
+          body: JSON.stringify({}),
+        })
+      );
+      expect(dbRes.status).toBe(503);
+
+      // Active account passes auth gate (reaches normal body validation -> not 401/403/503 auth error)
+      vi.spyOn(sessionsMod, "validateAuthSession").mockResolvedValueOnce({
+        ok: true,
+        touchedDb: false,
+        session: {
+          sessionId: "ses_act",
+          accountId: "acc_act",
+          googleEmail: "act@example.com",
+          registrationStatus: "active",
+          createdAtMs: Date.now(),
+          expiresAtMs: Date.now() + 100000,
+          lastSeenAtMs: Date.now(),
+        },
+      });
+      const activeRes = await organizePost(
+        new NextRequest("http://localhost:3000/api/organize", {
+          method: "POST",
+          headers: { "content-type": "application/json", cookie: `${SESSION_COOKIE_PROD}=${"a".repeat(43)}` },
+          body: JSON.stringify({}),
+        })
+      );
+      expect(activeRes.status).not.toBe(401);
+      expect(activeRes.status).not.toBe(403);
+      expect(activeRes.status).not.toBe(503);
+    } finally {
+      if (origDbUrl === undefined) delete process.env.DATABASE_URL;
+      else process.env.DATABASE_URL = origDbUrl;
+      vi.restoreAllMocks();
     }
   });
 

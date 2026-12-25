@@ -60,17 +60,18 @@ export async function GET(req: NextRequest) {
     }
 
     const { session } = validation;
+    const workspaceAccessEnabled = canAccessHouseholdWorkspace(
+      session.registrationStatus
+    );
     return NextResponse.json(
       {
         authenticated: true,
         accountId: session.accountId,
         email: session.googleEmail,
         registrationStatus: session.registrationStatus,
-        // Hard Stage 3.2 -> Stage 3.4 release gate: ALWAYS false until isolation is approved
-        workspaceAccessEnabled: canAccessHouseholdWorkspace(
-          session.registrationStatus
-        ),
-        releaseGate: "stage_3_4_required",
+        // Controlled activation (Stage 3.5.3): true ONLY for `active` accounts when gate is enabled
+        workspaceAccessEnabled,
+        releaseGate: workspaceAccessEnabled ? "enabled" : "stage_3_4_required",
       },
       { status: 200, headers: noStoreHeaders }
     );

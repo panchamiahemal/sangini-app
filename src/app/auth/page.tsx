@@ -154,7 +154,7 @@ function AuthPageContent() {
           ? {
               ...prev,
               registrationStatus: "active",
-              workspaceAccessEnabled: false,
+              workspaceAccessEnabled: Boolean(data?.workspaceAccessEnabled),
             }
           : prev
       );
@@ -348,9 +348,24 @@ function AuthPageContent() {
               </p>
             </div>
 
-            <p className="text-xs leading-relaxed text-on-surface-variant">
-              તમારું ખાતું સક્રિય થઈ ગયું છે, પરંતુ મોબાઈલ નંબર હજુ OTP થી ચકાસાયેલ નથી. Stage 3.4 (લોકલ એકાઉન્ટ આઇસોલેશન) મંજૂર ન થાય ત્યાં સુધી ઘરના ફીચર્સ બંધ રહેશે.
-            </p>
+            {me.workspaceAccessEnabled ? (
+              <>
+                <p className="text-xs leading-relaxed text-on-surface-variant">
+                  તમારું ખાતું સક્રિય છે. તમારા ઘરનો બધો ડેટા ફક્ત આ ફોનમાં તમારા ખાતા હેઠળ અલગ અને સુરક્ષિત રહેશે (મોબાઈલ OTP ચકાસણી ભવિષ્યમાં આવશે).
+                </p>
+
+                <a
+                  href="/home"
+                  className="flex min-h-[48px] w-full items-center justify-center rounded-full bg-[#075E54] px-4 text-sm font-semibold text-white transition active:scale-95"
+                >
+                  સંગીની ખોલો (Open Sangini)
+                </a>
+              </>
+            ) : (
+              <p className="text-xs leading-relaxed text-on-surface-variant">
+                તમારું ખાતું સક્રિય થઈ ગયું છે, પરંતુ મોબાઈલ નંબર હજુ OTP થી ચકાસાયેલ નથી. ઘરના ફીચર્સ હાલમાં બંધ રાખવામાં આવ્યા છે.
+              </p>
+            )}
 
             <button
               type="button"

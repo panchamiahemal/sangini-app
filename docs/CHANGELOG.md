@@ -4,6 +4,17 @@ All dates and commit references below are verified from `git log` in `G:\Project
 
 ---
 
+## Stage 3.5.3 — Controlled Household Access Activation — 2026-12-26 *(Owner Authorized)*
+- **Status:** Activated **`HOUSEHOLD_ACCESS_ENABLED_FOR_AUTH = true`** directly on `main` (controlled production activation; `active` accounts only). Manual browser checks for offline reload / `sangini-pwa-v2` Cache Storage, `bfcache`, and 2-tab logout remain waived/pending post-activation verification.
+- **Modified:**
+  - `src/lib/auth/accessGate.ts` — set `HOUSEHOLD_ACCESS_ENABLED_FOR_AUTH = true`; updated comments to document active-only access and instant kill-switch rollback (`false`).
+  - `src/app/api/organize/route.ts` — added online session validation whenever a Sangini auth cookie is present: allows **only `active`**, returns `401` (cookie cleared) for invalid/expired/revoked, `403` `account_disabled` (cookie cleared) for `disabled`, `403` `mobile_registration_required` for `pending_mobile`, and `503` on DB error (fail closed). Unauthenticated prototype/Demo Mode requests (no cookie) remain unchanged.
+  - `src/app/api/auth/me/route.ts` & `src/app/api/auth/mobile/route.ts` — return `releaseGate: "enabled"` when `workspaceAccessEnabled === true` (remains `"stage_3_4_required"` for `pending_mobile`).
+  - `src/app/auth/page.tsx` — updated `handleMobileSubmit` to use server-returned `data.workspaceAccessEnabled`; renders Gujarati `"સંગીની ખોલો (Open Sangini)"` link to `/home` for `active` accounts when enabled.
+  - `src/middleware.ts` — updated release-gate/kill-switch comments.
+  - Tests updated for controlled activation: `stage-3-2-auth.test.ts` (added `POST /api/organize` online role checks for short/expired/disabled/`pending_mobile`/DB-down/`active`), `stage-3-3-mobile-registration.test.ts`, `stage-3-4-2-storage-isolation.test.ts`, `stage-3-4-3-auth-workspace.test.ts`, `stage-3-4-3-ui-guards.test.ts`, `stage-3-4-4-acceptance.test.ts` (added `pending_mobile` `/api/auth/me` check), and `stage-3-4-6-auth-hardening.test.ts`.
+- **Rollback Plan:** Revert `HOUSEHOLD_ACCESS_ENABLED_FOR_AUTH = false` (or promote previous gate-closed Vercel deployment `6SmvP97ixMvaPaqpiJEdtHFRkwfR` / `a7d714d`). No TiDB schema/data, Redis config, or local-first household architecture changes.
+
 ## Stage 3.5 — Release Readiness Audit — 2026-12-26 *(Audit Only on `8af54d6`)*
 - **Status:** **READY WITH CONDITIONS** (for controlled pilot / staged activation decision; **NOT READY** for unguarded general public activation). **`HOUSEHOLD_ACCESS_ENABLED_FOR_AUTH` remains `false`.**
 - **Verified Live (read-only, zero accounts created):** `GET /api/auth/me` (`200`, `no-store`, `authConfigured: true`, `workspaceAccessEnabled: false`), spoofed `x-forwarded-host` ignored on `GET /api/auth/google/start` (`307` `accounts.google.com`, `S256`, `__Host-sangini_oauth_bind` cookie) and invalid `GET /api/auth/google/callback` (`307` `/auth?error=invalid_state`), `GET /home` (`307 /auth?gate=stage_3_4`), `POST /api/organize` (`403 household_access_disabled`), `/sw.js` `v2`, `/offline` (no `/home`, `/rasoi`, `/hisab` links), TiDB `--verify-only` (`PASSED`, `accounts: 0`, `auth_sessions: 0`, `foreign_key_checks: ON`, `tidb_enable_check_constraint: OFF`), and local Upstash Redis HTTPS `POST / ["PING"]` (`200 PONG`).

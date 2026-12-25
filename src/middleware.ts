@@ -8,9 +8,13 @@ import {
 } from "@/lib/auth/accessGate";
 
 /**
- * Edge/Next.js Middleware enforcing the Stage 3.2 -> Stage 3.4 hard release gate.
- * - Any household API request carrying a Sangini auth session cookie returns 403 JSON.
- * - Any household page request carrying a Sangini auth session cookie redirects to `/auth?gate=stage_3_4`.
+ * Edge/Next.js Middleware enforcing the household access release gate (`accessGate.ts`).
+ * - When `HOUSEHOLD_ACCESS_ENABLED_FOR_AUTH` is `false` (rollback kill-switch):
+ *   household API requests carrying a session cookie return 403 JSON and household page
+ *   requests redirect to `/auth?gate=stage_3_4`.
+ * - When `true` (Stage 3.5.3 active): requests pass through to client `SanginiProvider`
+ *   auth bootstrap and server-side route session checks (`active` only; `pending_mobile`,
+ *   `disabled`, invalid, expired, and revoked sessions remain blocked).
  * - Auth endpoints (`/api/auth/*`, `/auth`) and unrelated `/api/vip/verify` remain allowed.
  * - Unauthenticated prototype / Demo Mode requests (no auth session cookie) remain intact.
  */

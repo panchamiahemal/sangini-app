@@ -523,22 +523,24 @@ describe("Stage 3.3 — POST /api/auth/mobile API Security & Release Gate", () =
       registrationStatus: "active",
       alreadyRegistered: false,
       mobileVerified: false,
-      workspaceAccessEnabled: false,
-      releaseGate: "stage_3_4_required",
+      workspaceAccessEnabled: true,
+      releaseGate: "enabled",
     });
     expect(accounts.get("acc-session-owner")?.mobile_normalized).toBe("+919876543210");
     expect(accounts.get("acc-session-owner")?.mobile_verified_at).toBeNull();
     expect(accounts.get("acc-victim")?.mobile_normalized).toBe("+919800011122"); // untouched!
 
-    // 6. Stage 3.4 release gate remains strictly CLOSED
-    expect(HOUSEHOLD_ACCESS_ENABLED_FOR_AUTH).toBe(false);
-    expect(canAccessHouseholdWorkspace("active")).toBe(false);
+    // 6. Stage 3.5.3 controlled activation: active allowed, pending_mobile/disabled blocked
+    expect(HOUSEHOLD_ACCESS_ENABLED_FOR_AUTH).toBe(true);
+    expect(canAccessHouseholdWorkspace("active")).toBe(true);
+    expect(canAccessHouseholdWorkspace("pending_mobile")).toBe(false);
+    expect(canAccessHouseholdWorkspace("disabled")).toBe(false);
     expect(
       evaluateHouseholdRouteGate({ pathname: "/home", hasAuthSessionCookie: true })
-    ).toEqual({ allow: false, redirectTo: "/auth?gate=stage_3_4" });
+    ).toEqual({ allow: true });
     expect(
       evaluateHouseholdApiGate({ pathname: "/api/organize", hasAuthSessionCookie: true })
-    ).toEqual({ allow: false, status: 403, error: "household_access_disabled" });
+    ).toEqual({ allow: true });
   });
 
   it("rejects oversized request bodies (> 1 KB) and enforces Redis rate limiting (429 / fail-closed 503)", async () => {

@@ -633,7 +633,7 @@ describe("Stage 3.4.4 — Auth API Failure Handling (Mocked DB, Zero Live TiDB)"
         headers: { cookie: `${SESSION_COOKIE_DEV}=${validToken}` },
       });
 
-    // Valid active session -> workspaceAccessEnabled MUST remain false!
+    // Valid active session -> workspaceAccessEnabled is true after Stage 3.5.3 activation
     mockAuthState.validationResult = {
       ok: true,
       session: {
@@ -649,10 +649,29 @@ describe("Stage 3.4.4 — Auth API Failure Handling (Mocked DB, Zero Live TiDB)"
       authenticated: true,
       accountId: "acc_me_ok",
       registrationStatus: "active",
+      workspaceAccessEnabled: true,
+      releaseGate: "enabled",
+    });
+    expect(HOUSEHOLD_ACCESS_ENABLED_FOR_AUTH).toBe(true);
+
+    // Valid pending_mobile session -> workspaceAccessEnabled MUST remain false!
+    mockAuthState.validationResult = {
+      ok: true,
+      session: {
+        accountId: "acc_me_pm",
+        googleEmail: "pm@example.com",
+        registrationStatus: "pending_mobile",
+      },
+    };
+    const pmRes = await authMeGET(makeMeReq());
+    expect(pmRes.status).toBe(200);
+    expect(await pmRes.json()).toMatchObject({
+      authenticated: true,
+      accountId: "acc_me_pm",
+      registrationStatus: "pending_mobile",
       workspaceAccessEnabled: false,
       releaseGate: "stage_3_4_required",
     });
-    expect(HOUSEHOLD_ACCESS_ENABLED_FOR_AUTH).toBe(false);
 
     // Expired/invalid session -> clears both cookie names
     mockAuthState.validationResult = { ok: false, reason: "expired" };

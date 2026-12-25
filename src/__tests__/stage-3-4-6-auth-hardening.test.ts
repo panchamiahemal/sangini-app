@@ -396,8 +396,8 @@ describe("Stage 3.4.6 — Fix B: Trusted OAuth Redirect Origin & Security Regres
     expect(mockDbCalls.createdAccounts).toBe(1);
     expect(mockDbCalls.createdSessions).toBe(1);
 
-    // Release gate MUST remain strictly closed
-    expect(HOUSEHOLD_ACCESS_ENABLED_FOR_AUTH).toBe(false);
+    // Stage 3.5.3 controlled activation is active (rollback via flipping back to false)
+    expect(HOUSEHOLD_ACCESS_ENABLED_FOR_AUTH).toBe(true);
     expect(SESSION_COOKIE_DEV).toBe("sangini_session");
   });
 
