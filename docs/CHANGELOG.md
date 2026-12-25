@@ -4,7 +4,19 @@ All dates and commit references below are verified from `git log` in `G:\Project
 
 ---
 
-## Stage 3.2 — Google Authentication & Identity Infrastructure — 2026-12-25 *(uncommitted on top of `559b8bd`)*
+## Stage 3.3 — Mandatory Mobile Number Registration & Account Activation — 2026-12-25 *(uncommitted on top of `dfd31de`)*
+- **Summary:** Implemented mandatory Indian mobile-number registration and `pending_mobile` → `active` account activation over the existing TiDB `accounts` table (zero new tables or migrations). **Registered mobile is NOT verified mobile (`mobile_verified_at` remains `NULL`; OTP deferred). Stage 3.4 release gate remains CLOSED.**
+- **Added:**
+  - `src/lib/auth/mobile.ts` — Pure Indian mobile normalisation & validation (`normalizeIndianMobile`, `isValidIndianE164Mobile`) supporting Gujarati/Devanagari digits and harmless spaces/hyphens → `+91[6-9]XXXXXXXXX`.
+  - `src/app/api/auth/mobile/route.ts` — `POST /api/auth/mobile` with CSRF `Origin` validation, online session validation (ignores client `accountId`), Upstash Redis throttling, 1 KB bounded body read, `Cache-Control: no-store`, and generic `409` duplicate responses preserving the session.
+  - `src/__tests__/stage-3-3-mobile-registration.test.ts` — Comprehensive tests for normalisation, activation, `1062` conflicts, concurrency, idempotency, overwrite protection, disabled/invalid states, API security, and Stage 3.4 release gate.
+- **Modified:** `src/lib/auth/accounts.ts` (`registerAccountMobile`), `src/app/auth/page.tsx` (Gujarati-first mobile registration UI with loading/error/success states, preserving logout retry, zero full mobile display after save, explicit non-verified status), and `docs/`.
+
+## Stage 3.2.3.1 / 3.2.3.2 — SQL Splitter Fix & Initial TiDB Migration — 2026-12-25 (`dfd31de`)
+- Fixed `splitSqlStatements()` in `scripts/migrate-identity.mjs` (comment lines stripped before splitting on `;`, single-quoted string literals preserved) and added `src/__tests__/migrate-sql-splitter.test.ts`.
+- Executed and verified initial migration on TiDB Cloud Starter `v8.5.3` (`sangini_identity`: `accounts` + `auth_sessions`, `0` rows, `foreign_key_checks = ON`, `tidb_enable_check_constraint = OFF`).
+
+## Stage 3.2 — Google Authentication & Identity Infrastructure — 2026-12-25 (`65af520`, `5e771c8`)
 - **Summary:** Implemented server-side Google OAuth 2.0 (`S256` PKCE), TiDB Cloud Starter `v8.5.3` connectivity (`mysql2/promise`), version-controlled schema migration & verifier, Upstash Redis single-use OAuth state store, `jose` JWKS verification, opaque revocable SHA-256 sessions, minimal `/auth` page, `.env.example`, and a hard Edge `src/middleware.ts` gate blocking household routes until Stage 3.4. **Mobile registration (Stage 3.3), OTP (future), and local account isolation (Stage 3.4) are NOT implemented.**
 - **Added:**
   - `db/migrations/001_stage_3_2_identity_registry.sql` & `scripts/migrate-identity.mjs` — Exact `accounts` + `auth_sessions` DDL (no household data, no `INSERT IGNORE` / `ON DUPLICATE KEY UPDATE`) and safe runner/verifier (`npm run db:migrate:identity`, `npm run db:verify:identity`).

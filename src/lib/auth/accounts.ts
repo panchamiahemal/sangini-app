@@ -1,5 +1,6 @@
 import { generateAccountId } from "@/lib/auth/crypto";
 import { parseDuplicateKeyError, type IdentityDbClient } from "@/lib/auth/db";
+import { isValidIndianE164Mobile } from "@/lib/auth/mobile";
 
 export type RegistrationStatus = "pending_mobile" | "active" | "disabled";
 
@@ -165,6 +166,119 @@ export async function resolveOrCreateGoogleAccount(
       }
     }
     // Fail closed on unexpected duplicate keys (e.g., mobile/PK) or DB errors
+    throw err;
+  }
+}
+
+export type RegisterMobileResult =
+  | {
+      ok: true;
+      registrationStatus: "active";
+      alreadyRegistered: boolean;
+      mobileVerified: false;
+    }
+  | {
+      ok: false;
+      reason:
+        | "invalid_mobile"
+        | "account_not_found"
+        | "account_disabled"
+        | "mobile_unavailable"
+        | "mobile_change_not_allowed"
+        | "corrupt_state";
+    };
+
+/**
+ * Stage 3.3 state-aware mandatory mobile registration & account activation.
+ * - Uses authenticated server-side `accountId` only.
+ * - Enforces global uniqueness via TiDB `uk_accounts_mobile_normalized` (error 1062).
+ * - Leaves `mobile_verified_at` strictly NULL (no OTP verification in Phase 3).
+ * - Never overwrites another account, never changes an existing registered number,
+ *   and never reactivates a `disabled` account.
+ */
+export async function registerAccountMobile(
+  db: IdentityDbClient,
+  accountId: string,
+  normalizedMobile: string
+): Promise<RegisterMobileResult> {
+  if (!isValidIndianE164Mobile(normalizedMobile)) {
+    return { ok: false, reason: "invalid_mobile" };
+  }
+
+  const current = await getAccountById(db, accountId);
+  if (!current) {
+    return { ok: false, reason: "account_not_found" };
+  }
+  if (current.registrationStatus === "disabled") {
+    return { ok: false, reason: "account_disabled" };
+  }
+  if (current.registrationStatus === "active") {
+    if (current.mobileNormalized === normalizedMobile) {
+      return {
+        ok: true,
+        registrationStatus: "active",
+        alreadyRegistered: true,
+        mobileVerified: false,
+      };
+    }
+    return { ok: false, reason: "mobile_change_not_allowed" };
+  }
+  // pending_mobile with an unexpected pre-populated mobile number -> fail closed
+  if (current.mobileNormalized !== null) {
+    return { ok: false, reason: "corrupt_state" };
+  }
+
+  try {
+    const res = await db.execute(
+      `UPDATE accounts
+          SET mobile_normalized = ?,
+              registration_status = 'active',
+              updated_at = UTC_TIMESTAMP(3)
+        WHERE id = ?
+          AND registration_status = 'pending_mobile'
+          AND mobile_normalized IS NULL`,
+      [normalizedMobile, accountId]
+    );
+
+    if (res.affectedRows === 1) {
+      return {
+        ok: true,
+        registrationStatus: "active",
+        alreadyRegistered: false,
+        mobileVerified: false,
+      };
+    }
+
+    // Concurrent update occurred for this same account — re-read cleanly
+    const refreshed = await getAccountById(db, accountId);
+    if (!refreshed) {
+      return { ok: false, reason: "account_not_found" };
+    }
+    if (refreshed.registrationStatus === "disabled") {
+      return { ok: false, reason: "account_disabled" };
+    }
+    if (
+      refreshed.registrationStatus === "active" &&
+      refreshed.mobileNormalized === normalizedMobile
+    ) {
+      return {
+        ok: true,
+        registrationStatus: "active",
+        alreadyRegistered: true,
+        mobileVerified: false,
+      };
+    }
+    if (refreshed.registrationStatus === "active") {
+      return { ok: false, reason: "mobile_change_not_allowed" };
+    }
+    return { ok: false, reason: "corrupt_state" };
+  } catch (err) {
+    const dup = parseDuplicateKeyError(err);
+    if (dup.isDuplicate && dup.keyName === "uk_accounts_mobile_normalized") {
+      // Never disclose the conflicting account's email, ID, or details
+      return { ok: false, reason: "mobile_unavailable" };
+    }
+    // Fail closed on unexpected duplicate keys or DB failures
     throw err;
   }
 }

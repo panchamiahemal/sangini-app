@@ -34,14 +34,19 @@
 - Technical specification finalised for **TiDB Cloud Starter — MySQL Compatible (`v8.5.3`)** in [STAGE_3_1_IDENTITY_ARCHITECTURE.md](./STAGE_3_1_IDENTITY_ARCHITECTURE.md).
 
 #### Stage 3.2 — Google Authentication & Identity Infrastructure
-**Status: Implemented (Uncommitted — Release-Gated on Stage 3.4; Live Migration & Env Setup Pending Owner)**
-- Implemented TiDB TLS pool (`mysql2/promise`), migration SQL (`db/migrations/001_stage_3_2_identity_registry.sql`) & safe verifier/runner (`scripts/migrate-identity.mjs`), Google OAuth PKCE `S256` routes (`/api/auth/google/start`, `/api/auth/google/callback`), Upstash Redis single-use OAuth state store, `jose` JWKS verification, explicit `1062` account resolution, revocable SHA-256 sessions (`/api/auth/me`, `/api/auth/logout`), minimal `/auth` screen, and Edge `src/middleware.ts` hard gate blocking household routes for authenticated sessions until Stage 3.4.
-- **OAuth redirect URIs:** `http://localhost:3000/api/auth/google/callback` (local) and `https://sangini-app.vercel.app/api/auth/google/callback` (prod).
-- **Not implemented in Stage 3.2:** Mobile registration completion (Stage 3.3), OTP verification (future phase), Option 3 onboarding post-activation (Stage 3.3), local `accountId` isolation (Stage 3.4), live TiDB migration execution, and Vercel env var entry.
-- **Hard Gate:** Both `pending_mobile` and `active` authenticated accounts stay blocked from `/home`, `/hisab`, `/rasoi`, `/staff`, `/earning`, `/chat`, `/organizer`, `/hunar`, etc. until Stage 3.4 is implemented, tested, and approved.
+**Status: Approved & Migrated (`dfd31de`, TiDB `accounts` + `auth_sessions` verified empty)**
+- Implemented TiDB TLS pool (`mysql2/promise`), migration SQL (`db/migrations/001_stage_3_2_identity_registry.sql`) & safe verifier/runner (`scripts/migrate-identity.mjs` fixed in `dfd31de`), Google OAuth PKCE `S256` routes (`/api/auth/google/start`, `/api/auth/google/callback`), Upstash Redis single-use OAuth state store, `jose` JWKS verification, explicit `1062` account resolution, revocable SHA-256 sessions (`/api/auth/me`, `/api/auth/logout`), minimal `/auth` screen, and Edge `src/middleware.ts` + `POST /api/organize` hard gate blocking household access for authenticated sessions until Stage 3.4.
+- Live TiDB migration executed and verified (`sangini_identity`, TiDB `v8.5.3`, 0 rows, `CHECK` disabled so app-side enforcement mandatory).
 
-#### Stage 3.3 — Preserve and Integrate Hybrid Onboarding (Option 3)
-Authentication must precede the existing first-time user onboarding. After successful account activation, retain the approved Option 3 flow (matching `src/lib/onboarding.ts` and `src/app/page.tsx`):
+#### Stage 3.3 — Mandatory Mobile Number Registration & Account Activation
+**Status: Implemented (Uncommitted — Pending Review; Release-Gated on Stage 3.4)**
+- Implemented `src/lib/auth/mobile.ts`, `registerAccountMobile()` (`src/lib/auth/accounts.ts`), `POST /api/auth/mobile`, Gujarati-first `/auth` mobile registration screen, and `src/__tests__/stage-3-3-mobile-registration.test.ts`.
+- Normalises Indian mobile numbers to `+91XXXXXXXXXX`, enforces global uniqueness via TiDB `uk_accounts_mobile_normalized` (error `1062`), transitions `pending_mobile` → `active` atomically and idempotently, and prevents overwriting existing numbers or reactivating `disabled` accounts.
+- **No OTP verification:** A **registered** mobile number is **not** a **verified** mobile number (`mobile_verified_at` stays `NULL`).
+- **Stage 3.4 release gate remains CLOSED** (`HOUSEHOLD_ACCESS_ENABLED_FOR_AUTH = false`).
+
+#### Stage 3.3 (Remaining) — Preserve and Integrate Hybrid Onboarding (Option 3)
+Authentication & mobile activation must precede the existing first-time user onboarding (wired once Stage 3.4 unlocks the workspace). After successful account activation, retain the approved Option 3 flow (matching `src/lib/onboarding.ts` and `src/app/page.tsx`):
 1. **Welcome screen:** Gujarati default, Name and optional City (prefill editable Name from Google profile where possible once real OAuth is live).
 2. **Meet Sangini AI:** Show a real sample prompt; allow **Skip**.
 3. Redirect to `/home`.
