@@ -1,8 +1,8 @@
 # Sangini — Stage 3.1.1: Identity Registry & Authentication Architecture (TiDB)
 
-> **Status:** Approved Baseline (`559b8bd`) — **Stage 3.2 Migrated (`dfd31de`) & Stage 3.3 Committed (`b47a73a`, Pending CI & Final Closeout; Release-Gated on Stage 3.4)**
+> **Status:** Approved Baseline (`559b8bd`) — **Stages 3.2–3.4.5 Merged (`931dd84`); Release Gate Remains CLOSED (`HOUSEHOLD_ACCESS_ENABLED_FOR_AUTH = false`)**
 >
-> **Implementation Status:** Stage 3.2 Google OAuth/TiDB infrastructure migrated (`accounts` + `auth_sessions`, empty, verified). Stage 3.3 mandatory mobile registration implemented (`src/lib/auth/mobile.ts`, `registerAccountMobile()`, `POST /api/auth/mobile`, Gujarati `/auth` UI; **registered ≠ verified**, `mobile_verified_at` stays `NULL`, OTP deferred). **Stage 3.4 local account isolation is NOT implemented and `HOUSEHOLD_ACCESS_ENABLED_FOR_AUTH` remains `false`.**
+> **Implementation Status:** Stage 3.2 Google OAuth/TiDB infrastructure migrated (`dfd31de`, `accounts` + `auth_sessions`). Stage 3.3 mandatory mobile registration completed (`b47a73a`; **registered ≠ verified**, `mobile_verified_at` stays `NULL`, OTP deferred). Stages 3.4.2–3.4.4 account-scoped local persistence, auth bootstrap, SW `v2`, and UI guards merged (`69a07f0`, `5cde801`, `97ff6a3`). Stage 3.4.5 fixed Upstash REST `POST /` command-array syntax (`931dd84`, PR #4) and passed live Google OAuth, mobile registration, duplicate rejection, SHA-256 session lifecycle, logout revocation, release gate, and exact `0`/`0` TiDB cleanup on `https://sangini-app.vercel.app`. **Live browser A/B switching, offline-reload, `bfcache`, and multi-tab checks remain before release-gate activation; `HOUSEHOLD_ACCESS_ENABLED_FOR_AUTH` remains `false`.**
 >
 > **Repository:** `panchamiahemal/sangini-app` (`main`, baseline Stage 3.1 commit `a634c98`)
 >
