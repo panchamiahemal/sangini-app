@@ -37,9 +37,12 @@ describe("Offline PWA readiness — manifest, service worker & offline fallback"
     expect(sw).toContain("response.status === 200");
     expect(sw).toContain('response.type === "basic"');
 
-    // Offline navigation fallback chain includes /home and /offline
-    expect(sw).toContain('cache.match("/home")');
+    // Stage 3.4.3 security: NEVER pre-caches or falls back to household HTML (/home)
+    expect(sw).not.toContain('cache.match("/home")');
+    expect(sw).not.toContain('"/home",');
     expect(sw).toContain('cache.match("/offline")');
+    expect(sw).toContain('PURGE_HTML_CACHE');
+    expect(sw).toContain('cache: "no-store"');
   });
 
   it("includes the dedicated /offline fallback page", () => {

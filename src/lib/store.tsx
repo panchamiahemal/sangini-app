@@ -75,13 +75,25 @@ import {
 import {
   DEMO_STORAGE_CONTEXT,
   UNAUTH_LOCAL_STORAGE_CONTEXT,
+  isSameStorageContext,
+  type PersonalStorageContext,
   type StorageOperationContext,
 } from "@/lib/auth/storageContext";
+import {
+  executeAuthenticatedLogout,
+  fetchAuthSessionState,
+  handleCrossTabAuthSyncEvent,
+  subscribeAuthSyncEvents,
+  type AuthBootstrapPhase,
+  type AuthBootstrapSnapshot,
+  type LogoutFlowResult,
+} from "@/lib/auth/authBootstrap";
 import { runSafeStartupGateForOperationContext } from "@/lib/startupGate";
 import {
   executeEnterDemoMode,
   executeExitDemoMode,
   executeHydrateFromStorage,
+  executeLockAndClearWorkspace,
   type WorkspaceTransitionDeps,
 } from "@/lib/workspaceTransition";
 import { applyOnboardingProfile } from "@/lib/onboarding";
@@ -266,6 +278,10 @@ interface SanginiContextValue {
   updateGuidance: (patch: Partial<GuidanceState>) => void;
   replayGuidance: () => void;
   storageContext: StorageOperationContext;
+  authPhase: AuthBootstrapPhase;
+  authError: string | null;
+  logoutAndLockWorkspace: () => Promise<LogoutFlowResult>;
+  retryAuthBootstrap: () => Promise<void>;
   isDemoMode: boolean;
   monthlyTotal: number;
   todayTotal: number;
@@ -355,10 +371,30 @@ export function SanginiProvider({ children }: { children: React.ReactNode }) {
   const [isLocked, setIsLocked] = useState(false);
   const [isDemoMode, setIsDemoMode] = useState(false);
   const [organizerProcessing, setOrganizerProcessing] = useState(false);
-  const storageContext: StorageOperationContext = useMemo(
-    () => (isDemoMode ? DEMO_STORAGE_CONTEXT : UNAUTH_LOCAL_STORAGE_CONTEXT),
-    [isDemoMode]
-  );
+  const [authSnapshot, setAuthSnapshot] = useState<AuthBootstrapSnapshot>({
+    phase: "checking",
+  });
+  const [logoutError, setLogoutError] = useState<string | null>(null);
+  const [isAuthExemptRoute, setIsAuthExemptRoute] = useState(false);
+  const activeAccountContextRef = useRef<Extract<
+    PersonalStorageContext,
+    { kind: "account" }
+  > | null>(null);
+  const authSnapshotRef = useRef<AuthBootstrapSnapshot>(authSnapshot);
+  useEffect(() => {
+    authSnapshotRef.current = authSnapshot;
+  }, [authSnapshot]);
+
+  const storageContext: StorageOperationContext = useMemo(() => {
+    if (isDemoMode) return DEMO_STORAGE_CONTEXT;
+    if (
+      authSnapshot.phase === "authenticated_ready" ||
+      authSnapshot.phase === "offline_existing_session"
+    ) {
+      return authSnapshot.storageContext;
+    }
+    return UNAUTH_LOCAL_STORAGE_CONTEXT;
+  }, [isDemoMode, authSnapshot]);
   const storageContextRef = useRef<StorageOperationContext>(storageContext);
   const scopeEpochRef = useRef(0);
   useEffect(() => {
@@ -392,18 +428,172 @@ export function SanginiProvider({ children }: { children: React.ReactNode }) {
     [expenseController]
   );
 
+  const bootstrapAuthAndWorkspace = useCallback(
+    async (opts?: { allowOfflineExisting?: boolean }) => {
+      if (typeof window !== "undefined") {
+        const p = window.location.pathname;
+        if (p === "/auth" || p.startsWith("/auth/") || p === "/offline") {
+          setIsAuthExemptRoute(true);
+          return;
+        }
+        setIsAuthExemptRoute(false);
+      }
+
+      const prevSnap = authSnapshotRef.current;
+      const canStayOffline =
+        Boolean(opts?.allowOfflineExisting) &&
+        (prevSnap.phase === "authenticated_ready" ||
+          prevSnap.phase === "offline_existing_session") &&
+        activeAccountContextRef.current !== null;
+
+      if (!canStayOffline) {
+        scopeEpochRef.current += 1;
+        setHydrated(false);
+        setPersistenceAllowed(false);
+        setAuthSnapshot({ phase: "checking" });
+      }
+      const bootEpoch = scopeEpochRef.current;
+
+      const snapshot = await fetchAuthSessionState({
+        hasExistingVerifiedSession: canStayOffline,
+        existingSession: canStayOffline
+          ? {
+              accountId: prevSnap.accountId,
+              email: prevSnap.email,
+              storageContext: prevSnap.storageContext,
+            }
+          : null,
+      });
+
+      // Stale bootstrap response must NEVER overwrite a newer account selection or logout
+      if (bootEpoch !== scopeEpochRef.current) {
+        return;
+      }
+
+      setAuthSnapshot(snapshot);
+      setLogoutError(null);
+
+      if (snapshot.phase === "authenticated_ready") {
+        // Switching accounts immediately locks previous workspace before hydrating new namespace
+        if (
+          activeAccountContextRef.current &&
+          activeAccountContextRef.current.accountId !== snapshot.accountId
+        ) {
+          executeLockAndClearWorkspace(transitionDeps);
+        }
+        activeAccountContextRef.current = snapshot.storageContext;
+        const nextCtx: StorageOperationContext = isDemoModeActive()
+          ? DEMO_STORAGE_CONTEXT
+          : snapshot.storageContext;
+        await executeHydrateFromStorage(transitionDeps, nextCtx);
+        return;
+      }
+
+      if (snapshot.phase === "offline_existing_session") {
+        // Continuously open tab retains ONLY its already-validated in-memory account
+        activeAccountContextRef.current = snapshot.storageContext;
+        return;
+      }
+
+      if (snapshot.phase === "unauthenticated") {
+        activeAccountContextRef.current = null;
+        const nextCtx: StorageOperationContext = isDemoModeActive()
+          ? DEMO_STORAGE_CONTEXT
+          : UNAUTH_LOCAL_STORAGE_CONTEXT;
+        await executeHydrateFromStorage(transitionDeps, nextCtx);
+        return;
+      }
+
+      // `authenticated_blocked` or `session_error`: lock & hide workspace immediately!
+      activeAccountContextRef.current = null;
+      executeLockAndClearWorkspace(transitionDeps);
+    },
+    [transitionDeps]
+  );
+
   const hydrateFromStorage = useCallback(async () => {
-    await executeHydrateFromStorage(transitionDeps);
+    const explicitCtx: StorageOperationContext = isDemoModeActive()
+      ? DEMO_STORAGE_CONTEXT
+      : activeAccountContextRef.current ?? UNAUTH_LOCAL_STORAGE_CONTEXT;
+    await executeHydrateFromStorage(transitionDeps, explicitCtx);
   }, [transitionDeps]);
 
-  // Load persisted state once on mount strictly gated by Web Lock & migration verification
+  // Fresh load: validate server session online BEFORE selecting any account workspace
   useEffect(() => {
-    void hydrateFromStorage();
-  }, [hydrateFromStorage]);
+    void bootstrapAuthAndWorkspace();
+  }, [bootstrapAuthAndWorkspace]);
 
-  // Persist ONLY after verified safety gate AND hydration succeeded, using explicit context
+  // Offline/online, bfcache pageshow, and cross-tab auth sync listeners
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+
+    const handleOffline = () => {
+      const snap = authSnapshotRef.current;
+      if (snap.phase === "authenticated_ready" && activeAccountContextRef.current) {
+        setAuthSnapshot({
+          phase: "offline_existing_session",
+          accountId: snap.accountId,
+          email: snap.email,
+          registrationStatus: "active",
+          storageContext: snap.storageContext,
+          error: "offline",
+        });
+      }
+    };
+
+    const handleOnline = () => {
+      const snap = authSnapshotRef.current;
+      if (snap.phase === "offline_existing_session") {
+        void bootstrapAuthAndWorkspace({ allowOfflineExisting: true });
+      }
+    };
+
+    // bfcache restore MUST re-validate online and never expose stale account UI
+    const handlePageShow = (ev: PageTransitionEvent) => {
+      if (ev.persisted) {
+        executeLockAndClearWorkspace(transitionDeps);
+        activeAccountContextRef.current = null;
+        void bootstrapAuthAndWorkspace({ allowOfflineExisting: false });
+      }
+    };
+
+    const unsubscribeSync = subscribeAuthSyncEvents((msg) => {
+      handleCrossTabAuthSyncEvent({
+        rawMessage: msg,
+        lockAndClear: () => {
+          executeLockAndClearWorkspace(transitionDeps);
+          activeAccountContextRef.current = null;
+        },
+        revalidateOnline: () => {
+          void bootstrapAuthAndWorkspace({ allowOfflineExisting: false });
+        },
+      });
+    });
+
+    window.addEventListener("offline", handleOffline);
+    window.addEventListener("online", handleOnline);
+    window.addEventListener("pageshow", handlePageShow);
+    return () => {
+      unsubscribeSync();
+      window.removeEventListener("offline", handleOffline);
+      window.removeEventListener("online", handleOnline);
+      window.removeEventListener("pageshow", handlePageShow);
+    };
+  }, [bootstrapAuthAndWorkspace, transitionDeps]);
+
+  // Persist ONLY after verified safety gate, auth readiness, AND matching context
   useEffect(() => {
     if (!hydrated || !persistenceAllowed || storageBlocked) return;
+    if (
+      authSnapshot.phase === "checking" ||
+      authSnapshot.phase === "authenticated_blocked" ||
+      authSnapshot.phase === "session_error"
+    ) {
+      return;
+    }
+    if (!isSameStorageContext(storageContextRef.current, storageContext)) {
+      return;
+    }
     const wrRes = writeScopedItemStrict(
       "mainState",
       storageContext,
@@ -416,7 +606,7 @@ export function SanginiProvider({ children }: { children: React.ReactNode }) {
         error: wrRes.error || "state_write_failed",
       });
     }
-  }, [state, hydrated, persistenceAllowed, storageBlocked, storageContext]);
+  }, [state, hydrated, persistenceAllowed, storageBlocked, storageContext, authSnapshot.phase]);
 
   // Keep document <html lang="..."> synced with selected language (avoids SSR hydration mismatch)
   useEffect(() => {
@@ -1384,6 +1574,13 @@ export function SanginiProvider({ children }: { children: React.ReactNode }) {
       fallbackProducts: { title: string; price: number; reason?: string }[];
       fallbackAfterSvg: string;
     }) => {
+      // Do NOT permit server-backed AI actions while offline
+      if (
+        authSnapshotRef.current.phase === "offline_existing_session" ||
+        (typeof navigator !== "undefined" && !navigator.onLine)
+      ) {
+        return;
+      }
       setOrganizerProcessing(true);
       const jobCtx = storageContextRef.current;
       const jobEpoch = scopeEpochRef.current;
@@ -1629,8 +1826,34 @@ export function SanginiProvider({ children }: { children: React.ReactNode }) {
   }, [transitionDeps]);
 
   const exitDemoMode = useCallback(() => {
-    void executeExitDemoMode(transitionDeps);
+    const restoreCtx: StorageOperationContext =
+      activeAccountContextRef.current ?? UNAUTH_LOCAL_STORAGE_CONTEXT;
+    void executeExitDemoMode(transitionDeps, restoreCtx);
   }, [transitionDeps]);
+
+  const logoutAndLockWorkspace = useCallback(async (): Promise<LogoutFlowResult> => {
+    setLogoutError(null);
+    const res = await executeAuthenticatedLogout({
+      lockWorkspaceImmediately: () => {
+        activeAccountContextRef.current = null;
+        executeLockAndClearWorkspace(transitionDeps);
+        setAuthSnapshot({ phase: "checking" });
+      },
+      onSuccess: () => {
+        setAuthSnapshot({ phase: "unauthenticated" });
+      },
+    });
+    if (!res.ok) {
+      // Stay locked and display honest retry error — do NOT reveal previous household data!
+      setLogoutError(res.error);
+      setAuthSnapshot({ phase: "session_error", error: `logout_${res.error}` });
+    }
+    return res;
+  }, [transitionDeps]);
+
+  const retryAuthBootstrap = useCallback(async () => {
+    await bootstrapAuthAndWorkspace({ allowOfflineExisting: false });
+  }, [bootstrapAuthAndWorkspace]);
 
   const updateGuidance = useCallback((patch: Partial<GuidanceState>) => {
     setState((prev) => {
@@ -1695,7 +1918,70 @@ export function SanginiProvider({ children }: { children: React.ReactNode }) {
   const { monthlyTotal, todayTotal, categoryTotals } =
     calculateMonthlySpendingSummary(state.expenses);
 
-  if (storageBlocked) {
+  // Skip household bootstrap entirely on /auth and /offline routes
+  const authPhase = authSnapshot.phase;
+  const authError =
+    authSnapshot.phase === "session_error"
+      ? authSnapshot.error
+      : authSnapshot.phase === "authenticated_blocked"
+      ? authSnapshot.reason
+      : null;
+
+  if (!isAuthExemptRoute && (authPhase === "authenticated_blocked" || authPhase === "session_error")) {
+    return (
+      <div
+        role="alert"
+        className="flex min-h-screen items-center justify-center bg-[#EFEAE2] px-4 py-8"
+      >
+        <div className="w-full max-w-[360px] rounded-2xl border border-[#075E54]/20 bg-white p-5 text-center shadow-lg">
+          <h1 className="font-heading text-lg text-[#075E54]">
+            {authPhase === "authenticated_blocked"
+              ? "Account Setup / Access Gate"
+              : "Session Verification Required"}
+          </h1>
+          <p className="mt-2 text-xs leading-relaxed text-[#424D4A]">
+            {logoutError
+              ? "Logout could not be confirmed by the server. Your workspace remains locked for safety."
+              : authPhase === "authenticated_blocked"
+              ? "Your authenticated account cannot open household features yet. Complete setup on the account screen."
+              : "Sangini could not verify your session online. Local household data remains safely untouched on this device."}
+          </p>
+          {authError && (
+            <p className="mt-2 rounded-lg bg-[#FFF4E5] px-2.5 py-1.5 font-mono text-[10px] text-[#663500]">
+              {authError}
+            </p>
+          )}
+          <div className="mt-4 flex flex-col gap-2">
+            {logoutError ? (
+              <button
+                type="button"
+                onClick={() => void logoutAndLockWorkspace()}
+                className="min-h-[44px] w-full rounded-xl bg-[#075E54] px-4 text-xs font-semibold text-white"
+              >
+                Retry Logout
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => void retryAuthBootstrap()}
+                className="min-h-[44px] w-full rounded-xl bg-[#075E54] px-4 text-xs font-semibold text-white"
+              >
+                Retry Session Check
+              </button>
+            )}
+            <a
+              href="/auth"
+              className="flex min-h-[44px] w-full items-center justify-center rounded-xl border border-[#075E54]/30 bg-white px-4 text-xs font-semibold text-[#075E54]"
+            >
+              Go to Account Screen
+            </a>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (!isAuthExemptRoute && storageBlocked) {
     return (
       <div
         role="alert"
@@ -1725,8 +2011,8 @@ export function SanginiProvider({ children }: { children: React.ReactNode }) {
     );
   }
 
-  // Do NOT render a usable dashboard until Web Lock startup safety & hydration complete
-  if (!hydrated) {
+  // Do NOT render a usable dashboard until auth check, Web Lock safety & hydration complete
+  if (!isAuthExemptRoute && (authPhase === "checking" || !hydrated)) {
     return (
       <div
         role="status"
@@ -1736,7 +2022,9 @@ export function SanginiProvider({ children }: { children: React.ReactNode }) {
         <div className="w-full max-w-[320px] rounded-2xl bg-white p-5 text-center shadow-sm">
           <p className="font-heading text-base text-[#075E54]">Sangini</p>
           <p className="mt-1.5 text-xs text-[#424D4A]">
-            Checking local storage safety...
+            {authPhase === "checking"
+              ? "Verifying your session..."
+              : "Checking local storage safety..."}
           </p>
         </div>
       </div>
@@ -1804,6 +2092,10 @@ export function SanginiProvider({ children }: { children: React.ReactNode }) {
         updateGuidance,
         replayGuidance,
         storageContext,
+        authPhase,
+        authError,
+        logoutAndLockWorkspace,
+        retryAuthBootstrap,
         isDemoMode,
         monthlyTotal,
         todayTotal,

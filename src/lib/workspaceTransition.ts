@@ -83,16 +83,17 @@ export interface WorkspaceTransitionDeps {
 }
 
 export async function executeHydrateFromStorage(
-  deps: WorkspaceTransitionDeps
+  deps: WorkspaceTransitionDeps,
+  explicitContext?: StorageOperationContext
 ): Promise<TransitionOutcome<OperationStartupGateResult>> {
   deps.setHydrated(false);
   deps.setPersistenceAllowed(false);
   if (!deps.readAppItem("firstVisitTs")) {
     deps.writeAppItem("firstVisitTs", String(Date.now()));
   }
-  const startupCtx: StorageOperationContext = deps.isDemoModeActive()
-    ? DEMO_STORAGE_CONTEXT
-    : UNAUTH_LOCAL_STORAGE_CONTEXT;
+  const startupCtx: StorageOperationContext =
+    explicitContext ??
+    (deps.isDemoModeActive() ? DEMO_STORAGE_CONTEXT : UNAUTH_LOCAL_STORAGE_CONTEXT);
 
   return runGuardedWorkspaceTransition({
     epochRef: deps.epochRef,
@@ -110,10 +111,10 @@ export async function executeHydrateFromStorage(
         return;
       }
 
-      const demoActive = gate.context?.kind === "demo";
-      deps.storageContextRef.current = demoActive
-        ? DEMO_STORAGE_CONTEXT
-        : UNAUTH_LOCAL_STORAGE_CONTEXT;
+      const resolvedCtx: StorageOperationContext =
+        gate.context ?? startupCtx;
+      const demoActive = resolvedCtx.kind === "demo";
+      deps.storageContextRef.current = resolvedCtx;
       deps.setIsDemoMode(demoActive);
       deps.setStorageBlocked(null);
       const raw = gate.rawMainState;
@@ -278,9 +279,10 @@ export function executeEnterDemoMode(deps: WorkspaceTransitionDeps): void {
 }
 
 export function executeExitDemoMode(
-  deps: WorkspaceTransitionDeps
+  deps: WorkspaceTransitionDeps,
+  restoreContext: StorageOperationContext = UNAUTH_LOCAL_STORAGE_CONTEXT
 ): Promise<TransitionOutcome<OperationStartupGateResult>> {
-  deps.storageContextRef.current = UNAUTH_LOCAL_STORAGE_CONTEXT;
+  deps.storageContextRef.current = restoreContext;
   deps.setActiveStorageMode("normal");
   deps.setPersistenceAllowed(false);
   deps.setHydrated(false);
@@ -289,7 +291,7 @@ export function executeExitDemoMode(
 
   return runGuardedWorkspaceTransition({
     epochRef: deps.epochRef,
-    run: () => deps.runStartupGate(UNAUTH_LOCAL_STORAGE_CONTEXT),
+    run: () => deps.runStartupGate(restoreContext),
     onSuccess: (gate, isCurrent) => {
       if (!isCurrent()) return;
       if (!gate.hydrationAllowed) {
@@ -302,7 +304,7 @@ export function executeExitDemoMode(
         return;
       }
       deps.setStorageBlocked(null);
-      deps.storageContextRef.current = UNAUTH_LOCAL_STORAGE_CONTEXT;
+      deps.storageContextRef.current = gate.context ?? restoreContext;
       if (gate.rawMainState) {
         const parsed = JSON.parse(gate.rawMainState) as SanginiStoreState;
         const next = { ...createCleanInitialState(), ...parsed, isDemoMode: false };
@@ -331,4 +333,23 @@ export function executeExitDemoMode(
       });
     },
   });
+}
+
+/**
+ * Immediately lock and wipe the in-memory household workspace WITHOUT deleting any
+ * account-scoped localStorage keys. Used on logout intent, account switch, session
+ * expiry, and cross-tab auth changes.
+ */
+export function executeLockAndClearWorkspace(deps: WorkspaceTransitionDeps): void {
+  deps.epochRef.current += 1;
+  deps.setPersistenceAllowed(false);
+  deps.setHydrated(false);
+  deps.setIsDemoMode(false);
+  deps.setIsLocked(false);
+  deps.setStorageBlocked(null);
+  deps.setActiveStorageMode("normal");
+  const clean = createCleanInitialState();
+  deps.replaceExpenses(clean.expenses);
+  deps.setVendors(clean.vendors);
+  deps.setState(clean);
 }

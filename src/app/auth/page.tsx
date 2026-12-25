@@ -1,6 +1,10 @@
 "use client";
 
-import React, { Suspense, useEffect, useState } from "react";
+import {
+  broadcastAuthSyncEvent,
+  requestServiceWorkerPurgeHtmlCache,
+} from "@/lib/auth/authBootstrap";
+import React, { Suspense, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import {
   CheckCircle2,
@@ -38,6 +42,8 @@ function AuthPageContent() {
   const params = useSearchParams();
   const errorCode = params.get("error");
   const gateCode = params.get("gate");
+  const statusParam = params.get("status");
+  const broadcastedAccountChangeRef = useRef(false);
 
   const [loading, setLoading] = useState(true);
   const [me, setMe] = useState<AuthMeResponse | null>(null);
@@ -52,12 +58,22 @@ function AuthPageContent() {
 
   useEffect(() => {
     let cancelled = false;
-    fetch("/api/auth/me", { cache: "no-store" })
-      .then((res) => res.json())
-      .then((data: AuthMeResponse) => {
-        if (!cancelled) {
-          setMe(data);
-          setLoading(false);
+    fetch("/api/auth/me", { cache: "no-store", credentials: "same-origin" })
+      .then((res) => res.json().then((data: AuthMeResponse) => ({ ok: res.ok, data })))
+      .then(({ ok, data }) => {
+        if (cancelled) return;
+        setMe(data);
+        setLoading(false);
+        // Only broadcast ACCOUNT_CHANGED AFTER server confirms the newly established session.
+        // Never includes accountId, email, mobile, or personal data. Guarded to prevent loops.
+        if (
+          ok &&
+          data?.authenticated === true &&
+          (statusParam === "pending_mobile" || statusParam === "active") &&
+          !broadcastedAccountChangeRef.current
+        ) {
+          broadcastedAccountChangeRef.current = true;
+          broadcastAuthSyncEvent("ACCOUNT_CHANGED");
         }
       })
       .catch(() => {
@@ -73,7 +89,7 @@ function AuthPageContent() {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [statusParam]);
 
   const handleMobileSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -170,6 +186,8 @@ function AuthPageContent() {
         return;
       }
 
+      broadcastAuthSyncEvent("AUTH_LOGOUT");
+      requestServiceWorkerPurgeHtmlCache();
       setMobileInput("");
       setMobileError(null);
       setMobileSuccess(null);
