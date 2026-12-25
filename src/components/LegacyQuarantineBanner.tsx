@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
+import { usePathname } from "next/navigation";
 import { AlertTriangle } from "lucide-react";
 import {
   getLegacyQuarantine,
@@ -9,6 +10,8 @@ import {
   type NamespacedKey,
 } from "@/lib/persistence";
 import { useSangini } from "@/lib/store";
+import type { AuthBootstrapPhase } from "@/lib/auth/authBootstrap";
+import type { StorageOperationContext } from "@/lib/auth/storageContext";
 
 const KEY_LABELS: Record<NamespacedKey, string> = {
   mainState: "Profile & Hisab",
@@ -21,16 +24,51 @@ const KEY_LABELS: Record<NamespacedKey, string> = {
 };
 
 /**
- * Renders ONLY when ambiguous pre-isolation legacy data was quarantined during migration.
- * Gives the user an explicit retain-or-discard choice without silently mixing Demo/Normal records.
+ * Pure visibility guard for `LegacyQuarantineBanner`.
+ * - Hidden on `/auth` (and subpaths) and `/offline`.
+ * - Hidden while auth is `checking`, `session_error`, `authenticated_blocked`,
+ *   `authenticated_ready`, or `offline_existing_session`.
+ * - Shown ONLY in the explicit `unauth_local` pre-auth prototype when quarantined records exist.
+ */
+export function shouldShowLegacyQuarantineBanner(params: {
+  pathname: string | null;
+  authPhase: AuthBootstrapPhase;
+  storageContextKind: StorageOperationContext["kind"];
+  quarantineCount: number;
+}): boolean {
+  const { pathname, authPhase, storageContextKind, quarantineCount } = params;
+  if (
+    !pathname ||
+    pathname === "/auth" ||
+    pathname.startsWith("/auth/") ||
+    pathname === "/offline"
+  ) {
+    return false;
+  }
+  if (authPhase !== "unauthenticated") {
+    return false;
+  }
+  if (storageContextKind !== "unauth_local") {
+    return false;
+  }
+  return quarantineCount > 0;
+}
+
+/**
+ * Renders ONLY for the explicit unauthenticated local prototype when ambiguous
+ * pre-isolation legacy data was quarantined during migration.
+ * Never imports legacy records into any Google account or Demo Mode.
  */
 export function LegacyQuarantineBanner() {
-  const { storageContext } = useSangini();
+  const pathname = usePathname();
+  const { storageContext, authPhase } = useSangini();
   const [keys, setKeys] = useState<NamespacedKey[]>([]);
   const [notice, setNotice] = useState<string | null>(null);
 
   useEffect(() => {
-    if (storageContext.kind !== "unauth_local") {
+    const isEligible =
+      authPhase === "unauthenticated" && storageContext.kind === "unauth_local";
+    if (!isEligible) {
       setKeys([]);
       return;
     }
@@ -40,10 +78,18 @@ export function LegacyQuarantineBanner() {
     sync();
     window.addEventListener(QUARANTINE_CHANGE_EVENT, sync);
     return () => window.removeEventListener(QUARANTINE_CHANGE_EVENT, sync);
-  }, [storageContext.kind]);
+  }, [storageContext.kind, authPhase]);
 
-  // Authenticated accounts AND Demo Mode NEVER see or import ambiguous unscoped legacy records
-  if (storageContext.kind !== "unauth_local" || keys.length === 0) return null;
+  if (
+    !shouldShowLegacyQuarantineBanner({
+      pathname,
+      authPhase,
+      storageContextKind: storageContext.kind,
+      quarantineCount: keys.length,
+    })
+  ) {
+    return null;
+  }
 
   const handleRetain = () => {
     const { resolved, skipped } = resolveAllQuarantinedEntries("retain_normal");
@@ -54,7 +100,7 @@ export function LegacyQuarantineBanner() {
     if (skipped.length > 0) {
       const reasons = skipped.map((s) => `${KEY_LABELS[s.key]} (${s.reason})`).join(", ");
       setNotice(
-        `Some records could not be restored automatically: ${reasons}. No existing personal data or backups were deleted.`
+        `Some records could not be restored automatically: ${reasons}. No existing local prototype data or backups were deleted.`
       );
       if (resolved.length > 0) {
         setKeys(Object.keys(getLegacyQuarantine()) as NamespacedKey[]);
@@ -65,7 +111,7 @@ export function LegacyQuarantineBanner() {
   const handleDiscard = () => {
     if (
       !window.confirm(
-        "Discard the older ambiguous local data backup? Current personal records will remain safe."
+        "Discard the older ambiguous local data backup? Current local prototype records will remain safe."
       )
     ) {
       return;
@@ -88,8 +134,8 @@ export function LegacyQuarantineBanner() {
           </p>
           <p className="text-[11px] leading-snug text-on-surface-variant">
             Older browser records ({keys.map((k) => KEY_LABELS[k]).join(", ")}) could
-            not be verified as personal or Demo Mode. They are safely paused until you
-            choose.
+            not be verified as personal or Demo Mode. They are safely paused and are
+            never copied into any Google account.
           </p>
           {notice && (
             <p className="text-[11px] font-medium text-secondary">{notice}</p>
@@ -100,7 +146,7 @@ export function LegacyQuarantineBanner() {
               onClick={handleRetain}
               className="rounded-lg bg-primary px-3 py-1.5 text-[11px] font-semibold text-white"
             >
-              Keep in My Account
+              Keep in Local Prototype
             </button>
             <button
               type="button"
