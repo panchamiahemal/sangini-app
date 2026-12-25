@@ -457,7 +457,7 @@ export function writeScopedItemStrict(
     return { ok: false, error: resolved.error };
   }
   if (typeof window === "undefined") {
-    return { ok: true };
+    return { ok: false, error: "storage_unavailable" };
   }
   try {
     window.localStorage.setItem(resolved.storageKey, value);
@@ -477,7 +477,7 @@ export function removeScopedItemStrict(
     return { ok: false, error: resolved.error };
   }
   if (typeof window === "undefined") {
-    return { ok: true };
+    return { ok: false, error: "storage_unavailable" };
   }
   try {
     window.localStorage.removeItem(resolved.storageKey);

@@ -36,6 +36,7 @@ import {
   runSafeStartupGateForContext,
   runSafeStartupGateForOperationContext,
 } from "@/lib/startupGate";
+import { runGuardedWorkspaceTransition } from "@/lib/workspaceTransition";
 import {
   loadGroceryList,
   loadMealPlan,
@@ -524,9 +525,106 @@ describe("Stage 3.4.2 — Explicit PersonalStorageContext & Satellite Isolation"
         ok: false,
         error: "invalid_account_scope",
       });
+
+      // Round 2: Valid account, Demo, and unauth_local writes/removes MUST fail honestly in SSR
+      for (const validCtx of [
+        accA,
+        DEMO_STORAGE_CONTEXT,
+        UNAUTH_LOCAL_STORAGE_CONTEXT,
+      ]) {
+        expect(writeScopedItemStrict("mainState", validCtx, "X")).toEqual({
+          ok: false,
+          error: "storage_unavailable",
+        });
+        expect(removeScopedItemStrict("mainState", validCtx)).toEqual({
+          ok: false,
+          error: "storage_unavailable",
+        });
+      }
     } finally {
       (globalThis as unknown as Record<string, unknown>).window = origWindow;
     }
+  });
+
+  it("Round 2: stale hydrateFromStorage and exitDemoMode transitions never overwrite a newly entered Demo workspace", async () => {
+    const epochRef = { current: 0 };
+    let activeWorkspace: "unauth" | "demo" = "unauth";
+    let workspaceError: string | null = null;
+    const onSuccess = vi.fn(() => {
+      activeWorkspace = "unauth";
+    });
+    const onError = vi.fn((err: unknown) => {
+      workspaceError = err instanceof Error ? err.message : "err";
+    });
+
+    // Helper for deterministic deferred promises
+    const deferred = <T,>() => {
+      let resolve!: (v: T) => void;
+      let reject!: (e: unknown) => void;
+      const promise = new Promise<T>((res, rej) => {
+        resolve = res;
+        reject = rej;
+      });
+      return { promise, resolve, reject };
+    };
+
+    // Race A: stale hydrateFromStorage() resolves AFTER enterDemoMode()
+    const staleHydrate = deferred<string>();
+    const hydratePromise = runGuardedWorkspaceTransition({
+      epochRef,
+      run: () => staleHydrate.promise,
+      onSuccess,
+      onError,
+    });
+    // User enters Demo Mode while hydrate is pending
+    epochRef.current += 1;
+    activeWorkspace = "demo";
+    staleHydrate.resolve("STALE_HYDRATE_RESULT");
+    expect(await hydratePromise).toEqual({ applied: false, reason: "stale" });
+    expect(activeWorkspace).toBe("demo");
+    expect(onSuccess).not.toHaveBeenCalled();
+    expect(onError).not.toHaveBeenCalled();
+
+    // Race B: stale exitDemoMode() resolves AFTER re-entering Demo Mode
+    const staleExit = deferred<string>();
+    const exitPromise = runGuardedWorkspaceTransition({
+      epochRef,
+      run: () => staleExit.promise,
+      onSuccess,
+      onError,
+    });
+    // User re-enters Demo Mode while exit startup gate is pending
+    epochRef.current += 1;
+    activeWorkspace = "demo";
+    staleExit.resolve("STALE_EXIT_RESULT");
+    expect(await exitPromise).toEqual({ applied: false, reason: "stale" });
+    expect(activeWorkspace).toBe("demo");
+    expect(onSuccess).not.toHaveBeenCalled();
+
+    // Race C: stale rejection after workspace switch does NOT overwrite workspaceError
+    const staleReject = deferred<string>();
+    const rejectPromise = runGuardedWorkspaceTransition({
+      epochRef,
+      run: () => staleReject.promise,
+      onSuccess,
+      onError,
+    });
+    epochRef.current += 1;
+    activeWorkspace = "demo";
+    staleReject.reject(new Error("STALE_BOOM"));
+    expect(await rejectPromise).toEqual({ applied: false, reason: "stale" });
+    expect(workspaceError).toBeNull();
+    expect(onError).not.toHaveBeenCalled();
+
+    // Current (non-stale) transition applies cleanly
+    const freshRes = await runGuardedWorkspaceTransition({
+      epochRef,
+      run: async () => "FRESH_OK",
+      onSuccess,
+      onError,
+    });
+    expect(freshRes.applied).toBe(true);
+    expect(onSuccess).toHaveBeenCalledTimes(1);
   });
 
   it("Round 1 (12): executePinRecovery (actual PinLockOverlay path) is strictly namespace-isolated", () => {
