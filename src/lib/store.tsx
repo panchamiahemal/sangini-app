@@ -78,7 +78,12 @@ import {
   type StorageOperationContext,
 } from "@/lib/auth/storageContext";
 import { runSafeStartupGateForOperationContext } from "@/lib/startupGate";
-import { runGuardedWorkspaceTransition } from "@/lib/workspaceTransition";
+import {
+  executeEnterDemoMode,
+  executeExitDemoMode,
+  executeHydrateFromStorage,
+  type WorkspaceTransitionDeps,
+} from "@/lib/workspaceTransition";
 import { applyOnboardingProfile } from "@/lib/onboarding";
 
 import {
@@ -360,132 +365,36 @@ export function SanginiProvider({ children }: { children: React.ReactNode }) {
     storageContextRef.current = storageContext;
   }, [storageContext]);
 
-  const hydrateFromStorage = useCallback(async () => {
-    setHydrated(false);
-    setPersistenceAllowed(false);
-    if (!readAppItem("firstVisitTs")) {
-      writeAppItem("firstVisitTs", String(Date.now()));
-    }
-    const startupCtx: StorageOperationContext = isDemoModeActive()
-      ? DEMO_STORAGE_CONTEXT
-      : UNAUTH_LOCAL_STORAGE_CONTEXT;
-
-    await runGuardedWorkspaceTransition({
+  const transitionDeps = useMemo<WorkspaceTransitionDeps>(
+    () => ({
       epochRef: scopeEpochRef,
-      run: () => runSafeStartupGateForOperationContext(startupCtx),
-      onSuccess: (gate, isCurrent) => {
-        if (!isCurrent()) return;
-        if (!gate.hydrationAllowed) {
-          // NEVER overwrite existing personal data or load ambiguous legacy data when gate fails
-          setPersistenceAllowed(false);
-          setHydrated(false);
-          setStorageBlocked({
-            status: !gate.cleanStart.ok ? gate.cleanStart.status : gate.migration.status,
-            error: gate.error || "storage_safety_failed",
-          });
-          return;
-        }
-
-        const demoActive = gate.context?.kind === "demo";
-        storageContextRef.current = demoActive
-          ? DEMO_STORAGE_CONTEXT
-          : UNAUTH_LOCAL_STORAGE_CONTEXT;
-        setIsDemoMode(demoActive);
-        setStorageBlocked(null);
-        const raw = gate.rawMainState;
-
-        if (raw) {
-          const parsedRaw = JSON.parse(raw) as Partial<SanginiStoreState> & {
-            vendorGroups?: unknown;
-          };
-          // Drop obsolete legacy vendorGroups field on load without touching financial records
-          const { vendorGroups: _droppedLegacyGroups, ...parsed } = parsedRaw;
-          void _droppedLegacyGroups;
-          if (parsed && parsed.profile && Array.isArray(parsed.expenses)) {
-            const base = demoActive ? createSeedState() : createCleanInitialState();
-            // Safely merge missing schema fields while preserving existing user records untouched
-            const merged: SanginiStoreState = {
-              ...base,
-              ...parsed,
-              isDemoMode: demoActive,
-              guidance: {
-                ...(base.guidance as GuidanceState),
-                ...(parsed.guidance || {}),
-                seenSections: {
-                  ...(base.guidance?.seenSections || {}),
-                  ...(parsed.guidance?.seenSections || {}),
-                },
-                dismissedTips: Array.isArray(parsed.guidance?.dismissedTips)
-                  ? parsed.guidance!.dismissedTips
-                  : [],
-              },
-              profile: { ...base.profile, ...parsed.profile },
-              mealReminders: parsed.mealReminders
-                ? { ...base.mealReminders, ...parsed.mealReminders }
-                : base.mealReminders,
-              lastPostedReminderKeys: parsed.lastPostedReminderKeys || {},
-              familyMembers: Array.isArray(parsed.familyMembers)
-                ? parsed.familyMembers
-                : base.familyMembers,
-              wellnessCycle: parsed.wellnessCycle
-                ? { ...base.wellnessCycle, ...parsed.wellnessCycle }
-                : base.wellnessCycle,
-              homeStaff: Array.isArray(parsed.homeStaff)
-                ? parsed.homeStaff
-                : base.homeStaff || [],
-              maidAttendance: Array.isArray(parsed.maidAttendance)
-                ? parsed.maidAttendance
-                : base.maidAttendance,
-              hunarOrders: Array.isArray(parsed.hunarOrders)
-                ? parsed.hunarOrders
-                : base.hunarOrders,
-              expenses: parsed.expenses.map((e) => normalizeLegacyExpense(e)),
-              vendors: Array.isArray(parsed.vendors)
-                ? parsed.vendors
-                    .map((v) =>
-                      normalizeLegacyVendor(v as unknown as Record<string, unknown>)
-                    )
-                    .filter((v): v is VendorContact => v !== null)
-                : base.vendors,
-            };
-            if (!isCurrent()) return;
-            expenseController.replaceExpenses(merged.expenses);
-            vendorsRef.current = merged.vendors;
-            setState(merged);
-            if (merged.profile.pinEnabled && /^\d{4}$/.test(merged.profile.pinCode)) {
-              setIsLocked(true);
-            }
-          }
-        } else if (demoActive) {
-          const demoSeed = { ...createSeedState(), isDemoMode: true };
-          const wrRes = writeScopedItemStrict(
-            "mainState",
-            DEMO_STORAGE_CONTEXT,
-            JSON.stringify(demoSeed)
-          );
-          if (!wrRes.ok) {
-            throw new Error(wrRes.error || "demo_seed_write_failed");
-          }
-          if (!isCurrent()) return;
-          expenseController.replaceExpenses(demoSeed.expenses);
-          vendorsRef.current = demoSeed.vendors;
-          setState(demoSeed);
-        }
-        if (!isCurrent()) return;
-        setPersistenceAllowed(gate.persistenceAllowed);
-        setHydrated(true);
+      storageContextRef,
+      setActiveStorageMode,
+      isDemoModeActive,
+      readAppItem,
+      writeAppItem,
+      runStartupGate: runSafeStartupGateForOperationContext,
+      readDemoMainState: () =>
+        readScopedItemStrict("mainState", DEMO_STORAGE_CONTEXT),
+      writeDemoMainState: (value: string) =>
+        writeScopedItemStrict("mainState", DEMO_STORAGE_CONTEXT, value),
+      replaceExpenses: (expenses) => expenseController.replaceExpenses(expenses),
+      setVendors: (vendors) => {
+        vendorsRef.current = vendors;
       },
-      onError: (err, isCurrent) => {
-        if (!isCurrent()) return;
-        setPersistenceAllowed(false);
-        setHydrated(false);
-        setStorageBlocked({
-          status: "failed",
-          error: err instanceof Error ? err.message : "startup_error",
-        });
-      },
-    });
-  }, []);
+      setState,
+      setIsDemoMode,
+      setIsLocked,
+      setPersistenceAllowed,
+      setHydrated,
+      setStorageBlocked,
+    }),
+    [expenseController]
+  );
+
+  const hydrateFromStorage = useCallback(async () => {
+    await executeHydrateFromStorage(transitionDeps);
+  }, [transitionDeps]);
 
   // Load persisted state once on mount strictly gated by Web Lock & migration verification
   useEffect(() => {
@@ -1716,116 +1625,12 @@ export function SanginiProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const enterDemoMode = useCallback(() => {
-    scopeEpochRef.current += 1;
-    storageContextRef.current = DEMO_STORAGE_CONTEXT;
-    setActiveStorageMode("demo");
-    const existingDemoRes = readScopedItemStrict("mainState", DEMO_STORAGE_CONTEXT);
-    if (!existingDemoRes.ok) {
-      setPersistenceAllowed(false);
-      setStorageBlocked({
-        status: "failed",
-        error: existingDemoRes.error || "demo_read_failed",
-      });
-      return;
-    }
-    const existingDemoRaw = existingDemoRes.value ?? null;
-    let demoSeed: SanginiStoreState | null = null;
-    if (existingDemoRaw) {
-      try {
-        const parsed = JSON.parse(existingDemoRaw) as SanginiStoreState;
-        if (parsed && parsed.profile && Array.isArray(parsed.expenses)) {
-          demoSeed = { ...createSeedState(), ...parsed, isDemoMode: true };
-        }
-      } catch {
-        demoSeed = null;
-      }
-    }
-    if (!demoSeed) {
-      demoSeed = {
-        ...createSeedState(),
-        isDemoMode: true,
-        guidance: {
-          onboardingStep: "done",
-          tourCompleted: true,
-          tourSkipped: false,
-          tourStep: 3,
-          seenSections: {},
-          dismissedTips: [],
-        },
-      };
-      const wrRes = writeScopedItemStrict(
-        "mainState",
-        DEMO_STORAGE_CONTEXT,
-        JSON.stringify(demoSeed)
-      );
-      if (!wrRes.ok) {
-        setPersistenceAllowed(false);
-        setStorageBlocked({
-          status: "failed",
-          error: wrRes.error || "demo_write_failed",
-        });
-        return;
-      }
-    }
-    setIsDemoMode(true);
-    setIsLocked(false);
-    expenseController.replaceExpenses(demoSeed.expenses);
-    vendorsRef.current = demoSeed.vendors;
-    setState(demoSeed);
-  }, []);
+    executeEnterDemoMode(transitionDeps);
+  }, [transitionDeps]);
 
   const exitDemoMode = useCallback(() => {
-    storageContextRef.current = UNAUTH_LOCAL_STORAGE_CONTEXT;
-    setActiveStorageMode("normal");
-    setPersistenceAllowed(false);
-    setHydrated(false);
-    setIsDemoMode(false);
-    setIsLocked(false);
-    void runGuardedWorkspaceTransition({
-      epochRef: scopeEpochRef,
-      run: () => runSafeStartupGateForOperationContext(UNAUTH_LOCAL_STORAGE_CONTEXT),
-      onSuccess: (gate, isCurrent) => {
-        if (!isCurrent()) return;
-        if (!gate.hydrationAllowed) {
-          setPersistenceAllowed(false);
-          setHydrated(false);
-          setStorageBlocked({
-            status: !gate.cleanStart.ok ? gate.cleanStart.status : gate.migration.status,
-            error: gate.error || "storage_safety_failed",
-          });
-          return;
-        }
-        setStorageBlocked(null);
-        storageContextRef.current = UNAUTH_LOCAL_STORAGE_CONTEXT;
-        if (gate.rawMainState) {
-          const parsed = JSON.parse(gate.rawMainState) as SanginiStoreState;
-          const next = { ...createCleanInitialState(), ...parsed, isDemoMode: false };
-          if (!isCurrent()) return;
-          expenseController.replaceExpenses(next.expenses);
-          vendorsRef.current = next.vendors;
-          setState(next);
-        } else {
-          const clean = createCleanInitialState();
-          if (!isCurrent()) return;
-          expenseController.replaceExpenses(clean.expenses);
-          vendorsRef.current = clean.vendors;
-          setState(clean);
-        }
-        if (!isCurrent()) return;
-        setPersistenceAllowed(true);
-        setHydrated(true);
-      },
-      onError: (err, isCurrent) => {
-        if (!isCurrent()) return;
-        setPersistenceAllowed(false);
-        setHydrated(false);
-        setStorageBlocked({
-          status: "failed",
-          error: err instanceof Error ? err.message : "startup_error",
-        });
-      },
-    });
-  }, []);
+    void executeExitDemoMode(transitionDeps);
+  }, [transitionDeps]);
 
   const updateGuidance = useCallback((patch: Partial<GuidanceState>) => {
     setState((prev) => {

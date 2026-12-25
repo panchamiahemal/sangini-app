@@ -35,8 +35,15 @@ import {
 import {
   runSafeStartupGateForContext,
   runSafeStartupGateForOperationContext,
+  type OperationStartupGateResult,
 } from "@/lib/startupGate";
-import { runGuardedWorkspaceTransition } from "@/lib/workspaceTransition";
+import {
+  executeEnterDemoMode,
+  executeExitDemoMode,
+  executeHydrateFromStorage,
+  type StorageBlockedState,
+  type WorkspaceTransitionDeps,
+} from "@/lib/workspaceTransition";
 import {
   loadGroceryList,
   loadMealPlan,
@@ -546,18 +553,7 @@ describe("Stage 3.4.2 — Explicit PersonalStorageContext & Satellite Isolation"
     }
   });
 
-  it("Round 2: stale hydrateFromStorage and exitDemoMode transitions never overwrite a newly entered Demo workspace", async () => {
-    const epochRef = { current: 0 };
-    let activeWorkspace: "unauth" | "demo" = "unauth";
-    let workspaceError: string | null = null;
-    const onSuccess = vi.fn(() => {
-      activeWorkspace = "unauth";
-    });
-    const onError = vi.fn((err: unknown) => {
-      workspaceError = err instanceof Error ? err.message : "err";
-    });
-
-    // Helper for deterministic deferred promises
+  it("Round 2: actual production executeHydrateFromStorage, executeEnterDemoMode, and executeExitDemoMode block stale transitions", async () => {
     const deferred = <T,>() => {
       let resolve!: (v: T) => void;
       let reject!: (e: unknown) => void;
@@ -568,63 +564,286 @@ describe("Stage 3.4.2 — Explicit PersonalStorageContext & Satellite Isolation"
       return { promise, resolve, reject };
     };
 
-    // Race A: stale hydrateFromStorage() resolves AFTER enterDemoMode()
-    const staleHydrate = deferred<string>();
-    const hydratePromise = runGuardedWorkspaceTransition({
-      epochRef,
-      run: () => staleHydrate.promise,
-      onSuccess,
-      onError,
+    const makeGateResult = (
+      rawMainState: string | null,
+      context: StorageOperationContext = UNAUTH_LOCAL_STORAGE_CONTEXT
+    ): OperationStartupGateResult => ({
+      hydrationAllowed: true,
+      persistenceAllowed: true,
+      mode: context.kind === "demo" ? "demo" : "normal",
+      context,
+      cleanStart: {
+        ok: true,
+        status: "completed",
+        hydrationAllowed: true,
+        ran: false,
+        recoveredFromPartial: false,
+        removedKeys: [],
+        meta: {
+          version: CLEAN_START_VERSION,
+          status: "completed",
+          startedAt: "2026-12-25T10:00:00.000Z",
+          completedAt: "2026-12-25T10:00:01.000Z",
+          removedKeys: [],
+        },
+      },
+      migration: {
+        ok: true,
+        status: "completed",
+        hydrationAllowed: true,
+        ran: false,
+        recoveredFromPartial: false,
+        meta: {
+          version: 2,
+          status: "completed",
+          startedAt: "2026-12-25T10:00:00.000Z",
+          completedAt: "2026-12-25T10:00:01.000Z",
+          migratedToNormal: [],
+          migratedToDemo: [],
+          quarantinedKeys: [],
+          backedUpKeys: [],
+        },
+      },
+      rawMainState,
     });
-    // User enters Demo Mode while hydrate is pending
-    epochRef.current += 1;
-    activeWorkspace = "demo";
-    staleHydrate.resolve("STALE_HYDRATE_RESULT");
-    expect(await hydratePromise).toEqual({ applied: false, reason: "stale" });
-    expect(activeWorkspace).toBe("demo");
-    expect(onSuccess).not.toHaveBeenCalled();
-    expect(onError).not.toHaveBeenCalled();
 
-    // Race B: stale exitDemoMode() resolves AFTER re-entering Demo Mode
-    const staleExit = deferred<string>();
-    const exitPromise = runGuardedWorkspaceTransition({
-      epochRef,
-      run: () => staleExit.promise,
-      onSuccess,
-      onError,
-    });
-    // User re-enters Demo Mode while exit startup gate is pending
-    epochRef.current += 1;
-    activeWorkspace = "demo";
-    staleExit.resolve("STALE_EXIT_RESULT");
-    expect(await exitPromise).toEqual({ applied: false, reason: "stale" });
-    expect(activeWorkspace).toBe("demo");
-    expect(onSuccess).not.toHaveBeenCalled();
+    const makeHarness = (
+      runStartupGate: (ctx: StorageOperationContext) => Promise<OperationStartupGateResult>
+    ) => {
+      const state = {
+        current: createCleanInitialState(),
+        isDemoMode: false,
+        isLocked: false,
+        persistenceAllowed: false,
+        hydrated: false,
+        blocked: null as StorageBlockedState | null,
+        mode: "normal" as "normal" | "demo",
+      };
+      const epochRef = { current: 0 };
+      const storageContextRef: { current: StorageOperationContext } = {
+        current: UNAUTH_LOCAL_STORAGE_CONTEXT,
+      };
+      const deps: WorkspaceTransitionDeps = {
+        epochRef,
+        storageContextRef,
+        setActiveStorageMode: (m) => {
+          state.mode = m;
+        },
+        isDemoModeActive: () => state.mode === "demo",
+        readAppItem: () => "1",
+        writeAppItem: () => undefined,
+        runStartupGate,
+        readDemoMainState: () => ({ ok: true, value: null }),
+        writeDemoMainState: () => ({ ok: true }),
+        replaceExpenses: () => undefined,
+        setVendors: () => undefined,
+        setState: (next) => {
+          state.current = next;
+        },
+        setIsDemoMode: (v) => {
+          state.isDemoMode = v;
+        },
+        setIsLocked: (v) => {
+          state.isLocked = v;
+        },
+        setPersistenceAllowed: (v) => {
+          state.persistenceAllowed = v;
+        },
+        setHydrated: (v) => {
+          state.hydrated = v;
+        },
+        setStorageBlocked: (v) => {
+          state.blocked = v;
+        },
+      };
+      return { state, storageContextRef, deps };
+    };
 
-    // Race C: stale rejection after workspace switch does NOT overwrite workspaceError
-    const staleReject = deferred<string>();
-    const rejectPromise = runGuardedWorkspaceTransition({
-      epochRef,
-      run: () => staleReject.promise,
-      onSuccess,
-      onError,
-    });
-    epochRef.current += 1;
-    activeWorkspace = "demo";
-    staleReject.reject(new Error("STALE_BOOM"));
-    expect(await rejectPromise).toEqual({ applied: false, reason: "stale" });
-    expect(workspaceError).toBeNull();
-    expect(onError).not.toHaveBeenCalled();
+    const legacyState = createCleanInitialState();
+    legacyState.profile.name = "LEGACY_OWNER";
 
-    // Current (non-stale) transition applies cleanly
-    const freshRes = await runGuardedWorkspaceTransition({
-      epochRef,
-      run: async () => "FRESH_OK",
-      onSuccess,
-      onError,
+    // Race 1: Pending hydrateFromStorage() resolves AFTER enterDemoMode() -> Demo workspace preserved!
+    const hydrateGate = deferred<OperationStartupGateResult>();
+    const h1 = makeHarness(() => hydrateGate.promise);
+    const hydratePromise = executeHydrateFromStorage(h1.deps);
+    executeEnterDemoMode(h1.deps);
+    expect(h1.state.isDemoMode).toBe(true);
+    expect(h1.storageContextRef.current).toEqual(DEMO_STORAGE_CONTEXT);
+    const demoNameAfterEnter = h1.state.current.profile.name;
+
+    hydrateGate.resolve(makeGateResult(JSON.stringify(legacyState)));
+    const h1Outcome = await hydratePromise;
+    expect(h1Outcome).toEqual({ applied: false, reason: "stale" });
+    expect(h1.state.isDemoMode).toBe(true);
+    expect(h1.storageContextRef.current).toEqual(DEMO_STORAGE_CONTEXT);
+    expect(h1.state.current.profile.name).toBe(demoNameAfterEnter);
+    expect(h1.state.blocked).toBeNull();
+
+    // Race 2: Pending exitDemoMode() resolves AFTER re-entering Demo Mode -> Demo workspace preserved!
+    const exitGate = deferred<OperationStartupGateResult>();
+    const h2 = makeHarness(() => exitGate.promise);
+    executeEnterDemoMode(h2.deps);
+    const exitPromise = executeExitDemoMode(h2.deps);
+    // User re-enters Demo Mode while exit startup gate is still pending
+    executeEnterDemoMode(h2.deps);
+    const reEnteredName = h2.state.current.profile.name;
+
+    exitGate.resolve(makeGateResult(JSON.stringify(legacyState)));
+    const h2Outcome = await exitPromise;
+    expect(h2Outcome).toEqual({ applied: false, reason: "stale" });
+    expect(h2.state.isDemoMode).toBe(true);
+    expect(h2.storageContextRef.current).toEqual(DEMO_STORAGE_CONTEXT);
+    expect(h2.state.current.profile.name).toBe(reEnteredName);
+    expect(h2.state.blocked).toBeNull();
+
+    // Race 3: Stale rejection CANNOT set error or blocked state on the newer Demo workspace!
+    const rejectGate = deferred<OperationStartupGateResult>();
+    const h3 = makeHarness(() => rejectGate.promise);
+    const staleRejectPromise = executeHydrateFromStorage(h3.deps);
+    executeEnterDemoMode(h3.deps);
+    rejectGate.reject(new Error("STALE_STORAGE_CRASH"));
+    const h3Outcome = await staleRejectPromise;
+    expect(h3Outcome).toEqual({ applied: false, reason: "stale" });
+    expect(h3.state.isDemoMode).toBe(true);
+    expect(h3.state.blocked).toBeNull();
+
+    // Case 4: Current (non-stale) hydrateFromStorage() completes cleanly!
+    const h4 = makeHarness(async () =>
+      makeGateResult(JSON.stringify(legacyState))
+    );
+    const h4Outcome = await executeHydrateFromStorage(h4.deps);
+    expect(h4Outcome.applied).toBe(true);
+    expect(h4.state.hydrated).toBe(true);
+    expect(h4.state.persistenceAllowed).toBe(true);
+    expect(h4.state.isDemoMode).toBe(false);
+    expect(h4.state.current.profile.name).toBe("LEGACY_OWNER");
+  });
+
+  it("Round 3: executeEnterDemoMode keeps context, isDemoMode, persistence, and blocked state consistent on read/write failures", () => {
+    const makeFailureHarness = (overrides: Partial<WorkspaceTransitionDeps>) => {
+      const prior = createCleanInitialState();
+      prior.profile.name = "PRIOR_PERSONAL_NAME";
+      prior.expenses = [
+        {
+          id: "e-prior",
+          title: "Prior Expense",
+          amount: 500,
+          category: "Veggies",
+          date: "2026-12-25",
+          source: "manual",
+        },
+      ];
+      const tracker = {
+        state: prior,
+        expenses: prior.expenses,
+        vendors: prior.vendors,
+        isDemoMode: false,
+        isLocked: true,
+        persistenceAllowed: true,
+        hydrated: true,
+        blocked: null as StorageBlockedState | null,
+        mode: "normal" as "normal" | "demo",
+      };
+      const epochRef = { current: 1 };
+      const storageContextRef: { current: StorageOperationContext } = {
+        current: UNAUTH_LOCAL_STORAGE_CONTEXT,
+      };
+      const deps: WorkspaceTransitionDeps = {
+        epochRef,
+        storageContextRef,
+        setActiveStorageMode: (m) => {
+          tracker.mode = m;
+        },
+        isDemoModeActive: () => tracker.mode === "demo",
+        readAppItem: () => "1",
+        writeAppItem: () => undefined,
+        runStartupGate: async () => {
+          throw new Error("should_not_run");
+        },
+        readDemoMainState: () => ({ ok: true, value: null }),
+        writeDemoMainState: () => ({ ok: true }),
+        replaceExpenses: (e) => {
+          tracker.expenses = e;
+        },
+        setVendors: (v) => {
+          tracker.vendors = v;
+        },
+        setState: (s) => {
+          tracker.state = s;
+        },
+        setIsDemoMode: (v) => {
+          tracker.isDemoMode = v;
+        },
+        setIsLocked: (v) => {
+          tracker.isLocked = v;
+        },
+        setPersistenceAllowed: (v) => {
+          tracker.persistenceAllowed = v;
+        },
+        setHydrated: (v) => {
+          tracker.hydrated = v;
+        },
+        setStorageBlocked: (b) => {
+          tracker.blocked = b;
+        },
+        ...overrides,
+      };
+      return { tracker, epochRef, storageContextRef, deps };
+    };
+
+    // Case 1: Demo state read failure
+    const hReadFail = makeFailureHarness({
+      readDemoMainState: () => ({ ok: false, error: "DEMO_READ_DENIED" }),
     });
-    expect(freshRes.applied).toBe(true);
-    expect(onSuccess).toHaveBeenCalledTimes(1);
+    executeEnterDemoMode(hReadFail.deps);
+    expect(hReadFail.epochRef.current).toBe(2);
+    expect(hReadFail.storageContextRef.current).toEqual(DEMO_STORAGE_CONTEXT);
+    expect(hReadFail.tracker.isDemoMode).toBe(true);
+    expect(hReadFail.tracker.mode).toBe("demo");
+    expect(hReadFail.tracker.persistenceAllowed).toBe(false);
+    expect(hReadFail.tracker.hydrated).toBe(false);
+    expect(hReadFail.tracker.isLocked).toBe(false);
+    expect(hReadFail.tracker.blocked).toEqual({
+      status: "failed",
+      error: "DEMO_READ_DENIED",
+    });
+    // Previous workspace data MUST NOT remain displayed in memory
+    expect(hReadFail.tracker.state.profile.name).toBe("");
+    expect(hReadFail.tracker.expenses).toEqual([]);
+    expect(hReadFail.tracker.state.isDemoMode).toBe(true);
+
+    // Case 2: Initial Demo state write failure
+    const hWriteFail = makeFailureHarness({
+      readDemoMainState: () => ({ ok: true, value: null }),
+      writeDemoMainState: () => ({ ok: false, error: "DEMO_QUOTA_EXCEEDED" }),
+    });
+    executeEnterDemoMode(hWriteFail.deps);
+    expect(hWriteFail.epochRef.current).toBe(2);
+    expect(hWriteFail.storageContextRef.current).toEqual(DEMO_STORAGE_CONTEXT);
+    expect(hWriteFail.tracker.isDemoMode).toBe(true);
+    expect(hWriteFail.tracker.mode).toBe("demo");
+    expect(hWriteFail.tracker.persistenceAllowed).toBe(false);
+    expect(hWriteFail.tracker.hydrated).toBe(false);
+    expect(hWriteFail.tracker.isLocked).toBe(false);
+    expect(hWriteFail.tracker.blocked).toEqual({
+      status: "failed",
+      error: "DEMO_QUOTA_EXCEEDED",
+    });
+    expect(hWriteFail.tracker.state.profile.name).toBe("");
+    expect(hWriteFail.tracker.expenses).toEqual([]);
+    expect(hWriteFail.tracker.state.isDemoMode).toBe(true);
+
+    // Case 3: Success path restores hydrated & persistenceAllowed cleanly with no blocked error
+    const hOk = makeFailureHarness({
+      readDemoMainState: () => ({ ok: true, value: null }),
+      writeDemoMainState: () => ({ ok: true }),
+    });
+    executeEnterDemoMode(hOk.deps);
+    expect(hOk.storageContextRef.current).toEqual(DEMO_STORAGE_CONTEXT);
+    expect(hOk.tracker.isDemoMode).toBe(true);
+    expect(hOk.tracker.persistenceAllowed).toBe(true);
+    expect(hOk.tracker.hydrated).toBe(true);
+    expect(hOk.tracker.blocked).toBeNull();
   });
 
   it("Round 1 (12): executePinRecovery (actual PinLockOverlay path) is strictly namespace-isolated", () => {
