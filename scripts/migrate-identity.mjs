@@ -14,6 +14,7 @@
  */
 import fs from "node:fs";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
 import mysql from "mysql2/promise";
 
 const VERIFY_ONLY = process.argv.includes("--verify-only");
@@ -28,17 +29,55 @@ function assertDatabaseUrl() {
   return url;
 }
 
-function splitSqlStatements(sql) {
-  return sql
-    .split(";")
-    .map((chunk) =>
-      chunk
-        .split("\n")
-        .filter((line) => !line.trim().startsWith("--"))
-        .join("\n")
-        .trim()
-    )
-    .filter(Boolean);
+export function splitSqlStatements(sql) {
+  // 1. Remove full-line `--` SQL comments BEFORE splitting on semicolons.
+  const withoutFullLineComments = sql
+    .split(/\r?\n/)
+    .filter((line) => !line.trimStart().startsWith("--"))
+    .join("\n");
+
+  // 2. Split on `;` outside single-quoted SQL string literals (preserving `;` inside strings).
+  const statements = [];
+  let current = "";
+  let inSingleQuote = false;
+
+  for (let i = 0; i < withoutFullLineComments.length; i += 1) {
+    const ch = withoutFullLineComments[i];
+    const next = withoutFullLineComments[i + 1];
+
+    if (inSingleQuote) {
+      current += ch;
+      if (ch === "\\" && next !== undefined) {
+        current += next;
+        i += 1;
+      } else if (ch === "'" && next === "'") {
+        current += next;
+        i += 1;
+      } else if (ch === "'") {
+        inSingleQuote = false;
+      }
+      continue;
+    }
+
+    if (ch === "'") {
+      inSingleQuote = true;
+      current += ch;
+      continue;
+    }
+
+    if (ch === ";") {
+      const trimmed = current.trim();
+      if (trimmed) statements.push(trimmed);
+      current = "";
+      continue;
+    }
+
+    current += ch;
+  }
+
+  const tail = current.trim();
+  if (tail) statements.push(tail);
+  return statements;
 }
 
 async function fetchSnapshot(conn) {
@@ -280,7 +319,13 @@ async function main() {
   }
 }
 
-main().catch((err) => {
-  console.error("Migration script failed:", err?.code || err?.name || "UNKNOWN_ERROR");
-  process.exit(1);
-});
+const isDirectRun =
+  typeof process.argv[1] === "string" &&
+  import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href;
+
+if (isDirectRun) {
+  main().catch((err) => {
+    console.error("Migration script failed:", err?.code || err?.name || "UNKNOWN_ERROR");
+    process.exit(1);
+  });
+}
