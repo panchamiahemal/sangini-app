@@ -14,6 +14,7 @@ import {
   ShieldAlert,
   ShieldCheck,
 } from "lucide-react";
+import { GoogleSignInMark } from "@/components/auth/GoogleSignInMark";
 
 interface AuthMeResponse {
   authenticated: boolean;
@@ -206,7 +207,7 @@ function AuthPageContent() {
   };
 
   return (
-    <main className="flex min-h-screen flex-col justify-center bg-[#EFEAE2] px-5 py-10">
+    <main className="flex min-h-svh flex-col justify-center bg-[#EFEAE2] px-5 py-8">
       <div className="space-y-4 rounded-[24px] border border-[#075E54]/15 bg-white p-6 shadow-card">
         <div className="flex items-center gap-3">
           <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-[#D9FDD3] text-[#075E54]">
@@ -244,7 +245,7 @@ function AuthPageContent() {
 
         {gateCode === "stage_3_4" && (
           <div className="rounded-xl border border-[#FE932C]/40 bg-[#FFEDE3] p-3 text-xs leading-relaxed text-[#663500]">
-            તમારા ખાતાનો વ્યક્તિગત ડેટા અલગ રાખવાની સુરક્ષા (Stage 3.4) પૂર્ણ થાય ત્યાં સુધી ઘરના ફીચર્સ બંધ રાખવામાં આવ્યા છે.
+            સુરક્ષા ચકાસણી પૂર્ણ થાય ત્યાં સુધી ઘરના ફીચર્સ હાલમાં બંધ રાખવામાં આવ્યા છે.
           </div>
         )}
 
@@ -355,7 +356,7 @@ function AuthPageContent() {
                 </p>
 
                 <a
-                  href="/home"
+                  href="/"
                   className="flex min-h-[48px] w-full items-center justify-center rounded-full bg-[#075E54] px-4 text-sm font-semibold text-white transition active:scale-95"
                 >
                   સંગીની ખોલો (Open Sangini)
@@ -396,9 +397,10 @@ function AuthPageContent() {
             ) : (
               <a
                 href="/api/auth/google/start"
-                className="flex min-h-[48px] w-full items-center justify-center rounded-full bg-[#075E54] px-4 text-sm font-semibold text-white transition active:scale-95"
+                className="flex min-h-[48px] w-full select-none items-center justify-center gap-2.5 rounded-full border border-outline-variant bg-white px-4 text-sm font-semibold text-on-surface shadow-sm transition-[transform,background-color] duration-150 hover:bg-surface-container-low active:scale-[0.97]"
               >
-                Google થી સાઇન-ઇન કરો
+                <GoogleSignInMark className="h-5 w-5 shrink-0" />
+                <span>Google થી સાઇન-ઇન કરો</span>
               </a>
             )}
           </div>

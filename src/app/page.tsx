@@ -17,6 +17,7 @@ import { useSangini } from "@/lib/store";
 import { LANGUAGE_OPTIONS } from "@/lib/seed";
 import { STITCH_MEDIA } from "@/lib/media";
 import { InstallAppHelper } from "@/components/InstallAppHelper";
+import { GoogleSignInMark } from "@/components/auth/GoogleSignInMark";
 import { parseMultilingualInput } from "@/lib/i18n";
 import type { LanguageCode, ToneMode } from "@/types/sangini";
 
@@ -32,6 +33,7 @@ const WELCOME_COPY: Record<
     feat3Title: string;
     feat3Sub: string;
     cta: string;
+    googleCta: string;
     demo: string;
     privacy: string;
   }
@@ -47,6 +49,7 @@ const WELCOME_COPY: Record<
     feat3Title: "શેર કરેલા ફોનમાં પણ સંપૂર્ણ સુરક્ષિત",
     feat3Sub: "4-અંકનો PIN લોક અને ખાનગી એલર્ટ્સ",
     cta: "૩૦ સેકન્ડમાં શરૂ કરો",
+    googleCta: "Google થી સાઇન-ઇન કરો",
     demo: "ઝડપી ડેમો લોગિન (Skip Setup)",
     privacy: "100% ફ્રી અને ખાનગી — ફક્ત તમારા ફોનમાં જ સેવ થાય છે",
   },
@@ -61,6 +64,7 @@ const WELCOME_COPY: Record<
     feat3Title: "Shared-Phone Safe & Private",
     feat3Sub: "4-digit PIN lock ane neutral alerts",
     cta: "30 Seconds ma Start karo",
+    googleCta: "Google thi Sign In karo",
     demo: "Quick Demo Login (Skip Setup)",
     privacy: "100% Free — fakt tamara phone ma j save thay che",
   },
@@ -75,6 +79,7 @@ const WELCOME_COPY: Record<
     feat3Title: "शेयर किए फोन पर भी सुरक्षित",
     feat3Sub: "4-अंकों का PIN लॉक और निजी अलर्ट्स",
     cta: "30 सेकंड में शुरू करें",
+    googleCta: "Google से साइन-इन करें",
     demo: "क्विक डेमो लॉगिन (Skip Setup)",
     privacy: "100% फ़्री और प्राइवेट — सिर्फ़ आपके फोन में सेव",
   },
@@ -89,6 +94,7 @@ const WELCOME_COPY: Record<
     feat3Title: "शेअर फोनवरही सुरक्षित",
     feat3Sub: "4-अंकी PIN लॉक आणि खाजगी अलर्ट्स",
     cta: "30 सेकंदांत सुरू करा",
+    googleCta: "Google ने साइन-इन करा",
     demo: "क्विक डेमो लॉगिन (Skip Setup)",
     privacy: "100% मोफत आणि सुरक्षित",
   },
@@ -103,6 +109,7 @@ const WELCOME_COPY: Record<
     feat3Title: "பகிர்ந்த போனிலும் பாதுகாப்பானது",
     feat3Sub: "4-இலக்க PIN பூட்டு வசதி",
     cta: "30 வினாடிகளில் தொடங்குங்கள்",
+    googleCta: "Google மூலம் உள்நுழையவும்",
     demo: "விரைவு டெமோ (Skip Setup)",
     privacy: "100% இலவசம் & தனிப்பட்டது",
   },
@@ -117,6 +124,7 @@ const WELCOME_COPY: Record<
     feat3Title: "Shared-Phone Safe & Private",
     feat3Sub: "Optional 4-digit PIN & neutral alerts",
     cta: "Get Started in 30 Seconds",
+    googleCta: "Google se Sign In karein",
     demo: "Quick Demo Login (Skip Setup)",
     privacy: "100% Free — saved privately on your phone",
   },
@@ -131,6 +139,7 @@ const WELCOME_COPY: Record<
     feat3Title: "Shared-Phone Safe & Private",
     feat3Sub: "Optional 4-digit PIN & neutral alerts",
     cta: "Get Started in 30 Seconds",
+    googleCta: "Continue with Google",
     demo: "Quick Demo Login (Skip Setup)",
     privacy: "100% Free — saved privately on your phone",
   },
@@ -159,12 +168,18 @@ export default function WelcomeOnboardingPage() {
   const {
     state,
     hydrated,
+    authPhase,
+    isDemoMode,
     completeOnboarding,
     updateProfile,
     updateGuidance,
     enterDemoMode,
-    addChatMessage,
   } = useSangini();
+
+  const isAuthenticatedWorkspace =
+    isDemoMode ||
+    authPhase === "authenticated_ready" ||
+    authPhase === "offline_existing_session";
 
   const [step, setStep] = useState<"welcome" | "setup" | "ai_intro">("welcome");
   const [language, setLanguage] = useState<LanguageCode>("gu");
@@ -177,10 +192,30 @@ export default function WelcomeOnboardingPage() {
   } | null>(null);
 
   useEffect(() => {
-    if (hydrated && state.profile.onboarded) {
+    if (!hydrated) return;
+    if (isAuthenticatedWorkspace && state.profile.onboarded) {
       router.replace("/home");
+      return;
     }
-  }, [hydrated, state.profile.onboarded, router]);
+    // Signed-in new user lands directly in Option 3 setup (no second sign-in prompt)
+    if (
+      (authPhase === "authenticated_ready" ||
+        authPhase === "offline_existing_session") &&
+      !isDemoMode &&
+      !state.profile.onboarded &&
+      step === "welcome"
+    ) {
+      setStep("setup");
+    }
+  }, [
+    hydrated,
+    isAuthenticatedWorkspace,
+    authPhase,
+    isDemoMode,
+    state.profile.onboarded,
+    step,
+    router,
+  ]);
 
   const handleFinish = (e: React.FormEvent) => {
     e.preventDefault();
@@ -326,7 +361,7 @@ export default function WelcomeOnboardingPage() {
   if (step === "welcome") {
     const wc = WELCOME_COPY[language] || WELCOME_COPY.gu;
     return (
-      <main className="flex min-h-screen flex-col justify-between bg-surface px-4 py-5 text-on-surface">
+      <main className="flex min-h-svh flex-col justify-between bg-surface px-4 py-5 text-on-surface">
         {/* Top Instant 1-Tap Language Bar */}
         <div className="mb-3 flex gap-1.5 overflow-x-auto pb-1">
           {TOP_BAR_LANGS.map((l) => {
@@ -432,19 +467,29 @@ export default function WelcomeOnboardingPage() {
 
         {/* Bottom CTAs + Universal Save-as-App Helper */}
         <footer className="flex flex-col items-center gap-2 pt-1">
-          <button
-            type="button"
-            onClick={() => setStep("setup")}
-            className="touch-target flex min-h-[52px] w-full items-center justify-center gap-2 rounded-full bg-primary px-6 py-3 text-sm font-semibold text-on-primary shadow-sm transition hover:bg-primary-container active:scale-95"
-          >
-            <span>{wc.cta}</span>
-            <ArrowRight className="h-4 w-4" />
-          </button>
+          {isAuthenticatedWorkspace ? (
+            <button
+              type="button"
+              onClick={() => setStep("setup")}
+              className="touch-target flex min-h-[52px] w-full items-center justify-center gap-2 rounded-full bg-primary px-6 py-3 text-sm font-semibold text-on-primary shadow-sm transition-[transform,background-color] duration-150 hover:bg-primary-container active:scale-[0.97]"
+            >
+              <span>{wc.cta}</span>
+              <ArrowRight className="h-4 w-4" />
+            </button>
+          ) : (
+            <a
+              href="/api/auth/google/start"
+              className="touch-target flex min-h-[52px] w-full select-none items-center justify-center gap-2.5 rounded-full border border-outline-variant bg-white px-6 py-3 text-sm font-semibold text-on-surface shadow-sm transition-[transform,background-color] duration-150 hover:bg-surface-container-low active:scale-[0.97]"
+            >
+              <GoogleSignInMark className="h-5 w-5 shrink-0" />
+              <span>{wc.googleCta}</span>
+            </a>
+          )}
 
           <button
             type="button"
             onClick={handleQuickDemo}
-            className="touch-target flex min-h-[46px] w-full items-center justify-center gap-2 rounded-full border border-outline-variant bg-surface-container-lowest px-6 py-2 text-sm font-semibold text-on-surface transition hover:bg-surface-container-low active:scale-95"
+            className="touch-target flex min-h-[46px] w-full items-center justify-center gap-2 rounded-full border border-outline-variant bg-surface-container-lowest px-6 py-2 text-sm font-semibold text-on-surface transition-[transform,background-color] duration-150 hover:bg-surface-container-low active:scale-[0.97]"
           >
             <Zap className="h-4 w-4 text-secondary-container" />
             <span>{wc.demo}</span>
@@ -452,15 +497,9 @@ export default function WelcomeOnboardingPage() {
 
           <InstallAppHelper language={language} />
 
-          <button
-            type="button"
-            onClick={() => router.push("/chat")}
-            className="pt-1 text-xs font-medium text-primary hover:underline"
-          >
-            {hydrated && state.profile.onboarded
-              ? `Continue as ${state.profile.name} →`
-              : wc.privacy}
-          </button>
+          <p className="pt-1 text-center text-[11px] font-medium text-on-surface-variant">
+            {wc.privacy}
+          </p>
         </footer>
       </main>
     );

@@ -9,6 +9,7 @@ import React, {
   useState,
   useCallback,
 } from "react";
+import { usePathname } from "next/navigation";
 import type {
   AdjustmentDirection,
   AttendanceStatus,
@@ -88,6 +89,7 @@ import {
   type AuthBootstrapSnapshot,
   type LogoutFlowResult,
 } from "@/lib/auth/authBootstrap";
+import { isHouseholdRoute } from "@/lib/auth/accessGate";
 import { runSafeStartupGateForOperationContext } from "@/lib/startupGate";
 import {
   executeEnterDemoMode,
@@ -279,7 +281,9 @@ interface SanginiContextValue {
   replayGuidance: () => void;
   storageContext: StorageOperationContext;
   authPhase: AuthBootstrapPhase;
+  authEmail: string | null;
   authError: string | null;
+  hydrateFromStorage: () => Promise<void>;
   logoutAndLockWorkspace: () => Promise<LogoutFlowResult>;
   retryAuthBootstrap: () => Promise<void>;
   isDemoMode: boolean;
@@ -291,6 +295,7 @@ interface SanginiContextValue {
 const SanginiContext = createContext<SanginiContextValue | null>(null);
 
 export function SanginiProvider({ children }: { children: React.ReactNode }) {
+  const currentPathname = usePathname();
   const [state, setState] = useState<SanginiStoreState>(() => createCleanInitialState());
   const expensesRef = useRef<ExpenseEntry[]>(state.expenses);
   const vendorsRef = useRef<VendorContact[]>(state.vendors);
@@ -1926,12 +1931,54 @@ export function SanginiProvider({ children }: { children: React.ReactNode }) {
 
   // Skip household bootstrap entirely on /auth and /offline routes
   const authPhase = authSnapshot.phase;
+  const authEmail =
+    authSnapshot.phase === "authenticated_ready" ||
+    authSnapshot.phase === "offline_existing_session"
+      ? authSnapshot.email ?? null
+      : null;
   const authError =
     authSnapshot.phase === "session_error"
       ? authSnapshot.error
       : authSnapshot.phase === "authenticated_blocked"
       ? authSnapshot.reason
       : null;
+
+  // Send unauthenticated non-Demo visitors on household routes back to Welcome / Google Sign-In
+  const shouldRedirectToWelcome =
+    !isAuthExemptRoute &&
+    !isDemoMode &&
+    hydrated &&
+    authPhase === "unauthenticated" &&
+    Boolean(currentPathname && isHouseholdRoute(currentPathname));
+
+  useEffect(() => {
+    if (shouldRedirectToWelcome && typeof window !== "undefined") {
+      window.location.replace("/");
+    }
+  }, [shouldRedirectToWelcome]);
+
+  if (shouldRedirectToWelcome) {
+    return (
+      <div
+        role="status"
+        aria-live="polite"
+        className="flex min-h-screen items-center justify-center bg-[#EFEAE2] px-4 py-8"
+      >
+        <div className="w-full max-w-[320px] rounded-2xl bg-white p-5 text-center shadow-sm">
+          <p className="font-heading text-base text-[#075E54]">Sangini</p>
+          <p className="mt-1.5 text-xs text-[#424D4A]">
+            સાઇન-ઇન સ્ક્રીન પર લઈ જઈ રહ્યા છીએ...
+          </p>
+          <a
+            href="/"
+            className="mt-3 inline-flex min-h-[40px] items-center justify-center rounded-xl bg-[#075E54] px-4 text-xs font-semibold text-white"
+          >
+            Google થી સાઇન-ઇન કરો
+          </a>
+        </div>
+      </div>
+    );
+  }
 
   if (!isAuthExemptRoute && (authPhase === "authenticated_blocked" || authPhase === "session_error")) {
     return (
@@ -2099,7 +2146,9 @@ export function SanginiProvider({ children }: { children: React.ReactNode }) {
         replayGuidance,
         storageContext,
         authPhase,
+        authEmail,
         authError,
+        hydrateFromStorage,
         logoutAndLockWorkspace,
         retryAuthBootstrap,
         isDemoMode,

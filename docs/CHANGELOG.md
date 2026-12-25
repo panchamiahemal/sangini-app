@@ -4,6 +4,20 @@ All dates and commit references below are verified from `git log` in `G:\Project
 
 ---
 
+## Stage 3.6 — Google Sign-In First Entry, 1-Tap Local Backup/Restore & Mobile UI Polish — 2026-12-26
+- **Status:** Implemented & verified on `main`. **`HOUSEHOLD_ACCESS_ENABLED_FOR_AUTH` remains `true` (`active` accounts only).** Zero cloud household storage or sync added (still 100% local-first, ₹0 cost).
+- **Added:**
+  - `src/lib/backup.ts` — account-scoped local backup/restore (`sangini-local-backup-v1`, 5 MB limit, strict 7-module allowlist, `mainState` structural check, non-reversible SHA-256 `accountFingerprint` warning on cross-account restore, zero raw `accountId` in JSON, native Share Sheet → WhatsApp/Drive with file download fallback).
+  - `src/components/profile/AccountBackupCard.tsx` — Gujarati-first Account & Backup card inside `/profile` (Google email, offline-logout honesty notice, OTP-pending / no-cloud-backup notice, Backup, Restore with explicit confirm, Logout; Demo Mode shows Sign-In + Exit Demo without backup).
+  - `src/components/auth/GoogleSignInMark.tsx` — reusable inline Google brand mark SVG.
+  - `src/__tests__/stage-3-6-backup-and-entry.test.ts` — 4 tests covering backup isolation/validation/cross-account flag/invalid payloads + `<WelcomeOnboardingPage />` and `<AccountBackupCard />` renders.
+- **Modified:**
+  - `src/app/page.tsx` — warm Gujarati Welcome screen with **localized** primary Google Sign-In CTA (`googleCta` across all 7 language codes) + secondary Demo button; removed unauthenticated `/chat` shortcut; auto-routes signed-in new users into Option 3 setup and returning users to `/home`.
+  - `src/app/auth/page.tsx` — routes activated users via `"સંગીની ખોલો (Open Sangini)"` to `/` (handles both new and returning users); removed raw `(Stage 3.4)` dev jargon from gate banner; added Google brand mark & mobile press polish.
+  - `src/lib/store.tsx` — redirects unauthenticated non-Demo visitors away from household routes back to `/` (prevents stranded `unauth_local` data); exposes `authEmail` and `hydrateFromStorage`.
+  - `src/app/profile/page.tsx` — renders `<AccountBackupCard />` near the top of Profile.
+  - `src/app/globals.css`, `src/app/page.tsx`, `src/app/auth/page.tsx`, `src/app/offline/page.tsx` — mobile-native polish (`min-h-svh`, `overscroll-behavior: none`, `touch-action: manipulation`, `user-select: none` on controls, explicit `transition-[transform,background-color] duration-150`, `active:scale-[0.97]`).
+
 ## Stage 3.5.3 — Controlled Household Access Activation — 2026-12-26 *(Owner Authorized)*
 - **Status:** Activated **`HOUSEHOLD_ACCESS_ENABLED_FOR_AUTH = true`** directly on `main` (controlled production activation; `active` accounts only). Manual browser checks for offline reload / `sangini-pwa-v2` Cache Storage, `bfcache`, and 2-tab logout remain waived/pending post-activation verification.
 - **Modified:**

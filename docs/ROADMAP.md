@@ -66,9 +66,16 @@ Authentication & mobile activation must precede the existing first-time user onb
 
 #### Stage 3.5.3 — Controlled Household Access Activation
 **Status: Activated (Owner Approved — `HOUSEHOLD_ACCESS_ENABLED_FOR_AUTH = true` for `active` accounts only)**
-- Enabled `HOUSEHOLD_ACCESS_ENABLED_FOR_AUTH = true`, added online active-only session validation on `POST /api/organize` when a session cookie is present, updated `/api/auth/me` & `/api/auth/mobile` `releaseGate` values, and added the Gujarati `"સંગીની ખોલો (Open Sangini)"` `/home` button on `/auth` for activated accounts.
+- Enabled `HOUSEHOLD_ACCESS_ENABLED_FOR_AUTH = true`, added online active-only session validation on `POST /api/organize` when a session cookie is present, updated `/api/auth/me` & `/api/auth/mobile` `releaseGate` values, and enabled the Gujarati `"સંગીની ખોલો (Open Sangini)"` flow on `/auth` for activated accounts.
 - `pending_mobile`, `disabled`, invalid, expired, and revoked sessions remain strictly blocked; rollback restores `HOUSEHOLD_ACCESS_ENABLED_FOR_AUTH = false` (or promotes `6SmvP97ixMvaPaqpiJEdtHFRkwfR` / `a7d714d`).
 - Manual Chrome checks (offline reload, `sangini-pwa-v2` Cache Storage, `bfcache`, 2-tab logout) remain waived/pending post-activation verification.
+
+#### Stage 3.6 — Google Sign-In First Entry, 1-Tap Local Backup/Restore & Mobile UI Polish
+**Status: Completed (`main`)**
+- Wired `/` as warm localized Welcome + Google Sign-In primary CTA + Demo Mode secondary CTA; added unauthenticated household-route guard redirecting back to `/` (zero stranded `unauth_local` data); routed `/auth` active users through `/` into Option 3 setup or `/home`.
+- Added `/profile` `AccountBackupCard` + `src/lib/backup.ts` (1-tap Share Sheet/download backup & validated restore across all 7 personal storage modules, non-reversible fingerprint check, ₹0 local-first).
+- Applied mobile-native CSS & interaction polish (`min-h-svh`, `overscroll-behavior: none`, `touch-action: manipulation`, `user-select: none` on controls, explicit transform transitions, inline Google mark, clean non-technical Gujarati copy).
+- **Next optional milestones:** Capacitor native SQLite wrapper (Play Store storage separate from Chrome) and opt-in Google Drive `appDataFolder` backup.
 - Remaining release blockers before general/controlled household-access activation:
   - Interactive live OAuth re-test specifically on `8af54d6` (**NOT RUN**; prior full live pass on `931dd84`).
   - Manual real-browser Chrome checks: Offline reload & `sangini-pwa-v2` Cache Storage (**BLOCKED** by tool policy), `bfcache` `pageshow.persisted` (**NOT RUN**), and 2-tab logout/`ACCOUNT_CHANGED` sync (**NOT RUN**).

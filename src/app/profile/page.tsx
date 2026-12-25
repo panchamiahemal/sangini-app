@@ -39,6 +39,7 @@ import { BottomNav } from "@/components/BottomNav";
 import { SectionGuidanceTip } from "@/components/guidance/SectionGuidanceTip";
 import { FeedbackFab } from "@/components/FeedbackFab";
 import { InstallAppHelper } from "@/components/InstallAppHelper";
+import { AccountBackupCard } from "@/components/profile/AccountBackupCard";
 import {
   clearServerVipSession,
   fetchVipStatus,
@@ -319,6 +320,8 @@ export default function ProfilePage() {
             {toast}
           </div>
         )}
+
+        <AccountBackupCard />
 
         {/* Compact User Identity Header Card */}
         <section className="rounded-2xl border border-outline-variant/60 bg-surface-container-lowest p-3.5 shadow-card">
