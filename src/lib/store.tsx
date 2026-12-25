@@ -64,20 +64,20 @@ import {
   getTodayIsoDate,
 } from "@/lib/memoryProfiler";
 import {
-  clearDemoNamespaceOnly,
+  clearDemoContextOnly,
   isDemoModeActive,
   readAppItem,
-  readNamespacedItem,
+  readScopedItemStrict,
   setActiveStorageMode,
   writeAppItem,
-  writeNamespacedItem,
+  writeScopedItemStrict,
 } from "@/lib/persistence";
 import {
   DEMO_STORAGE_CONTEXT,
   UNAUTH_LOCAL_STORAGE_CONTEXT,
   type StorageOperationContext,
 } from "@/lib/auth/storageContext";
-import { runSafeStartupGate } from "@/lib/startupGate";
+import { runSafeStartupGateForOperationContext } from "@/lib/startupGate";
 import { applyOnboardingProfile } from "@/lib/onboarding";
 
 import {
@@ -88,10 +88,6 @@ import {
   saveTodayOrganizerScan,
   type OrganizerHistoryItem,
 } from "@/lib/organizerLimit";
-function readIsDemoMode(): boolean {
-  return isDemoModeActive();
-}
-
 export function incrementUserAction(): number {
   if (typeof window === "undefined") return 0;
   try {
@@ -370,7 +366,10 @@ export function SanginiProvider({ children }: { children: React.ReactNode }) {
       if (!readAppItem("firstVisitTs")) {
         writeAppItem("firstVisitTs", String(Date.now()));
       }
-      const gate = await runSafeStartupGate();
+      const startupCtx: StorageOperationContext = isDemoModeActive()
+        ? DEMO_STORAGE_CONTEXT
+        : UNAUTH_LOCAL_STORAGE_CONTEXT;
+      const gate = await runSafeStartupGateForOperationContext(startupCtx);
       if (!gate.hydrationAllowed) {
         // NEVER overwrite existing personal data or load ambiguous legacy data when gate fails
         setPersistenceAllowed(false);
@@ -382,7 +381,10 @@ export function SanginiProvider({ children }: { children: React.ReactNode }) {
         return;
       }
 
-      const demoActive = gate.mode === "demo";
+      const demoActive = gate.context?.kind === "demo";
+      storageContextRef.current = demoActive
+        ? DEMO_STORAGE_CONTEXT
+        : UNAUTH_LOCAL_STORAGE_CONTEXT;
       setIsDemoMode(demoActive);
       setStorageBlocked(null);
       const raw = gate.rawMainState;
@@ -450,7 +452,14 @@ export function SanginiProvider({ children }: { children: React.ReactNode }) {
         }
       } else if (demoActive) {
         const demoSeed = { ...createSeedState(), isDemoMode: true };
-        writeNamespacedItem("mainState", JSON.stringify(demoSeed), "demo");
+        const wrRes = writeScopedItemStrict(
+          "mainState",
+          DEMO_STORAGE_CONTEXT,
+          JSON.stringify(demoSeed)
+        );
+        if (!wrRes.ok) {
+          throw new Error(wrRes.error || "demo_seed_write_failed");
+        }
         expenseController.replaceExpenses(demoSeed.expenses);
         vendorsRef.current = demoSeed.vendors;
         setState(demoSeed);
@@ -472,11 +481,22 @@ export function SanginiProvider({ children }: { children: React.ReactNode }) {
     void hydrateFromStorage();
   }, [hydrateFromStorage]);
 
-  // Persist ONLY after verified migration AND hydration succeeded
+  // Persist ONLY after verified safety gate AND hydration succeeded, using explicit context
   useEffect(() => {
     if (!hydrated || !persistenceAllowed || storageBlocked) return;
-    writeNamespacedItem("mainState", JSON.stringify(state));
-  }, [state, hydrated, persistenceAllowed, storageBlocked]);
+    const wrRes = writeScopedItemStrict(
+      "mainState",
+      storageContext,
+      JSON.stringify(state)
+    );
+    if (!wrRes.ok) {
+      setPersistenceAllowed(false);
+      setStorageBlocked({
+        status: "failed",
+        error: wrRes.error || "state_write_failed",
+      });
+    }
+  }, [state, hydrated, persistenceAllowed, storageBlocked, storageContext]);
 
   // Keep document <html lang="..."> synced with selected language (avoids SSR hydration mismatch)
   useEffect(() => {
@@ -1660,12 +1680,22 @@ export function SanginiProvider({ children }: { children: React.ReactNode }) {
    * so personal household records can never be wiped by Reset Demo Data.
    */
   const resetDemoData = useCallback((): boolean => {
-    if (!readIsDemoMode()) {
+    if (storageContextRef.current.kind !== "demo") {
       return false;
     }
-    clearDemoNamespaceOnly();
+    const cleared = clearDemoContextOnly(DEMO_STORAGE_CONTEXT);
+    if (!cleared) {
+      return false;
+    }
     const fresh: SanginiStoreState = { ...createSeedState(), isDemoMode: true };
-    writeNamespacedItem("mainState", JSON.stringify(fresh), "demo");
+    const wrRes = writeScopedItemStrict(
+      "mainState",
+      DEMO_STORAGE_CONTEXT,
+      JSON.stringify(fresh)
+    );
+    if (!wrRes.ok) {
+      return false;
+    }
     expenseController.replaceExpenses(fresh.expenses);
     vendorsRef.current = fresh.vendors;
     setState(fresh);
@@ -1677,7 +1707,16 @@ export function SanginiProvider({ children }: { children: React.ReactNode }) {
     scopeEpochRef.current += 1;
     storageContextRef.current = DEMO_STORAGE_CONTEXT;
     setActiveStorageMode("demo");
-    const existingDemoRaw = readNamespacedItem("mainState", "demo");
+    const existingDemoRes = readScopedItemStrict("mainState", DEMO_STORAGE_CONTEXT);
+    if (!existingDemoRes.ok) {
+      setPersistenceAllowed(false);
+      setStorageBlocked({
+        status: "failed",
+        error: existingDemoRes.error || "demo_read_failed",
+      });
+      return;
+    }
+    const existingDemoRaw = existingDemoRes.value ?? null;
     let demoSeed: SanginiStoreState | null = null;
     if (existingDemoRaw) {
       try {
@@ -1702,7 +1741,19 @@ export function SanginiProvider({ children }: { children: React.ReactNode }) {
           dismissedTips: [],
         },
       };
-      writeNamespacedItem("mainState", JSON.stringify(demoSeed), "demo");
+      const wrRes = writeScopedItemStrict(
+        "mainState",
+        DEMO_STORAGE_CONTEXT,
+        JSON.stringify(demoSeed)
+      );
+      if (!wrRes.ok) {
+        setPersistenceAllowed(false);
+        setStorageBlocked({
+          status: "failed",
+          error: wrRes.error || "demo_write_failed",
+        });
+        return;
+      }
     }
     setIsDemoMode(true);
     setIsLocked(false);
@@ -1721,7 +1772,9 @@ export function SanginiProvider({ children }: { children: React.ReactNode }) {
     setIsLocked(false);
     void (async () => {
       try {
-        const gate = await runSafeStartupGate("normal");
+        const gate = await runSafeStartupGateForOperationContext(
+          UNAUTH_LOCAL_STORAGE_CONTEXT
+        );
         if (!gate.hydrationAllowed) {
           setPersistenceAllowed(false);
           setHydrated(false);

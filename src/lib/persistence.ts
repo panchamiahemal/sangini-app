@@ -158,7 +158,7 @@ export interface MigrationReport {
   meta: MigrationMeta;
 }
 
-interface StorageOpResult<T = undefined> {
+export interface StorageOpResult<T = undefined> {
   ok: boolean;
   value?: T;
   error?: string;
@@ -420,12 +420,13 @@ export function readPersonalItemStrict(
   key: NamespacedKey,
   ctx: PersonalStorageContext | null | undefined
 ): StorageOpResult<string | null> {
-  if (typeof window === "undefined") {
-    return { ok: true, value: null };
-  }
+  // Always validate context FIRST — even during SSR / server-side execution
   const resolved = resolvePersonalStorageKeyResult(key, ctx);
   if (!resolved.ok) {
     return { ok: false, error: resolved.error };
+  }
+  if (typeof window === "undefined") {
+    return { ok: true, value: null };
   }
   return safeGetItem(resolved.storageKey);
 }
@@ -434,14 +435,56 @@ export function readScopedItemStrict(
   key: NamespacedKey,
   ctx: StorageOperationContext | null | undefined
 ): StorageOpResult<string | null> {
-  if (typeof window === "undefined") {
-    return { ok: true, value: null };
-  }
+  // Always validate context FIRST — even during SSR / server-side execution
   const resolved = resolveStorageOperationKeyResult(key, ctx);
   if (!resolved.ok) {
     return { ok: false, error: resolved.error };
   }
+  if (typeof window === "undefined") {
+    return { ok: true, value: null };
+  }
   return safeGetItem(resolved.storageKey);
+}
+
+export function writeScopedItemStrict(
+  key: NamespacedKey,
+  ctx: StorageOperationContext | null | undefined,
+  value: string
+): StorageOpResult {
+  // Always validate context FIRST — even during SSR / server-side execution
+  const resolved = resolveStorageOperationKeyResult(key, ctx);
+  if (!resolved.ok) {
+    return { ok: false, error: resolved.error };
+  }
+  if (typeof window === "undefined") {
+    return { ok: true };
+  }
+  try {
+    window.localStorage.setItem(resolved.storageKey, value);
+    return { ok: true };
+  } catch (err) {
+    return { ok: false, error: formatStorageError(err) };
+  }
+}
+
+export function removeScopedItemStrict(
+  key: NamespacedKey,
+  ctx: StorageOperationContext | null | undefined
+): StorageOpResult {
+  // Always validate context FIRST — even during SSR / server-side execution
+  const resolved = resolveStorageOperationKeyResult(key, ctx);
+  if (!resolved.ok) {
+    return { ok: false, error: resolved.error };
+  }
+  if (typeof window === "undefined") {
+    return { ok: true };
+  }
+  try {
+    window.localStorage.removeItem(resolved.storageKey);
+    return { ok: true };
+  } catch (err) {
+    return { ok: false, error: formatStorageError(err) };
+  }
 }
 
 export function readScopedItem(
@@ -449,7 +492,10 @@ export function readScopedItem(
   ctx: StorageOperationContext | null | undefined
 ): string | null {
   const res = readScopedItemStrict(key, ctx);
-  return res.ok ? (res.value ?? null) : null;
+  if (!res.ok) {
+    throw new Error(res.error || "storage_read_failed");
+  }
+  return res.value ?? null;
 }
 
 export function writeScopedItem(
@@ -457,34 +503,16 @@ export function writeScopedItem(
   ctx: StorageOperationContext | null | undefined,
   value: string
 ): boolean {
-  if (typeof window === "undefined") return false;
-  const resolved = resolveStorageOperationKeyResult(key, ctx);
-  if (!resolved.ok) {
-    return false;
-  }
-  try {
-    window.localStorage.setItem(resolved.storageKey, value);
-    return true;
-  } catch {
-    return false;
-  }
+  const res = writeScopedItemStrict(key, ctx, value);
+  return res.ok;
 }
 
 export function removeScopedItem(
   key: NamespacedKey,
   ctx: StorageOperationContext | null | undefined
 ): boolean {
-  if (typeof window === "undefined") return false;
-  const resolved = resolveStorageOperationKeyResult(key, ctx);
-  if (!resolved.ok) {
-    return false;
-  }
-  try {
-    window.localStorage.removeItem(resolved.storageKey);
-    return true;
-  } catch {
-    return false;
-  }
+  const res = removeScopedItemStrict(key, ctx);
+  return res.ok;
 }
 
 /**
@@ -649,6 +677,98 @@ export function readCleanStartMetaStrict(): CleanStartMetaReadResult {
 export function readCleanStartMeta(): CleanStartMeta | null {
   const res = readCleanStartMetaStrict();
   return res.state === "valid" ? res.meta : null;
+}
+
+/**
+ * Strictly READ-ONLY verification of clean-start safety metadata for `account` and `demo`
+ * startup paths.
+ * - NEVER writes metadata, NEVER acquires a destructive cleanup path, NEVER deletes any key
+ *   (unscoped legacy, Demo, quarantine, backups, or migration metadata).
+ * - Fails closed if metadata is absent, corrupt, unreadable, outdated, or not `completed`.
+ */
+export function verifyCleanStartSafetyStateOnly(): CleanStartReport {
+  const nowIso = new Date().toISOString();
+  const baseMeta: CleanStartMeta = {
+    version: CLEAN_START_VERSION,
+    status: "not_started",
+    startedAt: nowIso,
+    removedKeys: [],
+  };
+
+  if (typeof window === "undefined") {
+    return {
+      ok: false,
+      status: "not_started",
+      hydrationAllowed: false,
+      ran: false,
+      recoveredFromPartial: false,
+      removedKeys: [],
+      error: "clean_start_unavailable",
+      failedKey: CLEAN_START_META_KEY,
+      meta: baseMeta,
+    };
+  }
+
+  const metaCheck = readCleanStartMetaStrict();
+  if (metaCheck.state === "absent") {
+    return {
+      ok: false,
+      status: "not_started",
+      hydrationAllowed: false,
+      ran: false,
+      recoveredFromPartial: false,
+      removedKeys: [],
+      error: "clean_start_not_completed",
+      failedKey: CLEAN_START_META_KEY,
+      meta: baseMeta,
+    };
+  }
+  if (metaCheck.state === "corrupt" || metaCheck.state === "read_error") {
+    return {
+      ok: false,
+      status: "failed",
+      hydrationAllowed: false,
+      ran: false,
+      recoveredFromPartial: false,
+      removedKeys: [],
+      error: metaCheck.error,
+      failedKey: CLEAN_START_META_KEY,
+      meta: {
+        ...baseMeta,
+        status: "failed",
+        failedAt: nowIso,
+        failedKey: CLEAN_START_META_KEY,
+        lastError: metaCheck.error,
+      },
+    };
+  }
+
+  if (
+    metaCheck.meta.version < CLEAN_START_VERSION ||
+    metaCheck.meta.status !== "completed"
+  ) {
+    return {
+      ok: false,
+      status: metaCheck.meta.status,
+      hydrationAllowed: false,
+      ran: false,
+      recoveredFromPartial: false,
+      removedKeys: [],
+      error: `clean_start_${metaCheck.meta.status}`,
+      failedKey: CLEAN_START_META_KEY,
+      meta: metaCheck.meta,
+    };
+  }
+
+  return {
+    ok: true,
+    status: "completed",
+    hydrationAllowed: true,
+    ran: false,
+    recoveredFromPartial: false,
+    removedKeys: [],
+    meta: metaCheck.meta,
+  };
 }
 
 function writeCleanStartMeta(meta: CleanStartMeta): StorageOpResult {

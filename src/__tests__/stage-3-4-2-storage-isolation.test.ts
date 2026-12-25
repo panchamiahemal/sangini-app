@@ -13,20 +13,29 @@ import {
 import {
   CLEAN_START_META_KEY,
   CLEAN_START_VERSION,
+  LEGACY_BACKUP_PREFIX,
+  LEGACY_QUARANTINE_KEY,
+  MIGRATION_META_KEY,
   STORAGE_KEYS,
   clearDemoContextOnly,
   getCleanStartTargetKeys,
   readPersonalItemStrict,
   readScopedItem,
   removeScopedItem,
+  removeScopedItemStrict,
   resolvePersonalStorageKeyResult,
   resolveStorageOperationKeyResult,
   runOneTimeCleanStart,
+  verifyCleanStartSafetyStateOnly,
   writeNamespacedItem,
   writeScopedItem,
+  writeScopedItemStrict,
   type NamespacedKey,
 } from "@/lib/persistence";
-import { runSafeStartupGateForContext } from "@/lib/startupGate";
+import {
+  runSafeStartupGateForContext,
+  runSafeStartupGateForOperationContext,
+} from "@/lib/startupGate";
 import {
   loadGroceryList,
   loadMealPlan,
@@ -46,6 +55,7 @@ import {
 } from "@/lib/organizerLimit";
 import {
   clearPinLockState,
+  executePinRecovery,
   readPinLockState,
   writePinLockState,
 } from "@/lib/pinLock";
@@ -376,5 +386,187 @@ describe("Stage 3.4.2 — Explicit PersonalStorageContext & Satellite Isolation"
 
   it("keeps Stage 3.4 release gate strictly CLOSED", () => {
     expect(HOUSEHOLD_ACCESS_ENABLED_FOR_AUTH).toBe(false);
+  });
+
+  it("Round 1 (1–6): account and Demo startup NEVER invoke legacy migration or destructive clean-start and leave legacy/quarantine/backups unchanged", async () => {
+    const accA = createAccountStorageContext("acc_round1_a");
+    const legacyState = JSON.stringify({ ...createCleanInitialState(), marker: "LEGACY" });
+    const quarantineVal = JSON.stringify({
+      mainState: {
+        key: "mainState",
+        legacyStorageKey: STORAGE_KEYS.mainState.normal,
+        rawValue: "AMBIGUOUS",
+        reason: "ambiguous_legacy_origin",
+        detectedAt: "2026-12-25T10:00:00.000Z",
+      },
+    });
+
+    const seedLegacyArtifacts = () => {
+      ls.map.set(STORAGE_KEYS.mainState.normal, legacyState);
+      ls.map.set(STORAGE_KEYS.groceryList.normal, "LEGACY_GROCERY");
+      ls.map.set(LEGACY_QUARANTINE_KEY, quarantineVal);
+      ls.map.set(`${LEGACY_BACKUP_PREFIX}mainState`, "LEGACY_BACKUP");
+      ls.map.set(MIGRATION_META_KEY, "LEGACY_MIGRATION_META");
+    };
+
+    // Case A: clean-start metadata ABSENT -> blocks account & Demo startup without deleting legacy records!
+    seedLegacyArtifacts();
+    const lockSpy = vi.spyOn(navigator.locks, "request");
+    const accBlocked = await runSafeStartupGateForContext(accA);
+    const demoBlocked = await runSafeStartupGateForContext(DEMO_STORAGE_CONTEXT);
+    expect(accBlocked.hydrationAllowed).toBe(false);
+    expect(accBlocked.error).toBe("clean_start_not_completed");
+    expect(demoBlocked.hydrationAllowed).toBe(false);
+    expect(demoBlocked.error).toBe("clean_start_not_completed");
+    expect(lockSpy).not.toHaveBeenCalled();
+    expect(ls.map.get(STORAGE_KEYS.mainState.normal)).toBe(legacyState);
+    expect(ls.map.get(LEGACY_QUARANTINE_KEY)).toBe(quarantineVal);
+    expect(ls.map.get(`${LEGACY_BACKUP_PREFIX}mainState`)).toBe("LEGACY_BACKUP");
+    expect(ls.map.get(MIGRATION_META_KEY)).toBe("LEGACY_MIGRATION_META");
+
+    // Case B: clean-start metadata CORRUPT -> blocks account & Demo startup without deleting legacy records!
+    ls.map.set(CLEAN_START_META_KEY, "{broken-json");
+    const accCorrupt = await runSafeStartupGateForContext(accA);
+    const demoCorrupt = await runSafeStartupGateForContext(DEMO_STORAGE_CONTEXT);
+    expect(accCorrupt.hydrationAllowed).toBe(false);
+    expect(demoCorrupt.hydrationAllowed).toBe(false);
+    expect(ls.map.get(STORAGE_KEYS.mainState.normal)).toBe(legacyState);
+    expect(ls.map.get(LEGACY_QUARANTINE_KEY)).toBe(quarantineVal);
+    expect(ls.map.get(`${LEGACY_BACKUP_PREFIX}mainState`)).toBe("LEGACY_BACKUP");
+    expect(ls.map.get(MIGRATION_META_KEY)).toBe("LEGACY_MIGRATION_META");
+
+    // Case C: clean-start metadata COMPLETED -> account & Demo succeed via READ-ONLY check; zero migration/deletion!
+    ls.map.set(
+      CLEAN_START_META_KEY,
+      JSON.stringify({
+        version: CLEAN_START_VERSION,
+        status: "completed",
+        startedAt: "2026-12-25T10:00:00.000Z",
+        completedAt: "2026-12-25T10:00:01.000Z",
+        removedKeys: [],
+      })
+    );
+    const setSpy = vi.spyOn(ls, "setItem");
+    const rmSpy = vi.spyOn(ls, "removeItem");
+    expect(verifyCleanStartSafetyStateOnly().hydrationAllowed).toBe(true);
+
+    const accOk = await runSafeStartupGateForOperationContext(accA);
+    const demoOk = await runSafeStartupGateForOperationContext(DEMO_STORAGE_CONTEXT);
+    expect(accOk.hydrationAllowed).toBe(true);
+    expect(accOk.migration.ran).toBe(false);
+    expect(accOk.cleanStart.ran).toBe(false);
+    expect(demoOk.hydrationAllowed).toBe(true);
+    expect(demoOk.migration.ran).toBe(false);
+    expect(demoOk.cleanStart.ran).toBe(false);
+
+    // Zero writes, zero deletes, zero lock acquisitions, all legacy artifacts untouched!
+    expect(setSpy).not.toHaveBeenCalled();
+    expect(rmSpy).not.toHaveBeenCalled();
+    expect(lockSpy).not.toHaveBeenCalled();
+    expect(ls.map.get(STORAGE_KEYS.mainState.normal)).toBe(legacyState);
+    expect(ls.map.get(STORAGE_KEYS.groceryList.normal)).toBe("LEGACY_GROCERY");
+    expect(ls.map.get(LEGACY_QUARANTINE_KEY)).toBe(quarantineVal);
+    expect(ls.map.get(`${LEGACY_BACKUP_PREFIX}mainState`)).toBe("LEGACY_BACKUP");
+    expect(ls.map.get(MIGRATION_META_KEY)).toBe("LEGACY_MIGRATION_META");
+  });
+
+  it("Round 1 (9–10): localStorage read/write/remove failures propagate honestly and invalid context fails even during SSR", () => {
+    const accA = createAccountStorageContext("acc_err_001");
+
+    // 1. Read failure propagates instead of returning [] / {} / zero usage
+    vi.spyOn(ls, "getItem").mockImplementation(() => {
+      throw new Error("STORAGE_DENIED");
+    });
+    expect(() => loadGroceryList(accA)).toThrow("STORAGE_DENIED");
+    expect(() => loadMealPlan(accA)).toThrow("STORAGE_DENIED");
+    expect(() => getDailyOrganizerUsage(accA)).toThrow("STORAGE_DENIED");
+    expect(() => getOrganizerHistory(accA)).toThrow("STORAGE_DENIED");
+    expect(() => readPinLockState(accA)).toThrow("STORAGE_DENIED");
+    vi.restoreAllMocks();
+
+    // 2. Write failure propagates instead of silently ignoring
+    vi.spyOn(ls, "setItem").mockImplementation(() => {
+      throw new Error("QUOTA_EXCEEDED");
+    });
+    expect(writeScopedItemStrict("mainState", accA, "X").ok).toBe(false);
+    expect(() =>
+      saveGroceryList(accA, [{ id: "1", name: "Oil", quantity: "1", purchased: false }])
+    ).toThrow("QUOTA_EXCEEDED");
+    expect(() => saveMealPlan(accA, {})).toThrow("QUOTA_EXCEEDED");
+    expect(() => incrementDailyOrganizerUsage(accA)).toThrow("QUOTA_EXCEEDED");
+    expect(() =>
+      writePinLockState(accA, { failedAttempts: 1, cooldownUntil: 0 })
+    ).toThrow("QUOTA_EXCEEDED");
+    vi.restoreAllMocks();
+
+    // 3. Remove failure propagates
+    vi.spyOn(ls, "removeItem").mockImplementation(() => {
+      throw new Error("REMOVE_DENIED");
+    });
+    expect(removeScopedItemStrict("mainState", accA).ok).toBe(false);
+    expect(() => clearPinLockState(accA)).toThrow("REMOVE_DENIED");
+    vi.restoreAllMocks();
+
+    // 4. Invalid context fails closed even when `window` is undefined (SSR/server-side)
+    const origWindow = (globalThis as unknown as Record<string, unknown>).window;
+    delete (globalThis as unknown as Record<string, unknown>).window;
+    try {
+      const badCtx = { kind: "account", accountId: "../ssr" } as PersonalStorageContext;
+      expect(readPersonalItemStrict("mainState", badCtx)).toEqual({
+        ok: false,
+        error: "invalid_account_scope",
+      });
+      expect(writeScopedItemStrict("mainState", badCtx, "X")).toEqual({
+        ok: false,
+        error: "invalid_account_scope",
+      });
+      expect(removeScopedItemStrict("mainState", badCtx)).toEqual({
+        ok: false,
+        error: "invalid_account_scope",
+      });
+    } finally {
+      (globalThis as unknown as Record<string, unknown>).window = origWindow;
+    }
+  });
+
+  it("Round 1 (12): executePinRecovery (actual PinLockOverlay path) is strictly namespace-isolated", () => {
+    const accA = createAccountStorageContext("acc_pin_a");
+    const accB = createAccountStorageContext("acc_pin_b");
+    writeScopedItem("mainState", accA, "MAIN_A");
+    writePinLockState(accA, { failedAttempts: 4, cooldownUntil: 0 });
+    writeScopedItem("mainState", accB, "MAIN_B");
+    writePinLockState(accB, { failedAttempts: 2, cooldownUntil: 0 });
+    writeScopedItem("mainState", UNAUTH_LOCAL_STORAGE_CONTEXT, "LEGACY_MAIN");
+    writeScopedItem("mainState", DEMO_STORAGE_CONTEXT, "DEMO_MAIN");
+    ls.map.set(LEGACY_QUARANTINE_KEY, "KEEP_QUARANTINE");
+    ls.map.set(`${LEGACY_BACKUP_PREFIX}mainState`, "KEEP_BACKUP");
+
+    // 1. Invalid context -> refuses deletion completely
+    const badRes = executePinRecovery({ kind: "account", accountId: "../bad" });
+    expect(badRes).toEqual({ ok: false, error: "invalid_account_scope" });
+    expect(readScopedItem("mainState", accA)).toBe("MAIN_A");
+    expect(readScopedItem("mainState", UNAUTH_LOCAL_STORAGE_CONTEXT)).toBe("LEGACY_MAIN");
+
+    // 2. Account A recovery -> clears ONLY Account A's mainState & pinLockState
+    const accRes = executePinRecovery(accA);
+    expect(accRes).toEqual({ ok: true, scope: "account" });
+    expect(readScopedItem("mainState", accA)).toBeNull();
+    expect(readPinLockState(accA).failedAttempts).toBe(0);
+    // Everything else survives untouched!
+    expect(readScopedItem("mainState", accB)).toBe("MAIN_B");
+    expect(readPinLockState(accB).failedAttempts).toBe(2);
+    expect(readScopedItem("mainState", UNAUTH_LOCAL_STORAGE_CONTEXT)).toBe("LEGACY_MAIN");
+    expect(readScopedItem("mainState", DEMO_STORAGE_CONTEXT)).toBe("DEMO_MAIN");
+    expect(ls.map.get(LEGACY_QUARANTINE_KEY)).toBe("KEEP_QUARANTINE");
+    expect(ls.map.get(`${LEGACY_BACKUP_PREFIX}mainState`)).toBe("KEEP_BACKUP");
+
+    // 3. Demo recovery -> invokes demo reset only (leaves Account B & legacy untouched)
+    const demoResetFn = vi.fn(() => clearDemoContextOnly(DEMO_STORAGE_CONTEXT));
+    const demoRes = executePinRecovery(DEMO_STORAGE_CONTEXT, { onResetDemo: demoResetFn });
+    expect(demoRes).toEqual({ ok: true, scope: "demo" });
+    expect(demoResetFn).toHaveBeenCalledTimes(1);
+    expect(readScopedItem("mainState", DEMO_STORAGE_CONTEXT)).toBeNull();
+    expect(readScopedItem("mainState", accB)).toBe("MAIN_B");
+    expect(readScopedItem("mainState", UNAUTH_LOCAL_STORAGE_CONTEXT)).toBe("LEGACY_MAIN");
   });
 });

@@ -3,9 +3,9 @@ import {
   type StorageOperationContext,
 } from "@/lib/auth/storageContext";
 import {
-  readScopedItem,
-  removeScopedItem,
-  writeScopedItem,
+  readScopedItemStrict,
+  removeScopedItemStrict,
+  writeScopedItemStrict,
 } from "@/lib/persistence";
 
 export const MAX_DAILY_REAL_SCANS = 2;
@@ -63,29 +63,46 @@ export async function clearServerVipSession(): Promise<void> {
   }
 }
 
+function assertStorageOk(res: { ok: boolean; error?: string }, fallback: string): void {
+  if (!res.ok) {
+    throw new Error(res.error || fallback);
+  }
+}
+
 export function getDailyOrganizerUsage(
   ctx: StorageOperationContext
 ): DailyOrganizerUsage {
   const validCtx = assertValidStorageOperationContext(ctx);
   const today = getTodayDateKey();
+  const readRes = readScopedItemStrict("organizerDailyUsage", validCtx);
+  assertStorageOk(readRes, "organizer_usage_read_failed");
+  const raw = readRes.value ?? null;
+  if (!raw) return { date: today, count: 0 };
+
+  let parsed: Partial<DailyOrganizerUsage>;
   try {
-    const raw = readScopedItem("organizerDailyUsage", validCtx);
-    if (!raw) return { date: today, count: 0 };
-    const parsed = JSON.parse(raw) as Partial<DailyOrganizerUsage>;
-    if (
-      parsed.date !== today ||
-      typeof parsed.count !== "number" ||
-      parsed.count < 0
-    ) {
-      const fresh: DailyOrganizerUsage = { date: today, count: 0 };
-      writeScopedItem("organizerDailyUsage", validCtx, JSON.stringify(fresh));
-      removeScopedItem("organizerTodayScans", validCtx);
-      return fresh;
-    }
-    return { date: today, count: Math.floor(parsed.count) };
+    parsed = JSON.parse(raw) as Partial<DailyOrganizerUsage>;
   } catch {
     return { date: today, count: 0 };
   }
+
+  if (
+    parsed.date !== today ||
+    typeof parsed.count !== "number" ||
+    parsed.count < 0
+  ) {
+    const fresh: DailyOrganizerUsage = { date: today, count: 0 };
+    assertStorageOk(
+      writeScopedItemStrict("organizerDailyUsage", validCtx, JSON.stringify(fresh)),
+      "organizer_usage_write_failed"
+    );
+    assertStorageOk(
+      removeScopedItemStrict("organizerTodayScans", validCtx),
+      "organizer_scans_remove_failed"
+    );
+    return fresh;
+  }
+  return { date: today, count: Math.floor(parsed.count) };
 }
 
 export function incrementDailyOrganizerUsage(
@@ -97,7 +114,10 @@ export function incrementDailyOrganizerUsage(
     date: current.date,
     count: current.count + 1,
   };
-  writeScopedItem("organizerDailyUsage", validCtx, JSON.stringify(next));
+  assertStorageOk(
+    writeScopedItemStrict("organizerDailyUsage", validCtx, JSON.stringify(next)),
+    "organizer_usage_write_failed"
+  );
   return next;
 }
 
@@ -109,7 +129,10 @@ export function markDailyLimitReached(
     date: getTodayDateKey(),
     count: MAX_DAILY_REAL_SCANS,
   };
-  writeScopedItem("organizerDailyUsage", validCtx, JSON.stringify(next));
+  assertStorageOk(
+    writeScopedItemStrict("organizerDailyUsage", validCtx, JSON.stringify(next)),
+    "organizer_usage_write_failed"
+  );
   return next;
 }
 
@@ -118,11 +141,13 @@ export function getSavedTodayScans(
 ): SavedOrganizerScan[] {
   const validCtx = assertValidStorageOperationContext(ctx);
   const today = getTodayDateKey();
+  const usage = getDailyOrganizerUsage(validCtx);
+  if (usage.date !== today) return [];
+  const readRes = readScopedItemStrict("organizerTodayScans", validCtx);
+  assertStorageOk(readRes, "organizer_scans_read_failed");
+  const raw = readRes.value ?? null;
+  if (!raw) return [];
   try {
-    const usage = getDailyOrganizerUsage(validCtx);
-    if (usage.date !== today) return [];
-    const raw = readScopedItem("organizerTodayScans", validCtx);
-    if (!raw) return [];
     const parsed = JSON.parse(raw);
     return Array.isArray(parsed) ? parsed : [];
   } catch {
@@ -137,14 +162,20 @@ export function saveTodayOrganizerScan(
   const validCtx = assertValidStorageOperationContext(ctx);
   const existing = getSavedTodayScans(validCtx);
   const next = [scan, ...existing].slice(0, MAX_DAILY_REAL_SCANS);
-  writeScopedItem("organizerTodayScans", validCtx, JSON.stringify(next));
+  assertStorageOk(
+    writeScopedItemStrict("organizerTodayScans", validCtx, JSON.stringify(next)),
+    "organizer_scans_write_failed"
+  );
   return next;
 }
 
 export function resetRealScanLimit(ctx: StorageOperationContext): void {
   const validCtx = assertValidStorageOperationContext(ctx);
   const fresh: DailyOrganizerUsage = { date: getTodayDateKey(), count: 0 };
-  writeScopedItem("organizerDailyUsage", validCtx, JSON.stringify(fresh));
+  assertStorageOk(
+    writeScopedItemStrict("organizerDailyUsage", validCtx, JSON.stringify(fresh)),
+    "organizer_usage_write_failed"
+  );
 }
 
 export interface OrganizerHistoryItem {
@@ -164,9 +195,11 @@ export function getOrganizerHistory(
   ctx: StorageOperationContext
 ): OrganizerHistoryItem[] {
   const validCtx = assertValidStorageOperationContext(ctx);
+  const readRes = readScopedItemStrict("organizerHistory", validCtx);
+  assertStorageOk(readRes, "organizer_history_read_failed");
+  const raw = readRes.value ?? null;
+  if (!raw) return [];
   try {
-    const raw = readScopedItem("organizerHistory", validCtx);
-    if (!raw) return [];
     const parsed = JSON.parse(raw);
     return Array.isArray(parsed) ? parsed : [];
   } catch {
@@ -181,7 +214,10 @@ export function saveOrganizerHistoryItem(
   const validCtx = assertValidStorageOperationContext(ctx);
   const existing = getOrganizerHistory(validCtx).filter((h) => h.id !== item.id);
   const next = [item, ...existing].slice(0, MAX_ORGANIZER_HISTORY);
-  writeScopedItem("organizerHistory", validCtx, JSON.stringify(next));
+  assertStorageOk(
+    writeScopedItemStrict("organizerHistory", validCtx, JSON.stringify(next)),
+    "organizer_history_write_failed"
+  );
   return next;
 }
 
@@ -191,6 +227,9 @@ export function deleteOrganizerHistoryItem(
 ): OrganizerHistoryItem[] {
   const validCtx = assertValidStorageOperationContext(ctx);
   const next = getOrganizerHistory(validCtx).filter((h) => h.id !== id);
-  writeScopedItem("organizerHistory", validCtx, JSON.stringify(next));
+  assertStorageOk(
+    writeScopedItemStrict("organizerHistory", validCtx, JSON.stringify(next)),
+    "organizer_history_write_failed"
+  );
   return next;
 }

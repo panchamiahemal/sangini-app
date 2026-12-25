@@ -3,11 +3,11 @@
 import React, { useState, useEffect, useCallback } from "react";
 import { Lock, Delete } from "lucide-react";
 import { useSangini } from "@/lib/store";
-import { removeScopedItem } from "@/lib/persistence";
 import { validateStorageOperationContext } from "@/lib/auth/storageContext";
 import {
   clearPinLockState,
   computeRemainingCooldownSeconds,
+  executePinRecovery,
   readPinLockState,
   recordFailedPinAttempt,
   writePinLockState,
@@ -134,20 +134,29 @@ export function PinLockOverlay() {
       return;
     }
     const validCtx = validated.context;
-    if (validCtx.kind === "demo" || isDemoMode) {
-      if (window.confirm("Reset Demo Mode data and unlock?")) {
-        resetDemoData();
-        exitDemoMode();
-      }
-      return;
-    }
     const promptText =
-      validCtx.kind === "account"
+      validCtx.kind === "demo" || isDemoMode
+        ? "Reset Demo Mode data and unlock?"
+        : validCtx.kind === "account"
         ? "Remove the local privacy PIN and clear saved browser data for this account only on this device?"
         : "Remove the local privacy PIN and clear legacy unscoped browser storage on this device?";
-    if (window.confirm(promptText)) {
-      removeScopedItem("mainState", validCtx);
-      clearPinLockState(validCtx);
+    if (!window.confirm(promptText)) {
+      return;
+    }
+    const res = executePinRecovery(validCtx, {
+      onResetDemo: () => {
+        const ok = resetDemoData();
+        if (ok) {
+          exitDemoMode();
+        }
+        return ok;
+      },
+    });
+    if (!res.ok) {
+      setErrorMsg(`Unable to reset local lock safely (${res.error}).`);
+      return;
+    }
+    if (res.scope !== "demo") {
       window.location.href = "/";
     }
   };

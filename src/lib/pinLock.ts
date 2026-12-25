@@ -1,11 +1,12 @@
 import {
   assertValidStorageOperationContext,
+  validateStorageOperationContext,
   type StorageOperationContext,
 } from "@/lib/auth/storageContext";
 import {
-  readScopedItem,
-  removeScopedItem,
-  writeScopedItem,
+  readScopedItemStrict,
+  removeScopedItemStrict,
+  writeScopedItemStrict,
 } from "@/lib/persistence";
 
 export const PIN_MAX_FAILED_ATTEMPTS = 5;
@@ -129,13 +130,23 @@ export function readPinLockState(
   nowMs: number = Date.now()
 ): PersistedPinLockState {
   const validCtx = assertValidStorageOperationContext(ctx);
-  const raw = readScopedItem("pinLockState", validCtx);
+  const readRes = readScopedItemStrict("pinLockState", validCtx);
+  if (!readRes.ok) {
+    throw new Error(readRes.error || "pin_lock_read_failed");
+  }
+  const raw = readRes.value ?? null;
   const { state, needsPersist } = normalizePinLockState(raw, nowMs);
   if (needsPersist) {
     if (state.failedAttempts === 0 && state.cooldownUntil === 0) {
-      removeScopedItem("pinLockState", validCtx);
+      const rmRes = removeScopedItemStrict("pinLockState", validCtx);
+      if (!rmRes.ok) {
+        throw new Error(rmRes.error || "pin_lock_remove_failed");
+      }
     } else {
-      writeScopedItem("pinLockState", validCtx, JSON.stringify(state));
+      const wrRes = writeScopedItemStrict("pinLockState", validCtx, JSON.stringify(state));
+      if (!wrRes.ok) {
+        throw new Error(wrRes.error || "pin_lock_write_failed");
+      }
     }
   }
   return state;
@@ -147,13 +158,58 @@ export function writePinLockState(
 ): void {
   const validCtx = assertValidStorageOperationContext(ctx);
   if (next.failedAttempts === 0 && next.cooldownUntil === 0) {
-    removeScopedItem("pinLockState", validCtx);
+    const rmRes = removeScopedItemStrict("pinLockState", validCtx);
+    if (!rmRes.ok) {
+      throw new Error(rmRes.error || "pin_lock_remove_failed");
+    }
     return;
   }
-  writeScopedItem("pinLockState", validCtx, JSON.stringify(next));
+  const wrRes = writeScopedItemStrict("pinLockState", validCtx, JSON.stringify(next));
+  if (!wrRes.ok) {
+    throw new Error(wrRes.error || "pin_lock_write_failed");
+  }
 }
 
 export function clearPinLockState(ctx: StorageOperationContext): void {
   const validCtx = assertValidStorageOperationContext(ctx);
-  removeScopedItem("pinLockState", validCtx);
+  const rmRes = removeScopedItemStrict("pinLockState", validCtx);
+  if (!rmRes.ok) {
+    throw new Error(rmRes.error || "pin_lock_remove_failed");
+  }
+}
+
+export type PinRecoveryResult =
+  | { ok: true; scope: "demo" | "account" | "unauth_local" }
+  | { ok: false; error: string };
+
+/**
+ * Shared namespace-isolated PIN recovery action invoked directly by `PinLockOverlay`.
+ * - Invalid/missing context: performs ZERO deletions and fails closed.
+ * - `demo`: invokes `onResetDemo()` only (never touches account, legacy, quarantine, or backups).
+ * - `account` / `unauth_local`: removes ONLY that exact context's `mainState` and `pinLockState`.
+ *
+ * NOTE: The 4-digit PIN is a casual local convenience lock — NOT authentication or encryption.
+ */
+export function executePinRecovery(
+  ctx: StorageOperationContext | null | undefined,
+  options?: { onResetDemo?: () => boolean }
+): PinRecoveryResult {
+  const validated = validateStorageOperationContext(ctx);
+  if (!validated.ok) {
+    return { ok: false, error: validated.error };
+  }
+  const validCtx = validated.context;
+  if (validCtx.kind === "demo") {
+    const ok = options?.onResetDemo ? options.onResetDemo() : false;
+    return ok ? { ok: true, scope: "demo" } : { ok: false, error: "demo_reset_failed" };
+  }
+  const rmMain = removeScopedItemStrict("mainState", validCtx);
+  if (!rmMain.ok) {
+    return { ok: false, error: rmMain.error || "main_state_remove_failed" };
+  }
+  const rmPin = removeScopedItemStrict("pinLockState", validCtx);
+  if (!rmPin.ok) {
+    return { ok: false, error: rmPin.error || "pin_lock_remove_failed" };
+  }
+  return { ok: true, scope: validCtx.kind };
 }

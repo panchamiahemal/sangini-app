@@ -3,8 +3,8 @@ import {
   type StorageOperationContext,
 } from "@/lib/auth/storageContext";
 import {
-  readScopedItem,
-  writeScopedItem,
+  readScopedItemStrict,
+  writeScopedItemStrict,
 } from "@/lib/persistence";
 
 export interface GroceryItem {
@@ -24,9 +24,13 @@ export interface PlannedMealEntry {
 
 export function loadGroceryList(ctx: StorageOperationContext): GroceryItem[] {
   const validCtx = assertValidStorageOperationContext(ctx);
+  const res = readScopedItemStrict("groceryList", validCtx);
+  if (!res.ok) {
+    throw new Error(res.error || "grocery_read_failed");
+  }
+  const raw = res.value ?? null;
+  if (!raw) return [];
   try {
-    const raw = readScopedItem("groceryList", validCtx);
-    if (!raw) return [];
     const parsed = JSON.parse(raw);
     return Array.isArray(parsed) ? parsed : [];
   } catch {
@@ -41,13 +45,12 @@ export function saveGroceryList(
   items: GroceryItem[]
 ): void {
   const validCtx = assertValidStorageOperationContext(ctx);
-  try {
-    const ok = writeScopedItem("groceryList", validCtx, JSON.stringify(items));
-    if (ok && typeof window !== "undefined") {
-      window.dispatchEvent(new CustomEvent(GROCERY_CHANGE_EVENT));
-    }
-  } catch {
-    // ignore quota errors
+  const res = writeScopedItemStrict("groceryList", validCtx, JSON.stringify(items));
+  if (!res.ok) {
+    throw new Error(res.error || "grocery_write_failed");
+  }
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new CustomEvent(GROCERY_CHANGE_EVENT));
   }
 }
 
@@ -101,9 +104,13 @@ export function loadMealPlan(
   ctx: StorageOperationContext
 ): Record<string, PlannedMealEntry> {
   const validCtx = assertValidStorageOperationContext(ctx);
+  const res = readScopedItemStrict("mealPlan", validCtx);
+  if (!res.ok) {
+    throw new Error(res.error || "meal_plan_read_failed");
+  }
+  const raw = res.value ?? null;
+  if (!raw) return {};
   try {
-    const raw = readScopedItem("mealPlan", validCtx);
-    if (!raw) return {};
     const parsed = JSON.parse(raw);
     return parsed && typeof parsed === "object" && !Array.isArray(parsed)
       ? parsed
@@ -118,10 +125,9 @@ export function saveMealPlan(
   plan: Record<string, PlannedMealEntry>
 ): void {
   const validCtx = assertValidStorageOperationContext(ctx);
-  try {
-    writeScopedItem("mealPlan", validCtx, JSON.stringify(plan));
-  } catch {
-    // ignore quota errors
+  const res = writeScopedItemStrict("mealPlan", validCtx, JSON.stringify(plan));
+  if (!res.ok) {
+    throw new Error(res.error || "meal_plan_write_failed");
   }
 }
 
