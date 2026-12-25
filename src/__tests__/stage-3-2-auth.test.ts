@@ -459,17 +459,17 @@ describe("Stage 3.2 — OAuth PKCE, Redis State & Google ID Token Verification",
       "fetch",
       vi.fn(async (input: string | URL, init?: RequestInit) => {
         const urlStr = String(input);
-        if (urlStr.includes("/set/")) {
-          const key = decodeURIComponent(urlStr.split("/set/")[1]);
-          const body = JSON.parse(String(init?.body || "{}")) as { ex: number; value: string };
-          expect(body.ex).toBeLessThanOrEqual(OAUTH_STATE_TTL_SECONDS);
-          store.set(key, body.value);
-          return new Response(JSON.stringify({ result: "OK" }), { status: 200 });
-        }
-        if (urlStr.endsWith("/eval")) {
+        if (urlStr === "https://mock-redis.local") {
           const arr = JSON.parse(String(init?.body || "[]")) as string[];
-          if (arr[0] === ATOMIC_CONSUME_STATE_LUA) {
-            const key = arr[2];
+          if (arr[0] === "SET") {
+            const [, key, value, exFlag, exSeconds] = arr;
+            expect(exFlag).toBe("EX");
+            expect(Number(exSeconds)).toBeLessThanOrEqual(OAUTH_STATE_TTL_SECONDS);
+            store.set(key, value);
+            return new Response(JSON.stringify({ result: "OK" }), { status: 200 });
+          }
+          if (arr[0] === "EVAL" && arr[1] === ATOMIC_CONSUME_STATE_LUA) {
+            const key = arr[3];
             const val = store.get(key) ?? null;
             if (val !== null) store.delete(key);
             return new Response(JSON.stringify({ result: val }), { status: 200 });
