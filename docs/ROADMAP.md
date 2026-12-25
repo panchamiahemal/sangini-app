@@ -30,22 +30,15 @@
 **Status: Approved Product Direction — Not Implemented (Detailed Technical Design & Identity DB Provider Pending)**
 
 #### Stage 3.1 — Identity Registry & Authentication Architecture
-**Status: Stage 3.1.1 TiDB Architecture Corrected — Pending Final Owner Approval (Not Implemented)**
-- Technical specification finalised for **TiDB Cloud Starter — MySQL Compatible (`v8.5.3`)** in [STAGE_3_1_IDENTITY_ARCHITECTURE.md](./STAGE_3_1_IDENTITY_ARCHITECTURE.md) (instance `sangini-identity`, existing DB `sangini_identity`, Singapore `ap-southeast-1`; Neon/PostgreSQL recommendation superseded).
-- Defines minimal MySQL-compatible schema (`accounts` + `auth_sessions`, zero household data, CSPRNG IDs, `DATETIME(3)` UTC, `ER_DUP_ENTRY` conflict handling, standard composite index, server-enforced `CHECK` invariants since TiDB v8.5 defaults `tidb_enable_check_constraint = OFF`), Upstash Redis server-side PKCE/state/nonce (10-min TTL, atomic single-use consume), restricted `pending_mobile` sessions, state-aware mobile registration (`disabled` never reactivated), and Stage 3.2 → Stage 3.4 release gate covering all 7 personal `STORAGE_KEYS`.
-- **Google OAuth 2.0 credentials:** Obtained by project owner (**not configured** in code/Vercel; values remain outside Git).
-- **Stage 3.2 remains blocked** until Stage 3.1.1 is explicitly reviewed and approved. **Do not expose authenticated household workspace before Stage 3.4 isolation is complete.**
+**Status: Approved (`559b8bd`)**
+- Technical specification finalised for **TiDB Cloud Starter — MySQL Compatible (`v8.5.3`)** in [STAGE_3_1_IDENTITY_ARCHITECTURE.md](./STAGE_3_1_IDENTITY_ARCHITECTURE.md).
 
-#### Stage 3.2 — Authentication & Registration
-- Intended authentication: **Google OAuth sign-in** (Google OAuth 2.0 credentials **obtained by owner**, not yet configured in source code or Vercel; actual values remain outside Git).
-- Do **not** implement fake Google login or simulate successful authentication; if credentials are unavailable, retain only a clearly labelled non-production placeholder or disabled authentication entry point without creating insecure substitute accounts.
-- After successful Google authentication, check whether the identity already has a Sangini account.
-- For new or incomplete registrations, require a mobile number immediately (Google supplies the email identity — do not ask for email separately).
-- Normalize Indian mobile numbers consistently and enforce global uniqueness at the database level.
-- On conflict (number already linked to another account), show a safe conflict message without disclosing that account's information.
-- Make registration retry-safe and resumable.
-- **OTP verification is explicitly deferred** to a future phase; never label the mobile number as verified until OTP exists.
-- Avoid insecure self-service mobile number changes until a verified change flow exists.
+#### Stage 3.2 — Google Authentication & Identity Infrastructure
+**Status: Implemented (Uncommitted — Release-Gated on Stage 3.4; Live Migration & Env Setup Pending Owner)**
+- Implemented TiDB TLS pool (`mysql2/promise`), migration SQL (`db/migrations/001_stage_3_2_identity_registry.sql`) & safe verifier/runner (`scripts/migrate-identity.mjs`), Google OAuth PKCE `S256` routes (`/api/auth/google/start`, `/api/auth/google/callback`), Upstash Redis single-use OAuth state store, `jose` JWKS verification, explicit `1062` account resolution, revocable SHA-256 sessions (`/api/auth/me`, `/api/auth/logout`), minimal `/auth` screen, and Edge `src/middleware.ts` hard gate blocking household routes for authenticated sessions until Stage 3.4.
+- **OAuth redirect URIs:** `http://localhost:3000/api/auth/google/callback` (local) and `https://sangini-app.vercel.app/api/auth/google/callback` (prod).
+- **Not implemented in Stage 3.2:** Mobile registration completion (Stage 3.3), OTP verification (future phase), Option 3 onboarding post-activation (Stage 3.3), local `accountId` isolation (Stage 3.4), live TiDB migration execution, and Vercel env var entry.
+- **Hard Gate:** Both `pending_mobile` and `active` authenticated accounts stay blocked from `/home`, `/hisab`, `/rasoi`, `/staff`, `/earning`, `/chat`, `/organizer`, `/hunar`, etc. until Stage 3.4 is implemented, tested, and approved.
 
 #### Stage 3.3 — Preserve and Integrate Hybrid Onboarding (Option 3)
 Authentication must precede the existing first-time user onboarding. After successful account activation, retain the approved Option 3 flow (matching `src/lib/onboarding.ts` and `src/app/page.tsx`):

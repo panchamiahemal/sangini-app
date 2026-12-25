@@ -10,10 +10,15 @@
     "test": "vitest run",
     "test:migration": "vitest run src/__tests__/legacy-migration.test.ts src/__tests__/migration-failure-recovery.test.ts",
     "test:security": "vitest run src/__tests__/security-validation.test.ts src/__tests__/organize-route-security.test.ts src/__tests__/vip-rate-limit.test.ts",
-    "test:redis": "vitest run --config vitest.redis.config.ts"
+    "test:auth": "vitest run src/__tests__/stage-3-2-auth.test.ts",
+    "test:redis": "vitest run --config vitest.redis.config.ts",
+    "db:migrate:identity": "node scripts/migrate-identity.mjs",
+    "db:verify:identity": "node scripts/migrate-identity.mjs --verify-only"
   },
   "dependencies": {
+    "jose": "^6.3.1",
     "lucide-react": "^0.468.0",
+    "mysql2": "^3.27.0",
     "next": "^15.1.6",
     "react": "^19.0.0",
     "react-dom": "^19.0.0"

@@ -4,7 +4,18 @@ All dates and commit references below are verified from `git log` in `G:\Project
 
 ---
 
-## Stage 3.1.1 — TiDB Architecture Correction & Security Finalisation — 2026-12-25 *(documentation only; pending owner review)*
+## Stage 3.2 — Google Authentication & Identity Infrastructure — 2026-12-25 *(uncommitted on top of `559b8bd`)*
+- **Summary:** Implemented server-side Google OAuth 2.0 (`S256` PKCE), TiDB Cloud Starter `v8.5.3` connectivity (`mysql2/promise`), version-controlled schema migration & verifier, Upstash Redis single-use OAuth state store, `jose` JWKS verification, opaque revocable SHA-256 sessions, minimal `/auth` page, `.env.example`, and a hard Edge `src/middleware.ts` gate blocking household routes until Stage 3.4. **Mobile registration (Stage 3.3), OTP (future), and local account isolation (Stage 3.4) are NOT implemented.**
+- **Added:**
+  - `db/migrations/001_stage_3_2_identity_registry.sql` & `scripts/migrate-identity.mjs` — Exact `accounts` + `auth_sessions` DDL (no household data, no `INSERT IGNORE` / `ON DUPLICATE KEY UPDATE`) and safe runner/verifier (`npm run db:migrate:identity`, `npm run db:verify:identity`).
+  - `src/lib/auth/` — `env.ts`, `crypto.ts`, `db.ts`, `schema.ts`, `oauthRedis.ts`, `googleOidc.ts`, `accounts.ts`, `sessions.ts`, `accessGate.ts`.
+  - `src/app/api/auth/` — `google/start/route.ts`, `google/callback/route.ts`, `me/route.ts`, `logout/route.ts`.
+  - `src/middleware.ts` & `src/app/auth/page.tsx` — Minimal Google Sign-In / pending-registration / Stage 3.4 gate UI and Edge middleware redirecting authenticated session cookies away from household routes.
+  - `.env.example` (placeholders only) & `src/__tests__/stage-3-2-auth.test.ts` (16 tests covering DB schema/errors/`1062` race, PKCE S256 RFC 7636 vector, Redis atomic consume/replay/expiry, cryptographic ID token verification via local JWKS, sessions/revocation/throttling/CSRF, and hard release gate).
+- **Modified:** `package.json` / `package-lock.json` (added `mysql2`, `jose`; scripts `test:auth`, `db:migrate:identity`, `db:verify:identity`) and `docs/`.
+- **Verification:** `npm run test` (17 files, 136/136 passed), `npm run test:migration` (23/23), `npm run test:security` (14/14), clean `npm run build` (23/23 static build entries + Edge `Middleware` `34.5 kB`, exit `0`). Live TiDB migration & Vercel env var setup remain pending owner execution.
+
+## Stage 3.1.1 — TiDB Architecture Correction & Security Finalisation — 2026-12-25 (`559b8bd`)
 - **Summary:** Updated Stage 3.1 architecture from Neon/PostgreSQL to the owner-selected **TiDB Cloud Starter — MySQL Compatible (`v8.5.3`)** identity database (`sangini-identity` / `sangini_identity`, Singapore `ap-southeast-1`), finalised Upstash Redis PKCE/state/nonce security, and recorded that Google OAuth 2.0 credentials have been obtained (not configured). Zero application code, tables, dependencies, or credentials changed.
 - **Updated (`docs/` only):**
   - `docs/STAGE_3_1_IDENTITY_ARCHITECTURE.md` — Rewrote schema in verified TiDB v8.5.3 MySQL syntax (`VARCHAR`/`CHAR`, `DATETIME(3)` UTC, `UNIQUE` allowing multiple `NULL`s, GA foreign keys with `ON DELETE CASCADE`, standard composite index instead of partial index, explicit `tidb_enable_check_constraint = OFF` caveat requiring server-side validation, lookup by `google_sub` + normal `INSERT` + explicit error `1062` handling instead of blanket `INSERT IGNORE`/`ON DUPLICATE KEY UPDATE`, conditional atomic mobile `UPDATE`); kept PKCE `code_verifier`/`state`/`nonce` strictly server-side in Upstash Redis (10-min TTL, atomic single-use consume); restricted `pending_mobile` sessions; enforced state-aware registration (`disabled` never reactivated); enforced Stage 3.2 → Stage 3.4 release gate covering all 7 unscoped personal keys; recorded Google OAuth creds obtained (outside Git).

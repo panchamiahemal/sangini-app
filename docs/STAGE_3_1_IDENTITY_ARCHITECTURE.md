@@ -1,8 +1,8 @@
 # Sangini — Stage 3.1.1: Identity Registry & Authentication Architecture (TiDB)
 
-> **Status:** Architecture Corrected for TiDB Cloud Starter (`v8.5.3`, MySQL Compatible) — **Pending Final Product-Owner Review & Approval**
+> **Status:** Approved Baseline (`559b8bd`) — **Stage 3.2 Infrastructure Implemented (Release-Gated on Stage 3.4)**
 >
-> **Implementation Status:** **Not Started** (zero OAuth routes, zero DB tables, zero dependencies, zero credentials configured, zero application source code changes)
+> **Implementation Status:** **Stage 3.2 complete in working tree** (`src/lib/auth/*`, `src/app/api/auth/*`, `src/app/auth/page.tsx`, `src/middleware.ts`, `db/migrations/001_stage_3_2_identity_registry.sql`, `scripts/migrate-identity.mjs`). Live TiDB migration & env vars are not yet applied. **Mobile registration (Stage 3.3), OTP (future), and local account isolation (Stage 3.4) are NOT implemented.**
 >
 > **Repository:** `panchamiahemal/sangini-app` (`main`, baseline Stage 3.1 commit `a634c98`)
 >
