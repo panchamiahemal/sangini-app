@@ -1,20 +1,42 @@
 import { NextResponse, type NextRequest } from "next/server";
 import {
+  evaluateHouseholdApiGate,
   evaluateHouseholdRouteGate,
+  isHouseholdApiRoute,
   SESSION_COOKIE_DEV,
   SESSION_COOKIE_PROD,
 } from "@/lib/auth/accessGate";
 
 /**
  * Edge/Next.js Middleware enforcing the Stage 3.2 -> Stage 3.4 hard release gate.
- * Any request carrying a Sangini auth session cookie targeting a household route
- * is redirected immediately to `/auth?gate=stage_3_4` before page HTML is served.
+ * - Any household API request carrying a Sangini auth session cookie returns 403 JSON.
+ * - Any household page request carrying a Sangini auth session cookie redirects to `/auth?gate=stage_3_4`.
+ * - Auth endpoints (`/api/auth/*`, `/auth`) and unrelated `/api/vip/verify` remain allowed.
+ * - Unauthenticated prototype / Demo Mode requests (no auth session cookie) remain intact.
  */
 export function middleware(req: NextRequest) {
   const hasAuthSessionCookie = Boolean(
     req.cookies.get(SESSION_COOKIE_PROD)?.value ||
       req.cookies.get(SESSION_COOKIE_DEV)?.value
   );
+
+  if (isHouseholdApiRoute(req.nextUrl.pathname)) {
+    const apiDecision = evaluateHouseholdApiGate({
+      pathname: req.nextUrl.pathname,
+      hasAuthSessionCookie,
+    });
+    if (!apiDecision.allow) {
+      return NextResponse.json(
+        {
+          ok: false,
+          error: apiDecision.error,
+          releaseGate: "stage_3_4_required",
+        },
+        { status: apiDecision.status, headers: { "Cache-Control": "no-store" } }
+      );
+    }
+    return NextResponse.next();
+  }
 
   const decision = evaluateHouseholdRouteGate({
     pathname: req.nextUrl.pathname,
@@ -34,6 +56,7 @@ export function middleware(req: NextRequest) {
 
 export const config = {
   matcher: [
+    "/api/organize/:path*",
     "/home/:path*",
     "/hisab/:path*",
     "/rasoi/:path*",

@@ -21,23 +21,29 @@ export async function POST(req: NextRequest) {
   }
 
   const rawToken = getSessionTokenFromRequest(req);
-  if (rawToken && getDatabaseUrl()) {
+  if (rawToken) {
+    if (!getDatabaseUrl()) {
+      // Do NOT clear cookies or claim revocation succeeded when DB is unconfigured
+      return NextResponse.json(
+        { ok: false, revoked: false, error: "database_unconfigured" },
+        { status: 503, headers: { "Cache-Control": "no-store" } }
+      );
+    }
     try {
       const db = getIdentityDb();
       await revokeAuthSessionByToken(db, rawToken);
     } catch {
-      // Clear browser cookie even if transient DB error occurs
-      const res = NextResponse.json(
-        { ok: false, error: "revocation_pending" },
+      // Do NOT clear browser cookie or claim logout succeeded when server revocation fails —
+      // keeping the cookie allows the user to retry server-side revocation cleanly.
+      return NextResponse.json(
+        { ok: false, revoked: false, error: "revocation_failed" },
         { status: 503, headers: { "Cache-Control": "no-store" } }
       );
-      clearSessionCookie(res);
-      return res;
     }
   }
 
   const res = NextResponse.json(
-    { ok: true, authenticated: false },
+    { ok: true, revoked: true, authenticated: false },
     { status: 200, headers: { "Cache-Control": "no-store" } }
   );
   clearSessionCookie(res);

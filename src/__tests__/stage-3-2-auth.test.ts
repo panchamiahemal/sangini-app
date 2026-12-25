@@ -50,9 +50,12 @@ import {
 } from "@/lib/auth/sessions";
 import {
   canAccessHouseholdWorkspace,
+  evaluateHouseholdApiGate,
   evaluateHouseholdRouteGate,
+  HOUSEHOLD_API_PATHS,
   HOUSEHOLD_ROUTE_PREFIXES,
 } from "@/lib/auth/accessGate";
+import { middleware } from "@/middleware";
 import { NextResponse } from "next/server";
 
 function buildValidSchemaSnapshot() {
@@ -154,6 +157,90 @@ describe("Stage 3.2 — Database Schema, Migration & Config", () => {
       foreignKeys: [{ ...valid.foreignKeys[0], DELETE_RULE: "NO ACTION" }],
     };
     expect(verifyIdentitySchemaSnapshot(missingCascade).ok).toBe(false);
+
+    // Reject unexpected extra table in dedicated `sangini_identity` database
+    const extraTable = {
+      ...valid,
+      existingTables: [...valid.existingTables, "household_expenses"],
+    };
+    const extraTableRes = verifyIdentitySchemaSnapshot(extraTable);
+    expect(extraTableRes.ok).toBe(false);
+    expect(extraTableRes.errors.join(" ")).toContain("Unexpected table");
+
+    // Reject unexpected extra index on approved tables
+    const extraIndex = {
+      ...valid,
+      indexes: [
+        ...valid.indexes,
+        { TABLE_NAME: "accounts", INDEX_NAME: "idx_unexpected_email", NON_UNIQUE: 1, SEQ_IN_INDEX: 1, COLUMN_NAME: "google_email" },
+      ],
+    };
+    const extraIndexRes = verifyIdentitySchemaSnapshot(extraIndex);
+    expect(extraIndexRes.ok).toBe(false);
+    expect(extraIndexRes.errors.join(" ")).toContain("Unexpected index");
+
+    // Reject unexpected extra foreign key
+    const extraFk = {
+      ...valid,
+      foreignKeys: [
+        ...valid.foreignKeys,
+        {
+          TABLE_NAME: "auth_sessions",
+          CONSTRAINT_NAME: "fk_unexpected",
+          COLUMN_NAME: "account_id",
+          REFERENCED_TABLE_NAME: "accounts",
+          REFERENCED_COLUMN_NAME: "google_sub",
+          DELETE_RULE: "RESTRICT",
+        },
+      ],
+    };
+    const extraFkRes = verifyIdentitySchemaSnapshot(extraFk);
+    expect(extraFkRes.ok).toBe(false);
+    expect(extraFkRes.errors.join(" ")).toContain("Unexpected foreign key");
+  });
+
+  it("verifies chk_accounts_mobile_e164_in regex (zero backslashes, CHAR_LENGTH = 13, RE2 & MySQL compatible)", () => {
+    const sql = fs.readFileSync(
+      path.join(process.cwd(), "db/migrations/001_stage_3_2_identity_registry.sql"),
+      "utf8"
+    );
+    expect(sql).toContain("CHAR_LENGTH(mobile_normalized) = 13");
+    const match = sql.match(/REGEXP_LIKE\(mobile_normalized,\s*'([^']+)'\)/);
+    expect(match).not.toBeNull();
+    const pattern = match![1];
+    expect(pattern).not.toContain("\\"); // immune to NO_BACKSLASH_ESCAPES mode
+    const rx = new RegExp(pattern);
+    const check = (val: string | null) =>
+      val === null || (val.length === 13 && rx.test(val));
+
+    // Positive cases
+    for (const validVal of [
+      null,
+      "+919825012345",
+      "+916000000000",
+      "+917999999999",
+      "+918123456789",
+    ]) {
+      expect(check(validVal), `Expected valid: ${String(validVal)}`).toBe(true);
+    }
+
+    // Negative cases
+    for (const badVal of [
+      "",
+      "9825012345",
+      "919825012345",
+      "+915825012345",
+      "+91982501234",
+      "+9198250123456",
+      "+919825012345\n",
+      "+91982501234a",
+      "+14155551234",
+      "00919825012345",
+      " +919825012345",
+      "+91 9825012345",
+    ]) {
+      expect(check(badVal), `Expected invalid: ${JSON.stringify(badVal)}`).toBe(false);
+    }
   });
 
   it("classifies migration states cleanly and rejects partial migrations", () => {
@@ -710,5 +797,162 @@ describe("Stage 3.2 — Hard Release Gate & Access Restrictions", () => {
     expect(body.accountId).toBeUndefined();
     expect(body.workspaceAccessEnabled).toBe(false);
     expect(SESSION_COOKIE_DEV).toBe("sangini_session");
+  });
+
+  it("enforces Stage 3.4 release gate on household APIs via middleware and route handler while allowing auth & VIP APIs", async () => {
+    expect(HOUSEHOLD_API_PATHS).toEqual(["/api/organize"]);
+
+    // Allowed APIs & unauthenticated household API
+    for (const allowedPath of [
+      "/api/auth/me",
+      "/api/auth/logout",
+      "/api/auth/google/start",
+      "/api/vip/verify",
+    ]) {
+      expect(
+        evaluateHouseholdApiGate({ pathname: allowedPath, hasAuthSessionCookie: true })
+      ).toEqual({ allow: true });
+    }
+    expect(
+      evaluateHouseholdApiGate({ pathname: "/api/organize", hasAuthSessionCookie: false })
+    ).toEqual({ allow: true });
+
+    // Middleware returns 403 JSON (never HTML redirect) for gated API with auth cookie
+    const mwApiBlocked = middleware(
+      new NextRequest("http://localhost:3000/api/organize", {
+        method: "POST",
+        headers: { cookie: `${SESSION_COOKIE_PROD}=${"v".repeat(43)}` },
+      })
+    );
+    expect(mwApiBlocked.status).toBe(403);
+    expect(await mwApiBlocked.json()).toMatchObject({
+      ok: false,
+      error: "household_access_disabled",
+    });
+
+    // Middleware redirects authenticated household page request to /auth?gate=stage_3_4
+    const mwPageBlocked = middleware(
+      new NextRequest("http://localhost:3000/home", {
+        headers: { cookie: `${SESSION_COOKIE_DEV}=${"v".repeat(43)}` },
+      })
+    );
+    expect(mwPageBlocked.status).toBe(307);
+    expect(mwPageBlocked.headers.get("location")).toContain("/auth?gate=stage_3_4");
+
+    // Middleware allows unauthenticated /api/organize (prototype / Demo Mode)
+    const mwAnonApi = middleware(
+      new NextRequest("http://localhost:3000/api/organize", { method: "POST" })
+    );
+    expect(mwAnonApi.status).toBe(200);
+
+    // Direct POST /api/organize fails closed (403) for valid-looking, invalid, and expired cookies
+    const { POST: organizePost } = await import("@/app/api/organize/route");
+    for (const cookieHeader of [
+      `${SESSION_COOKIE_PROD}=${"a".repeat(43)}`,
+      `${SESSION_COOKIE_DEV}=invalid-short`,
+      `${SESSION_COOKIE_DEV}=expired_session_token_placeholder_123456`,
+    ]) {
+      const res = await organizePost(
+        new NextRequest("http://localhost:3000/api/organize", {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            cookie: cookieHeader,
+          },
+          body: JSON.stringify({}),
+        })
+      );
+      expect(res.status).toBe(403);
+      expect(await res.json()).toMatchObject({
+        ok: false,
+        error: "household_access_disabled",
+      });
+    }
+  });
+
+  it("POST /api/auth/logout preserves cookies & returns 503 on DB failure, then succeeds on retry and clears both cookies", async () => {
+    const dbMod = await import("@/lib/auth/db");
+    const origEnv = { ...process.env };
+    process.env.APP_ORIGIN = "http://localhost:3000";
+    process.env.DATABASE_URL = "mysql://user:pass@host:4000/sangini_identity";
+
+    try {
+      const { POST: logoutPost } = await import("@/app/api/auth/logout/route");
+      const token = "s".repeat(43);
+
+      // 1. Missing DATABASE_URL while session cookie exists -> 503, cookie NOT cleared
+      delete process.env.DATABASE_URL;
+      const noDbRes = await logoutPost(
+        new NextRequest("http://localhost:3000/api/auth/logout", {
+          method: "POST",
+          headers: {
+            origin: "http://localhost:3000",
+            cookie: `${SESSION_COOKIE_DEV}=${token}`,
+          },
+        })
+      );
+      expect(noDbRes.status).toBe(503);
+      expect(await noDbRes.json()).toMatchObject({ ok: false, revoked: false });
+      expect(noDbRes.headers.get("set-cookie")).toBeNull();
+
+      // 2. DB failure during revocation -> 503, cookie NOT cleared so retry can revoke
+      process.env.DATABASE_URL = "mysql://user:pass@host:4000/sangini_identity";
+      vi.spyOn(dbMod, "getIdentityDb").mockReturnValueOnce({
+        async queryRows() {
+          return [];
+        },
+        async execute() {
+          throw new Error("DB_DOWN");
+        },
+      });
+      const failRes = await logoutPost(
+        new NextRequest("http://localhost:3000/api/auth/logout", {
+          method: "POST",
+          headers: {
+            origin: "http://localhost:3000",
+            cookie: `${SESSION_COOKIE_DEV}=${token}`,
+          },
+        })
+      );
+      expect(failRes.status).toBe(503);
+      expect(await failRes.json()).toMatchObject({
+        ok: false,
+        revoked: false,
+        error: "revocation_failed",
+      });
+      expect(failRes.headers.get("set-cookie")).toBeNull();
+
+      // 3. Retry succeeds when DB recovers -> 200, revoked: true, BOTH cookies cleared
+      vi.spyOn(dbMod, "getIdentityDb").mockReturnValueOnce({
+        async queryRows() {
+          return [];
+        },
+        async execute() {
+          return { affectedRows: 1 };
+        },
+      });
+      const retryRes = await logoutPost(
+        new NextRequest("http://localhost:3000/api/auth/logout", {
+          method: "POST",
+          headers: {
+            origin: "http://localhost:3000",
+            cookie: `${SESSION_COOKIE_DEV}=${token}`,
+          },
+        })
+      );
+      expect(retryRes.status).toBe(200);
+      expect(await retryRes.json()).toMatchObject({
+        ok: true,
+        revoked: true,
+        authenticated: false,
+      });
+      const setCookie = retryRes.headers.get("set-cookie") || "";
+      expect(setCookie).toContain(SESSION_COOKIE_PROD);
+      expect(setCookie).toContain(SESSION_COOKIE_DEV);
+      expect(setCookie).toContain("Max-Age=0");
+    } finally {
+      vi.restoreAllMocks();
+      process.env = origEnv;
+    }
   });
 });

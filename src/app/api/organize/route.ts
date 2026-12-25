@@ -1,6 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import { isVipRequestAuthorized } from "@/lib/vipAuth";
 import {
+  evaluateHouseholdApiGate,
+  SESSION_COOKIE_DEV,
+  SESSION_COOKIE_PROD,
+} from "@/lib/auth/accessGate";
+import {
   atomicDecrementFloorZero,
   atomicReserveSlot,
   getTrustedClientIp,
@@ -286,6 +291,28 @@ function extractBase64Payload(raw: string): string {
 }
 
 export async function POST(req: NextRequest) {
+  // Defense-in-depth Stage 3.2 -> Stage 3.4 release gate at API boundary:
+  // fail closed for any request carrying a Sangini auth session cookie (valid, invalid, or expired)
+  // before reserving Redis slots, parsing body, or invoking AI.
+  const hasAuthSessionCookie = Boolean(
+    req.cookies.get(SESSION_COOKIE_PROD)?.value ||
+      req.cookies.get(SESSION_COOKIE_DEV)?.value
+  );
+  const apiGate = evaluateHouseholdApiGate({
+    pathname: "/api/organize",
+    hasAuthSessionCookie,
+  });
+  if (!apiGate.allow) {
+    return NextResponse.json(
+      {
+        ok: false,
+        error: apiGate.error,
+        releaseGate: "stage_3_4_required",
+      },
+      { status: apiGate.status, headers: { "Cache-Control": "no-store" } }
+    );
+  }
+
   const vip = isVipAuthorized(req);
   const today = getTodayKey();
   pruneOldKeys(today);

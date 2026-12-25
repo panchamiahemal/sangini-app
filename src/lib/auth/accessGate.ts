@@ -30,10 +30,38 @@ export const HOUSEHOLD_ROUTE_PREFIXES = [
   "/story",
 ] as const;
 
+export const HOUSEHOLD_API_PATHS = ["/api/organize"] as const;
+
+export function isHouseholdApiRoute(pathname: string): boolean {
+  return HOUSEHOLD_API_PATHS.some(
+    (apiPath) => pathname === apiPath || pathname.startsWith(`${apiPath}/`)
+  );
+}
+
 export function isHouseholdRoute(pathname: string): boolean {
   return HOUSEHOLD_ROUTE_PREFIXES.some(
     (prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`)
   );
+}
+
+/**
+ * Pure API-boundary gate for household-related endpoints.
+ * - Never blindly blocks every `/api/*` route (auth routes & unrelated `/api/vip/verify` stay allowed).
+ * - Fails closed with HTTP 403 whenever a household API request carries a Sangini auth session cookie
+ *   (valid-looking, invalid, or expired) while Stage 3.4 account isolation is disabled.
+ * - Preserves unauthenticated prototype / Demo Mode requests (no auth session cookie).
+ */
+export function evaluateHouseholdApiGate(params: {
+  pathname: string;
+  hasAuthSessionCookie: boolean;
+}): { allow: true } | { allow: false; status: 403; error: "household_access_disabled" } {
+  if (!isHouseholdApiRoute(params.pathname)) {
+    return { allow: true };
+  }
+  if (params.hasAuthSessionCookie && !HOUSEHOLD_ACCESS_ENABLED_FOR_AUTH) {
+    return { allow: false, status: 403, error: "household_access_disabled" };
+  }
+  return { allow: true };
 }
 
 /**

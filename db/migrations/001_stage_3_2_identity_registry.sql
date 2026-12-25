@@ -20,12 +20,17 @@ CREATE TABLE accounts (
 
   -- Defence-in-depth CHECK constraints (NOTE: TiDB v8.5 defaults tidb_enable_check_constraint = OFF;
   -- server-side application code MUST enforce all three rules independently.)
+  -- Using `[+]` (zero backslash escapes) + CHAR_LENGTH = 13 works identically in TiDB RE2 engine
+  -- and MySQL 8.0 regardless of NO_BACKSLASH_ESCAPES mode.
   CONSTRAINT chk_accounts_status
     CHECK (registration_status IN ('pending_mobile', 'active', 'disabled')),
   CONSTRAINT chk_accounts_active_requires_mobile
     CHECK (registration_status <> 'active' OR mobile_normalized IS NOT NULL),
   CONSTRAINT chk_accounts_mobile_e164_in
-    CHECK (mobile_normalized IS NULL OR REGEXP_LIKE(mobile_normalized, '^\\+91[6-9][0-9]{9}$'))
+    CHECK (
+      mobile_normalized IS NULL
+      OR (CHAR_LENGTH(mobile_normalized) = 13 AND REGEXP_LIKE(mobile_normalized, '^[+]91[6-9][0-9]{9}$'))
+    )
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;
 
 CREATE TABLE auth_sessions (

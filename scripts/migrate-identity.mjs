@@ -137,7 +137,15 @@ function verifySnapshot(snapshot) {
   };
 
   const errors = [];
+  const approvedSet = new Set(APPROVED_TABLES);
   const lowerTables = new Set(snapshot.existingTables.map((t) => t.toLowerCase()));
+
+  // Reject unexpected application tables in the dedicated `sangini_identity` database
+  for (const actualTable of snapshot.existingTables) {
+    if (!approvedSet.has(actualTable.toLowerCase())) {
+      errors.push(`Unexpected table in sangini_identity: ${actualTable}`);
+    }
+  }
 
   for (const table of APPROVED_TABLES) {
     if (!lowerTables.has(table)) {
@@ -173,6 +181,12 @@ function verifySnapshot(snapshot) {
       cur.cols.push({ seq: Number(row.SEQ_IN_INDEX), name: row.COLUMN_NAME.toLowerCase() });
       idxMap.set(row.INDEX_NAME, cur);
     }
+    // Reject unexpected extra indexes on approved tables
+    for (const actualIdxName of idxMap.keys()) {
+      if (!spec.indexes[actualIdxName]) {
+        errors.push(`Unexpected index: ${table}.${actualIdxName}`);
+      }
+    }
     for (const [idxName, [unique, cols]] of Object.entries(spec.indexes)) {
       const actual = idxMap.get(idxName);
       if (!actual) {
@@ -189,16 +203,24 @@ function verifySnapshot(snapshot) {
     }
   }
 
-  const fkOk = snapshot.foreignKeys.some(
-    (fk) =>
-      fk.TABLE_NAME.toLowerCase() === "auth_sessions" &&
-      fk.COLUMN_NAME.toLowerCase() === "account_id" &&
-      fk.REFERENCED_TABLE_NAME.toLowerCase() === "accounts" &&
-      fk.REFERENCED_COLUMN_NAME.toLowerCase() === "id" &&
-      String(fk.DELETE_RULE).toUpperCase() === "CASCADE"
-  );
-  if (!fkOk) {
-    errors.push("Missing FK: auth_sessions.account_id -> accounts.id ON DELETE CASCADE");
+  const isExpectedFk = (fk) =>
+    fk.TABLE_NAME.toLowerCase() === "auth_sessions" &&
+    fk.CONSTRAINT_NAME === "fk_auth_sessions_account" &&
+    fk.COLUMN_NAME.toLowerCase() === "account_id" &&
+    fk.REFERENCED_TABLE_NAME.toLowerCase() === "accounts" &&
+    fk.REFERENCED_COLUMN_NAME.toLowerCase() === "id" &&
+    String(fk.DELETE_RULE).toUpperCase() === "CASCADE";
+
+  for (const fk of snapshot.foreignKeys) {
+    if (!isExpectedFk(fk)) {
+      errors.push(
+        `Unexpected FK: ${fk.TABLE_NAME}.${fk.CONSTRAINT_NAME} (${fk.COLUMN_NAME} -> ${fk.REFERENCED_TABLE_NAME}.${fk.REFERENCED_COLUMN_NAME} ON DELETE ${fk.DELETE_RULE})`
+      );
+    }
+  }
+
+  if (!snapshot.foreignKeys.some(isExpectedFk)) {
+    errors.push("Missing FK: auth_sessions.fk_auth_sessions_account (account_id -> accounts.id ON DELETE CASCADE)");
   }
 
   return errors;

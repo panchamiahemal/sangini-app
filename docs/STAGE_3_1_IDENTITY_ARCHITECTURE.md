@@ -80,7 +80,10 @@ CREATE TABLE accounts (
   CONSTRAINT chk_accounts_active_requires_mobile
     CHECK (registration_status <> 'active' OR mobile_normalized IS NOT NULL),
   CONSTRAINT chk_accounts_mobile_e164_in
-    CHECK (mobile_normalized IS NULL OR REGEXP_LIKE(mobile_normalized, '^\\+91[6-9][0-9]{9}$'))
+    CHECK (
+      mobile_normalized IS NULL
+      OR (CHAR_LENGTH(mobile_normalized) = 13 AND REGEXP_LIKE(mobile_normalized, '^[+]91[6-9][0-9]{9}$'))
+    )
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;
 
 CREATE TABLE auth_sessions (

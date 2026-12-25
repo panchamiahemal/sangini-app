@@ -70,16 +70,28 @@ function AuthPageContent() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
       });
-      if (!res.ok) {
-        setLogoutError("લોગઆઉટ પૂર્ણ થયું નથી. ફરી પ્રયાસ કરો.");
+      const data = (await res.json().catch(() => null)) as {
+        ok?: boolean;
+        revoked?: boolean;
+      } | null;
+
+      // Only transition to logged-out when the server confirms revocation succeeded!
+      if (!res.ok || data?.ok !== true || data?.revoked !== true) {
+        setLogoutError(
+          "સર્વર પરથી લોગઆઉટ પૂર્ણ થયું નથી. તમારું સેશન હજુ સક્રિય હોઈ શકે છે — કૃપા કરીને ફરી પ્રયાસ કરો."
+        );
+        return;
       }
+
       setMe({
         authenticated: false,
         authConfigured: me?.authConfigured,
         workspaceAccessEnabled: false,
       });
     } catch {
-      setLogoutError("નેટવર્ક ભૂલ. ફરી પ્રયાસ કરો.");
+      setLogoutError(
+        "નેટવર્ક ભૂલને કારણે લોગઆઉટ પૂર્ણ થયું નથી. કૃપા કરીને ફરી પ્રયાસ કરો."
+      );
     } finally {
       setLoggingOut(false);
     }
@@ -161,7 +173,13 @@ function AuthPageContent() {
               className="flex min-h-[48px] w-full items-center justify-center gap-2 rounded-full border border-[#075E54]/30 bg-white text-sm font-semibold text-[#075E54] transition active:scale-95 disabled:opacity-60"
             >
               <LogOut className="h-4 w-4" />
-              <span>{loggingOut ? "લોગઆઉટ થાય છે..." : "લોગઆઉટ કરો"}</span>
+              <span>
+                {loggingOut
+                  ? "લોગઆઉટ થાય છે..."
+                  : logoutError
+                  ? "ફરી પ્રયાસ કરો (Retry Logout)"
+                  : "લોગઆઉટ કરો"}
+              </span>
             </button>
           </div>
         ) : (
