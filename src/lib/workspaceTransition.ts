@@ -342,6 +342,7 @@ export function executeExitDemoMode(
  */
 export function executeLockAndClearWorkspace(deps: WorkspaceTransitionDeps): void {
   deps.epochRef.current += 1;
+  deps.storageContextRef.current = UNAUTH_LOCAL_STORAGE_CONTEXT;
   deps.setPersistenceAllowed(false);
   deps.setHydrated(false);
   deps.setIsDemoMode(false);
