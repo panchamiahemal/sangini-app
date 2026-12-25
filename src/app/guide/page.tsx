@@ -58,7 +58,7 @@ export default function HowToUseGuidePage() {
   };
 
   return (
-    <div className="flex min-h-screen flex-col bg-background">
+    <div className="flex min-h-svh flex-col bg-background">
       {/* Header */}
       <header className="sticky top-0 z-20 flex items-center gap-2.5 bg-primary px-4 py-3 text-on-primary shadow-sm">
         <Link
@@ -74,7 +74,7 @@ export default function HowToUseGuidePage() {
         </div>
       </header>
 
-      <main className="flex-1 space-y-4 px-4 pb-28 pt-3">
+      <main className="sangini-page-enter flex-1 space-y-4 px-4 pb-28 pt-3">
         {/* 7-Language Switcher Pills */}
         <section className="flex gap-1.5 overflow-x-auto pb-1">
           {LANGUAGE_OPTIONS.map((opt) => {

@@ -2,6 +2,12 @@
 @tailwind components;
 @tailwind utilities;
 
+:root {
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+  --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
+}
+
 @layer base {
   html,
   body {
@@ -24,8 +30,90 @@
     -webkit-user-select: none;
   }
 
+  /* Prevent iOS Safari focus auto-zoom on inputs under 16px without disabling pinch zoom */
+  @media (pointer: coarse) {
+    input,
+    textarea,
+    select {
+      font-size: 16px;
+    }
+  }
+
   * {
     box-sizing: border-box;
+  }
+}
+
+/* Compositor-only (transform + opacity) UI entrance animations */
+@keyframes sanginiFade {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes sanginiPageIn {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+
+@keyframes sanginiSheetIn {
+  from {
+    opacity: 0;
+    transform: translateY(20px);
+  }
+}
+
+@keyframes sanginiModalIn {
+  from {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+}
+
+@keyframes sanginiPopoverIn {
+  from {
+    opacity: 0;
+    transform: scale(0.95) translateY(-4px);
+  }
+}
+
+.sangini-backdrop-enter {
+  animation: sanginiFade 180ms var(--ease-out);
+}
+
+.sangini-fade-enter {
+  animation: sanginiFade 180ms var(--ease-out);
+}
+
+.sangini-page-enter {
+  animation: sanginiPageIn 220ms var(--ease-out);
+}
+
+.sangini-sheet-enter {
+  animation: sanginiSheetIn 240ms var(--ease-drawer);
+}
+
+.sangini-modal-enter {
+  animation: sanginiModalIn 200ms var(--ease-out);
+}
+
+.sangini-popover-enter {
+  transform-origin: top right;
+  animation: sanginiPopoverIn 160ms var(--ease-out);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sangini-page-enter,
+  .sangini-sheet-enter,
+  .sangini-modal-enter,
+  .sangini-popover-enter,
+  .sangini-backdrop-enter,
+  .sangini-fade-enter {
+    animation-name: sanginiFade;
+    animation-duration: 150ms;
+    transform: none !important;
   }
 }
 

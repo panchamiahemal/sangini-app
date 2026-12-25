@@ -38,7 +38,7 @@ export default function StoryViewerPage() {
 
   if (!post) {
     return (
-      <main className="flex min-h-screen flex-col items-center justify-center bg-chat-bg p-6 text-center">
+      <main className="flex min-h-svh flex-col items-center justify-center bg-chat-bg p-6 text-center">
         <p className="font-heading text-xl text-on-surface">Story not found</p>
         <Link
           href="/hunar"
@@ -54,7 +54,7 @@ export default function StoryViewerPage() {
 
   if (isExpired) {
     return (
-      <main className="flex min-h-screen flex-col justify-between bg-gradient-to-b from-primary via-primary-container to-tertiary p-6 text-center text-white">
+      <main className="flex min-h-svh flex-col justify-between bg-gradient-to-b from-primary via-primary-container to-tertiary p-6 text-center text-white">
         <div className="flex items-center justify-between">
           <Link
             href="/hunar"
@@ -121,7 +121,7 @@ export default function StoryViewerPage() {
       : post.imageDataUrl;
 
   return (
-    <main className="relative flex h-screen max-h-[100dvh] w-full flex-col justify-between overflow-hidden bg-black text-white">
+    <main className="relative flex h-[100dvh] w-full flex-col justify-between overflow-hidden bg-black text-white">
       {/* Soft blurred ambient background for any aspect ratio (WhatsApp Status style) */}
       {post.mediaType !== "video" && (
         <img

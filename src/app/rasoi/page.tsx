@@ -332,7 +332,7 @@ export default function SmartRasoiPage() {
   ];
 
   return (
-    <div className="flex min-h-screen flex-col bg-background">
+    <div className="flex min-h-svh flex-col bg-background">
       {/* Contextual Header */}
       <header className="sticky top-0 z-30 flex items-center justify-between gap-2 bg-primary px-3 py-2.5 text-on-primary shadow-sm">
         <div className="flex items-center gap-2.5">
@@ -370,7 +370,7 @@ export default function SmartRasoiPage() {
         </div>
       </header>
 
-      <main className="flex flex-1 flex-col gap-3 px-3 pb-28 pt-3">
+      <main className="sangini-page-enter flex flex-1 flex-col gap-3 px-3 pb-28 pt-3">
         <SectionGuidanceTip
           tipId="rasoi-intro-tip"
           section="rasoi"

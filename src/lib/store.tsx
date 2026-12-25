@@ -1962,7 +1962,7 @@ export function SanginiProvider({ children }: { children: React.ReactNode }) {
       <div
         role="status"
         aria-live="polite"
-        className="flex min-h-screen items-center justify-center bg-[#EFEAE2] px-4 py-8"
+        className="flex min-h-svh items-center justify-center bg-[#EFEAE2] px-4 py-8"
       >
         <div className="w-full max-w-[320px] rounded-2xl bg-white p-5 text-center shadow-sm">
           <p className="font-heading text-base text-[#075E54]">Sangini</p>
@@ -1984,7 +1984,7 @@ export function SanginiProvider({ children }: { children: React.ReactNode }) {
     return (
       <div
         role="alert"
-        className="flex min-h-screen items-center justify-center bg-[#EFEAE2] px-4 py-8"
+        className="flex min-h-svh items-center justify-center bg-[#EFEAE2] px-4 py-8"
       >
         <div className="w-full max-w-[360px] rounded-2xl border border-[#075E54]/20 bg-white p-5 text-center shadow-lg">
           <h1 className="font-heading text-lg text-[#075E54]">
@@ -2038,7 +2038,7 @@ export function SanginiProvider({ children }: { children: React.ReactNode }) {
     return (
       <div
         role="alert"
-        className="flex min-h-screen items-center justify-center bg-[#EFEAE2] px-4 py-8"
+        className="flex min-h-svh items-center justify-center bg-[#EFEAE2] px-4 py-8"
       >
         <div className="w-full max-w-[360px] rounded-2xl border border-[#FE932C]/40 bg-white p-5 text-center shadow-lg">
           <h1 className="font-heading text-lg text-[#075E54]">
@@ -2070,7 +2070,7 @@ export function SanginiProvider({ children }: { children: React.ReactNode }) {
       <div
         role="status"
         aria-live="polite"
-        className="flex min-h-screen items-center justify-center bg-[#EFEAE2] px-4 py-8"
+        className="flex min-h-svh items-center justify-center bg-[#EFEAE2] px-4 py-8"
       >
         <div className="w-full max-w-[320px] rounded-2xl bg-white p-5 text-center shadow-sm">
           <p className="font-heading text-base text-[#075E54]">Sangini</p>

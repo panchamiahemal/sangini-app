@@ -1111,11 +1111,11 @@ export default function ChatHubPage() {
         {/* About Sangini Profile Sheet */}
       {aboutSanginiOpen && (
         <div
-          className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 sm:items-center"
+          className="sangini-backdrop-enter fixed inset-0 z-50 flex items-end justify-center bg-black/50 sm:items-center"
           onClick={() => setAboutSanginiOpen(false)}
         >
           <div
-            className="w-full max-w-[400px] rounded-t-3xl bg-surface-container-lowest p-5 shadow-2xl sm:rounded-3xl"
+            className="sangini-sheet-enter w-full max-w-[400px] rounded-t-3xl bg-surface-container-lowest p-5 shadow-2xl sm:rounded-3xl"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="mb-3 flex items-center justify-between">
@@ -1186,11 +1186,11 @@ export default function ChatHubPage() {
       {/* Add Shortcut to Homescreen Modal */}
       {installOpen && (
         <div
-          className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 sm:items-center"
+          className="sangini-backdrop-enter fixed inset-0 z-50 flex items-end justify-center bg-black/50 sm:items-center"
           onClick={() => setInstallOpen(false)}
         >
           <div
-            className="w-full max-w-[400px] space-y-3 rounded-t-3xl bg-surface-container-lowest p-5 shadow-2xl sm:rounded-3xl"
+            className="sangini-sheet-enter w-full max-w-[400px] space-y-3 rounded-t-3xl bg-surface-container-lowest p-5 shadow-2xl sm:rounded-3xl"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between">
@@ -1312,7 +1312,7 @@ export default function ChatHubPage() {
 
   // ==================== VIEW 2: SANGINI LIVE CHAT THREAD ====================
   return (
-    <div className="flex min-h-screen flex-col chat-wallpaper">
+    <div className="flex min-h-dvh flex-col chat-wallpaper">
       <header className="sticky top-0 z-30 flex items-center justify-between gap-2 bg-primary px-2.5 py-2.5 text-on-primary shadow-sm">
         <div className="flex min-w-0 flex-1 items-center gap-2">
           <button
@@ -1390,7 +1390,7 @@ export default function ChatHubPage() {
                 className="fixed inset-0 z-40"
                 onClick={() => setMenuOpen(false)}
               />
-              <div className="absolute right-0 top-12 z-50 w-64 overflow-hidden rounded-2xl border border-outline-variant bg-surface-container-lowest py-1.5 text-on-surface shadow-xl">
+              <div className="sangini-popover-enter absolute right-0 top-12 z-50 w-64 overflow-hidden rounded-2xl border border-outline-variant bg-surface-container-lowest py-1.5 text-on-surface shadow-xl">
                 <button
                   type="button"
                   onClick={() => {
@@ -2437,11 +2437,11 @@ export default function ChatHubPage() {
       {/* About Sangini Profile Sheet */}
       {aboutSanginiOpen && (
         <div
-          className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 sm:items-center"
+          className="sangini-backdrop-enter fixed inset-0 z-50 flex items-end justify-center bg-black/50 sm:items-center"
           onClick={() => setAboutSanginiOpen(false)}
         >
           <div
-            className="w-full max-w-[400px] rounded-t-3xl bg-surface-container-lowest p-5 shadow-2xl sm:rounded-3xl"
+            className="sangini-sheet-enter w-full max-w-[400px] rounded-t-3xl bg-surface-container-lowest p-5 shadow-2xl sm:rounded-3xl"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="mb-3 flex items-center justify-between">
@@ -2512,11 +2512,11 @@ export default function ChatHubPage() {
       {/* Add Shortcut to Homescreen Modal */}
       {installOpen && (
         <div
-          className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 sm:items-center"
+          className="sangini-backdrop-enter fixed inset-0 z-50 flex items-end justify-center bg-black/50 sm:items-center"
           onClick={() => setInstallOpen(false)}
         >
           <div
-            className="w-full max-w-[400px] space-y-3 rounded-t-3xl bg-surface-container-lowest p-5 shadow-2xl sm:rounded-3xl"
+            className="sangini-sheet-enter w-full max-w-[400px] space-y-3 rounded-t-3xl bg-surface-container-lowest p-5 shadow-2xl sm:rounded-3xl"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between">
@@ -2545,11 +2545,11 @@ export default function ChatHubPage() {
 
       {alertSheetOpen && (
         <div
-          className="fixed inset-0 z-50 flex items-end justify-center bg-black/45 sm:items-center"
+          className="sangini-backdrop-enter fixed inset-0 z-50 flex items-end justify-center bg-black/45 sm:items-center"
           onClick={() => setAlertSheetOpen(false)}
         >
           <div
-            className="w-full max-w-[400px] rounded-t-3xl bg-surface-container-lowest p-5 shadow-2xl sm:rounded-3xl"
+            className="sangini-sheet-enter w-full max-w-[400px] rounded-t-3xl bg-surface-container-lowest p-5 shadow-2xl sm:rounded-3xl"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="mb-3 flex items-center justify-between">

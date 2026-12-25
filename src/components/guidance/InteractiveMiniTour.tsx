@@ -175,7 +175,7 @@ export function InteractiveMiniTour() {
       {rect ? (
         <div
           aria-hidden="true"
-          className="pointer-events-none fixed rounded-2xl border-2 border-[#25D366] transition-all duration-200"
+          className="sangini-fade-enter pointer-events-none fixed rounded-2xl border-2 border-[#25D366] transition-[opacity,border-color] duration-200 ease-[cubic-bezier(0.23,1,0.32,1)]"
           style={{
             top: rect.top,
             left: rect.left,
@@ -193,13 +193,14 @@ export function InteractiveMiniTour() {
 
       {/* Positioned callout card */}
       <div
-        className="fixed left-1/2 z-50 w-[calc(100%-24px)] max-w-[392px] -translate-x-1/2 rounded-2xl border-2 border-[#075E54] bg-white p-4 shadow-2xl transition-all duration-200"
+        className="fixed left-1/2 z-50 w-[calc(100%-24px)] max-w-[392px] -translate-x-1/2"
         style={
           cardTop !== undefined
             ? { top: cardTop }
             : { bottom: "calc(86px + env(safe-area-inset-bottom))" }
         }
       >
+        <div className="sangini-modal-enter rounded-2xl border-2 border-[#075E54] bg-white p-4 shadow-2xl">
         <div className="flex items-start justify-between gap-2">
           <div>
             <span className="inline-block rounded-full bg-[#D9FDD3] px-2.5 py-0.5 text-[10px] font-bold text-[#075E54]">
@@ -258,6 +259,7 @@ export function InteractiveMiniTour() {
               {!isLast && <ArrowRight className="h-3.5 w-3.5" />}
             </button>
           </div>
+        </div>
         </div>
       </div>
     </div>

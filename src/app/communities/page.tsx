@@ -54,7 +54,7 @@ export default function CommunitiesPage() {
   };
 
   return (
-    <div className="flex min-h-screen flex-col bg-surface-container-lowest">
+    <div className="flex min-h-svh flex-col bg-surface-container-lowest">
       <header className="sticky top-0 z-20 flex items-center justify-between bg-primary px-4 py-3 text-on-primary shadow-sm">
         <div>
           <h1 className="font-heading text-xl leading-tight">Communities</h1>
@@ -64,7 +64,7 @@ export default function CommunitiesPage() {
         </div>
       </header>
 
-      <main className="flex flex-1 flex-col divide-y divide-outline-variant/50 pb-28">
+      <main className="sangini-page-enter flex flex-1 flex-col divide-y divide-outline-variant/50 pb-28">
         {/* New Community Banner (matches Stitch) */}
         <div className="flex items-center gap-3 bg-surface-container-low px-4 py-4">
           <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl border border-outline-variant bg-mint-soft text-primary">

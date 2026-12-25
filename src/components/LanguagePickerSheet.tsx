@@ -20,11 +20,11 @@ export function LanguagePickerSheet({
 
   return (
     <div
-      className="fixed inset-0 z-40 flex items-end justify-center bg-black/40"
+      className="sangini-backdrop-enter fixed inset-0 z-40 flex items-end justify-center bg-black/40"
       onClick={onClose}
     >
       <div
-        className="w-full max-w-[420px] rounded-t-3xl bg-surface-container-lowest p-5 shadow-2xl"
+        className="sangini-sheet-enter pb-safe-nav w-full max-w-[420px] rounded-t-3xl bg-surface-container-lowest p-5 shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="mb-3 flex items-center justify-between">

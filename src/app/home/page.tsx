@@ -23,10 +23,10 @@ const MORE_SHORTCUTS = [
 
 export default function HomePage() {
   return (
-    <div className="flex min-h-screen flex-col bg-[#EFEAE2]">
+    <div className="flex min-h-svh flex-col bg-[#EFEAE2]">
       <HomeHeader />
 
-      <main className="gu-leading flex-1 space-y-5 px-4 pb-28 pt-4">
+      <main className="sangini-page-enter gu-leading flex-1 space-y-5 px-4 pb-28 pt-4">
         <SectionGuidanceTip
           tipId="home-welcome-tip"
           section="home"

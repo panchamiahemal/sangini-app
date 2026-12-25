@@ -162,8 +162,8 @@ export function PinLockOverlay() {
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-primary/95 px-4">
-      <div className="w-full max-w-[360px] rounded-2xl bg-surface-container-lowest p-6 text-center shadow-2xl">
+    <div className="sangini-backdrop-enter fixed inset-0 z-50 flex items-center justify-center bg-primary/95 px-4">
+      <div className="sangini-modal-enter w-full max-w-[360px] rounded-2xl bg-surface-container-lowest p-6 text-center shadow-2xl">
         <div className="mx-auto mb-3 flex h-14 w-14 items-center justify-center rounded-full bg-mint-soft text-primary">
           <Lock className="h-7 w-7" />
         </div>
@@ -178,12 +178,12 @@ export function PinLockOverlay() {
           {[0, 1, 2, 3].map((i) => (
             <div
               key={i}
-              className={`h-4 w-4 rounded-full border-2 transition-all ${
+              className={`h-4 w-4 rounded-full border-2 transition-[background-color,border-color,transform] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] ${
                 errorMsg
-                  ? "border-error bg-error"
+                  ? "border-error bg-error scale-105"
                   : pin.length > i
-                  ? "border-primary bg-primary"
-                  : "border-outline-variant bg-transparent"
+                  ? "border-primary bg-primary scale-105"
+                  : "border-outline-variant bg-transparent scale-100"
               }`}
             />
           ))}

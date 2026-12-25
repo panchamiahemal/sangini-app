@@ -414,7 +414,7 @@ export default function AuthPage() {
   return (
     <Suspense
       fallback={
-        <main className="flex min-h-screen items-center justify-center bg-[#EFEAE2]">
+        <main className="flex min-h-svh items-center justify-center bg-[#EFEAE2]">
           <Loader2 className="h-6 w-6 animate-spin text-[#075E54]" />
         </main>
       }

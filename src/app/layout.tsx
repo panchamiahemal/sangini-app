@@ -74,7 +74,7 @@ export default function RootLayout({
       </head>
       <body className="font-sans antialiased bg-[#DDE4E0]">
         <SanginiProvider>
-          <div className="relative mx-auto min-h-screen w-full max-w-[420px] overflow-x-clip bg-[#EFEAE2] shadow-xl">
+          <div className="relative mx-auto min-h-svh w-full max-w-[420px] overflow-x-clip bg-[#EFEAE2] shadow-xl">
             <PwaManager />
             <DemoModeBanner />
             <LegacyQuarantineBanner />

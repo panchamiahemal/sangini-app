@@ -4,6 +4,18 @@ All dates and commit references below are verified from `git log` in `G:\Project
 
 ---
 
+## Stage 3.6.1 — Cross-Page UI/UX, Motion Tokens & Mobile-Native Polish — 2026-12-26
+- **Status:** Implemented locally (pending owner review & push). **Sangini Chat logic fixes are documented in the review plan (`sangini_chat_fix_plan.md`) and intentionally NOT applied yet.**
+- **Motion & Mobile-Native CSS (`src/app/globals.css`, `tailwind.config.ts`):**
+  - Added semantic motion tokens (`--ease-out: cubic-bezier(0.23, 1, 0.32, 1)`, `--ease-in-out: cubic-bezier(0.77, 0, 0.175, 1)`, `--ease-drawer: cubic-bezier(0.32, 0.72, 0, 1)`).
+  - Added compositor-only (`transform` + `opacity`) entrance utilities (`.sangini-page-enter`, `.sangini-sheet-enter`, `.sangini-modal-enter`, `.sangini-popover-enter`, `.sangini-backdrop-enter`, `.sangini-fade-enter`) with `transform-origin: top right` on trigger-anchored popovers and `@media (prefers-reduced-motion: reduce)` opacity-only fallbacks.
+  - Added coarse-pointer `16px` input font-size rule (`@media (pointer: coarse)`) to prevent iOS Safari focus auto-zoom without disabling pinch zoom.
+  - Enabled `future: { hoverOnlyWhenSupported: true }` in `tailwind.config.ts` (Tailwind v3) to eliminate sticky touch `:hover` states globally.
+- **Viewport & Explicit Property Transitions (All 18 Pages + Shared Shell/Overlays):**
+  - Replaced remaining `min-h-screen` / `h-screen` / `max-h-[90vh]` / `max-h-[88vh]` with `min-h-svh`, `min-h-dvh`, `h-[100dvh]`, `max-h-[90dvh]`, and `max-h-[88dvh]` across `layout.tsx`, `lib/store.tsx`, `page.tsx`, `auth`, `home`, `rasoi`, `hisab`, `earning`, `profile`, `staff`, `organizer`, `hunar`, `rewards`, `guide`, `communities`, `chats`, `chat` (thread view CSS only), and `story/[id]`.
+  - Replaced all 6 `transition-all` occurrences (`profile/page.tsx` toggle thumbs using `translate-x-[18px]`, `PinLockOverlay.tsx` PIN dots, `InteractiveMiniTour.tsx` spotlight/callout) with explicit compositor properties.
+  - Upgraded `BottomNav.tsx` (explicit `transition-[transform,color]`, active pill transition, `active:scale-[0.96]`), `PersistentAIButton.tsx` (smooth opacity/transform hide on soft-keyboard focus instead of abrupt unmount), `LanguagePickerSheet.tsx` (sheet slide-in + `pb-safe-nav`), `PinLockOverlay.tsx` (modal scale/fade), `InteractiveMiniTour.tsx` (wrapped inner modal so animation transform never collides with `-translate-x-1/2`), `profile/page.tsx` (accordion fade + member sheet), `hisab/page.tsx` (3 bottom sheets), `organizer/page.tsx` (sponsor modal), and `chat/page.tsx` (CSS-only popover + sheet transitions).
+
 ## Stage 3.6 — Google Sign-In First Entry, 1-Tap Local Backup/Restore & Mobile UI Polish — 2026-12-26
 - **Status:** Implemented & verified on `main`. **`HOUSEHOLD_ACCESS_ENABLED_FOR_AUTH` remains `true` (`active` accounts only).** Zero cloud household storage or sync added (still 100% local-first, ₹0 cost).
 - **Added:**

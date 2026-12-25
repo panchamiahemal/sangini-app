@@ -15,7 +15,7 @@ import { SectionGuidanceTip } from "@/components/guidance/SectionGuidanceTip";
 
 export default function EarningPage() {
   return (
-    <div className="flex min-h-screen flex-col bg-[#EFEAE2]">
+    <div className="flex min-h-svh flex-col bg-[#EFEAE2]">
       <header className="sticky top-0 z-20 flex items-center gap-2.5 bg-[#075E54] px-4 py-3 text-white shadow-sm">
         <Link
           href="/home"
@@ -34,7 +34,7 @@ export default function EarningPage() {
         </div>
       </header>
 
-      <main className="gu-leading flex-1 space-y-4 px-4 pb-32 pt-4">
+      <main className="sangini-page-enter gu-leading flex-1 space-y-4 px-4 pb-32 pt-4">
         <SectionGuidanceTip
           tipId="earning-intro-tip"
           section="earning"

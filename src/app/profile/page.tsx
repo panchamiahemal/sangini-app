@@ -288,7 +288,7 @@ export default function ProfilePage() {
     "ગુજરાતી";
 
   return (
-    <div className="flex min-h-screen flex-col bg-background">
+    <div className="flex min-h-svh flex-col bg-background">
       <header className="sticky top-0 z-20 flex items-center gap-2.5 bg-primary px-4 py-3 text-on-primary shadow-md">
         <Link
           href="/chat"
@@ -307,7 +307,7 @@ export default function ProfilePage() {
         </div>
       </header>
 
-      <main className="flex-1 space-y-2.5 p-3.5 pb-28">
+      <main className="sangini-page-enter flex-1 space-y-2.5 p-3.5 pb-28">
         <SectionGuidanceTip
           tipId="profile-intro-tip"
           section="profile"
@@ -560,8 +560,8 @@ export default function ProfilePage() {
                       }`}
                     >
                       <span
-                        className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-all ${
-                          setting.enabled ? "left-5" : "left-0.5"
+                        className={`absolute left-0.5 top-0.5 h-5 w-5 rounded-full bg-white shadow transition-transform duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] ${
+                          setting.enabled ? "translate-x-[18px]" : "translate-x-0"
                         }`}
                       />
                     </button>
@@ -695,8 +695,8 @@ export default function ProfilePage() {
                   }`}
                 >
                   <span
-                    className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-all ${
-                      state.profile.wellnessMode ? "left-5" : "left-0.5"
+                    className={`absolute left-0.5 top-0.5 h-5 w-5 rounded-full bg-white shadow transition-transform duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] ${
+                      state.profile.wellnessMode ? "translate-x-[18px]" : "translate-x-0"
                     }`}
                   />
                 </button>
@@ -754,8 +754,8 @@ export default function ProfilePage() {
                   }`}
                 >
                   <span
-                    className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-all ${
-                      state.profile.pinEnabled ? "left-5" : "left-0.5"
+                    className={`absolute left-0.5 top-0.5 h-5 w-5 rounded-full bg-white shadow transition-transform duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] ${
+                      state.profile.pinEnabled ? "translate-x-[18px]" : "translate-x-0"
                     }`}
                   />
                 </button>
@@ -929,10 +929,10 @@ export default function ProfilePage() {
 
       {/* Dedicated Member Memory Modal */}
       {editingMember && (
-        <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 p-0 sm:items-center sm:p-4">
+        <div className="sangini-backdrop-enter fixed inset-0 z-50 flex items-end justify-center bg-black/50 p-0 sm:items-center sm:p-4">
           <form
             onSubmit={handleSaveMemberMemory}
-            className="max-h-[88vh] w-full max-w-[420px] overflow-y-auto rounded-t-3xl bg-surface-container-lowest p-4 shadow-2xl sm:rounded-2xl"
+            className="sangini-sheet-enter max-h-[88dvh] w-full max-w-[420px] overflow-y-auto rounded-t-3xl bg-surface-container-lowest p-4 shadow-2xl sm:rounded-2xl"
           >
             <div className="mb-3 flex items-center justify-between gap-2 border-b border-outline-variant/60 pb-2.5">
               <div>
@@ -1192,7 +1192,7 @@ function AccordionCard({
         />
       </button>
       {open && (
-        <div className="border-t border-outline-variant/50 p-3.5">
+        <div className="sangini-fade-enter border-t border-outline-variant/50 p-3.5">
           {children}
         </div>
       )}

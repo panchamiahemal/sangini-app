@@ -261,7 +261,7 @@ export default function WelcomeOnboardingPage() {
 
   if (step === "ai_intro") {
     return (
-      <main className="flex min-h-screen flex-col justify-between bg-surface px-4 py-6 text-on-surface">
+      <main className="sangini-page-enter flex min-h-svh flex-col justify-between bg-surface px-4 py-6 text-on-surface">
         <header className="flex items-center gap-3">
           <div className="h-12 w-12 shrink-0 overflow-hidden rounded-full border-2 border-[#075E54] bg-white">
             <img
@@ -506,7 +506,7 @@ export default function WelcomeOnboardingPage() {
   }
 
   return (
-    <main className="flex min-h-screen flex-col justify-between bg-surface">
+    <main className="sangini-page-enter flex min-h-svh flex-col justify-between bg-surface">
       {/* Top Brand Header (matches sangini_30s_onboarding) */}
       <header className="flex items-center justify-between gap-2 bg-primary px-4 py-4 text-on-primary">
         <div className="flex items-center gap-3">

@@ -69,15 +69,15 @@ export function BottomNav() {
             href={item.href}
             aria-label={item.ariaLabel}
             aria-current={active ? "page" : undefined}
-            className={`flex min-h-[50px] flex-col items-center justify-center gap-0.5 rounded-xl py-1 text-[11px] font-semibold leading-tight transition active:scale-95 ${
+            className={`flex min-h-[50px] flex-col items-center justify-center gap-0.5 rounded-xl py-1 text-[11px] font-semibold leading-tight transition-[transform,color] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] active:scale-[0.96] ${
               active
                 ? "text-[#075E54]"
                 : "text-on-surface-variant hover:text-[#075E54]"
             }`}
           >
             <span
-              className={`inline-flex items-center justify-center rounded-full px-3 py-1 transition ${
-                active ? "bg-[#D9FDD3] text-[#075E54]" : ""
+              className={`inline-flex items-center justify-center rounded-full px-3 py-1 transition-[background-color,color,transform] duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] ${
+                active ? "bg-[#D9FDD3] text-[#075E54]" : "bg-transparent"
               }`}
             >
               <Icon

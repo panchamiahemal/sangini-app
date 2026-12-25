@@ -90,7 +90,7 @@ export default function AllChatsPage() {
     : items;
 
   return (
-    <div className="flex min-h-screen flex-col bg-surface-container-lowest">
+    <div className="flex min-h-svh flex-col bg-surface-container-lowest">
       <header className="sticky top-0 z-30 flex items-center justify-between gap-2 bg-primary px-4 py-3 text-on-primary shadow-sm">
         <div>
           <h1 className="font-heading text-xl leading-tight">All Chats</h1>
@@ -120,7 +120,7 @@ export default function AllChatsPage() {
         </div>
       </div>
 
-      <main className="flex-1 divide-y divide-outline-variant/50 pb-24">
+      <main className="sangini-page-enter flex-1 divide-y divide-outline-variant/50 pb-24">
         {filtered.map((item) => (
           <Link
             key={item.href}

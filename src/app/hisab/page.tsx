@@ -373,7 +373,7 @@ export default function GharHisabPage() {
   };
 
   return (
-    <div className="flex min-h-screen flex-col bg-background">
+    <div className="flex min-h-svh flex-col bg-background">
       <header className="sticky top-0 z-20 flex items-center justify-between bg-primary px-4 py-3 text-on-primary shadow-md">
         <div className="flex items-center gap-2.5">
           <Link
@@ -392,7 +392,7 @@ export default function GharHisabPage() {
         </div>
       </header>
 
-      <main className="flex-1 space-y-4 p-4 pb-28">
+      <main className="sangini-page-enter flex-1 space-y-4 p-4 pb-28">
         <SectionGuidanceTip
           tipId="hisab-intro-tip"
           section="hisab"
@@ -875,14 +875,14 @@ export default function GharHisabPage() {
       {/* Individual Vendor Ledger Modal */}
       {activeVendor && activeLedger && (
         <div
-          className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 sm:items-center"
+          className="sangini-backdrop-enter fixed inset-0 z-50 flex items-end justify-center bg-black/50 sm:items-center"
           onClick={() => {
             setActiveVendorId(null);
             setTxFormType(null);
           }}
         >
           <div
-            className="flex max-h-[90vh] w-full max-w-[420px] flex-col rounded-t-3xl bg-white p-4 shadow-2xl sm:rounded-3xl"
+            className="sangini-sheet-enter flex max-h-[90dvh] w-full max-w-[420px] flex-col rounded-t-3xl bg-white p-4 shadow-2xl sm:rounded-3xl"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-start justify-between gap-2 border-b border-outline-variant/60 pb-3">
@@ -1198,7 +1198,7 @@ export default function GharHisabPage() {
       {/* Edit Transaction Modal */}
       {editingTx && (
         <div
-          className="fixed inset-0 z-[60] flex items-end justify-center bg-black/50 sm:items-center"
+          className="sangini-backdrop-enter fixed inset-0 z-[60] flex items-end justify-center bg-black/50 sm:items-center"
           onClick={() => setEditingTx(null)}
         >
           <form
@@ -1219,7 +1219,7 @@ export default function GharHisabPage() {
               setEditingTx(null);
               showToast("Transaction updated & balance recalculated.");
             }}
-            className="w-full max-w-[380px] space-y-2.5 rounded-t-3xl bg-white p-5 shadow-2xl sm:rounded-3xl"
+            className="sangini-sheet-enter w-full max-w-[380px] space-y-2.5 rounded-t-3xl bg-white p-5 shadow-2xl sm:rounded-3xl"
             onClick={(e) => e.stopPropagation()}
           >
             <h3 className="font-heading text-base text-on-surface">
@@ -1281,11 +1281,11 @@ export default function GharHisabPage() {
       {/* WhatsApp Share Preview Modal (manual user send ONLY!) */}
       {waPreviewText && activeVendor && (
         <div
-          className="fixed inset-0 z-[60] flex items-end justify-center bg-black/50 sm:items-center"
+          className="sangini-backdrop-enter fixed inset-0 z-[60] flex items-end justify-center bg-black/50 sm:items-center"
           onClick={() => setWaPreviewText(null)}
         >
           <div
-            className="w-full max-w-[400px] space-y-3 rounded-t-3xl bg-white p-5 shadow-2xl sm:rounded-3xl"
+            className="sangini-sheet-enter w-full max-w-[400px] space-y-3 rounded-t-3xl bg-white p-5 shadow-2xl sm:rounded-3xl"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between">

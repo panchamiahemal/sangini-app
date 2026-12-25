@@ -202,7 +202,7 @@ export default function MeraHunarPage() {
   };
 
   return (
-    <div className="flex min-h-screen flex-col bg-background">
+    <div className="flex min-h-svh flex-col bg-background">
       {/* Header */}
       <header className="sticky top-0 z-20 flex items-center justify-between bg-tertiary px-4 py-3 text-white shadow-md">
         <div className="flex items-center gap-2.5">
@@ -252,7 +252,7 @@ export default function MeraHunarPage() {
         })}
       </div>
 
-      <main className="flex-1 space-y-4 p-4 pb-28">
+      <main className="sangini-page-enter flex-1 space-y-4 p-4 pb-28">
         {toast && (
           <div className="rounded-xl bg-primary px-3.5 py-2.5 text-center text-xs font-semibold text-white shadow-md">
             {toast}
