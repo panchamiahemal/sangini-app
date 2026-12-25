@@ -719,6 +719,133 @@ describe("Stage 3.4.2 — Explicit PersonalStorageContext & Satellite Isolation"
     expect(h4.state.current.profile.name).toBe("LEGACY_OWNER");
   });
 
+  it("Round 3: executeEnterDemoMode keeps context, isDemoMode, persistence, and blocked state consistent on read/write failures", () => {
+    const makeFailureHarness = (overrides: Partial<WorkspaceTransitionDeps>) => {
+      const prior = createCleanInitialState();
+      prior.profile.name = "PRIOR_PERSONAL_NAME";
+      prior.expenses = [
+        {
+          id: "e-prior",
+          title: "Prior Expense",
+          amount: 500,
+          category: "Veggies",
+          date: "2026-12-25",
+          source: "manual",
+        },
+      ];
+      const tracker = {
+        state: prior,
+        expenses: prior.expenses,
+        vendors: prior.vendors,
+        isDemoMode: false,
+        isLocked: true,
+        persistenceAllowed: true,
+        hydrated: true,
+        blocked: null as StorageBlockedState | null,
+        mode: "normal" as "normal" | "demo",
+      };
+      const epochRef = { current: 1 };
+      const storageContextRef: { current: StorageOperationContext } = {
+        current: UNAUTH_LOCAL_STORAGE_CONTEXT,
+      };
+      const deps: WorkspaceTransitionDeps = {
+        epochRef,
+        storageContextRef,
+        setActiveStorageMode: (m) => {
+          tracker.mode = m;
+        },
+        isDemoModeActive: () => tracker.mode === "demo",
+        readAppItem: () => "1",
+        writeAppItem: () => undefined,
+        runStartupGate: async () => {
+          throw new Error("should_not_run");
+        },
+        readDemoMainState: () => ({ ok: true, value: null }),
+        writeDemoMainState: () => ({ ok: true }),
+        replaceExpenses: (e) => {
+          tracker.expenses = e;
+        },
+        setVendors: (v) => {
+          tracker.vendors = v;
+        },
+        setState: (s) => {
+          tracker.state = s;
+        },
+        setIsDemoMode: (v) => {
+          tracker.isDemoMode = v;
+        },
+        setIsLocked: (v) => {
+          tracker.isLocked = v;
+        },
+        setPersistenceAllowed: (v) => {
+          tracker.persistenceAllowed = v;
+        },
+        setHydrated: (v) => {
+          tracker.hydrated = v;
+        },
+        setStorageBlocked: (b) => {
+          tracker.blocked = b;
+        },
+        ...overrides,
+      };
+      return { tracker, epochRef, storageContextRef, deps };
+    };
+
+    // Case 1: Demo state read failure
+    const hReadFail = makeFailureHarness({
+      readDemoMainState: () => ({ ok: false, error: "DEMO_READ_DENIED" }),
+    });
+    executeEnterDemoMode(hReadFail.deps);
+    expect(hReadFail.epochRef.current).toBe(2);
+    expect(hReadFail.storageContextRef.current).toEqual(DEMO_STORAGE_CONTEXT);
+    expect(hReadFail.tracker.isDemoMode).toBe(true);
+    expect(hReadFail.tracker.mode).toBe("demo");
+    expect(hReadFail.tracker.persistenceAllowed).toBe(false);
+    expect(hReadFail.tracker.hydrated).toBe(false);
+    expect(hReadFail.tracker.isLocked).toBe(false);
+    expect(hReadFail.tracker.blocked).toEqual({
+      status: "failed",
+      error: "DEMO_READ_DENIED",
+    });
+    // Previous workspace data MUST NOT remain displayed in memory
+    expect(hReadFail.tracker.state.profile.name).toBe("");
+    expect(hReadFail.tracker.expenses).toEqual([]);
+    expect(hReadFail.tracker.state.isDemoMode).toBe(true);
+
+    // Case 2: Initial Demo state write failure
+    const hWriteFail = makeFailureHarness({
+      readDemoMainState: () => ({ ok: true, value: null }),
+      writeDemoMainState: () => ({ ok: false, error: "DEMO_QUOTA_EXCEEDED" }),
+    });
+    executeEnterDemoMode(hWriteFail.deps);
+    expect(hWriteFail.epochRef.current).toBe(2);
+    expect(hWriteFail.storageContextRef.current).toEqual(DEMO_STORAGE_CONTEXT);
+    expect(hWriteFail.tracker.isDemoMode).toBe(true);
+    expect(hWriteFail.tracker.mode).toBe("demo");
+    expect(hWriteFail.tracker.persistenceAllowed).toBe(false);
+    expect(hWriteFail.tracker.hydrated).toBe(false);
+    expect(hWriteFail.tracker.isLocked).toBe(false);
+    expect(hWriteFail.tracker.blocked).toEqual({
+      status: "failed",
+      error: "DEMO_QUOTA_EXCEEDED",
+    });
+    expect(hWriteFail.tracker.state.profile.name).toBe("");
+    expect(hWriteFail.tracker.expenses).toEqual([]);
+    expect(hWriteFail.tracker.state.isDemoMode).toBe(true);
+
+    // Case 3: Success path restores hydrated & persistenceAllowed cleanly with no blocked error
+    const hOk = makeFailureHarness({
+      readDemoMainState: () => ({ ok: true, value: null }),
+      writeDemoMainState: () => ({ ok: true }),
+    });
+    executeEnterDemoMode(hOk.deps);
+    expect(hOk.storageContextRef.current).toEqual(DEMO_STORAGE_CONTEXT);
+    expect(hOk.tracker.isDemoMode).toBe(true);
+    expect(hOk.tracker.persistenceAllowed).toBe(true);
+    expect(hOk.tracker.hydrated).toBe(true);
+    expect(hOk.tracker.blocked).toBeNull();
+  });
+
   it("Round 1 (12): executePinRecovery (actual PinLockOverlay path) is strictly namespace-isolated", () => {
     const accA = createAccountStorageContext("acc_pin_a");
     const accB = createAccountStorageContext("acc_pin_b");

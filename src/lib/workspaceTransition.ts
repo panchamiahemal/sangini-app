@@ -211,13 +211,29 @@ export function executeEnterDemoMode(deps: WorkspaceTransitionDeps): void {
   deps.epochRef.current += 1;
   deps.storageContextRef.current = DEMO_STORAGE_CONTEXT;
   deps.setActiveStorageMode("demo");
+  deps.setIsDemoMode(true);
+  deps.setIsLocked(false);
+  deps.setPersistenceAllowed(false);
+  deps.setHydrated(false);
+
+  const failDemoEntry = (error: string) => {
+    const emptyDemoState: SanginiStoreState = {
+      ...createCleanInitialState(),
+      isDemoMode: true,
+    };
+    deps.replaceExpenses(emptyDemoState.expenses);
+    deps.setVendors(emptyDemoState.vendors);
+    deps.setState(emptyDemoState);
+    deps.setIsDemoMode(true);
+    deps.setIsLocked(false);
+    deps.setPersistenceAllowed(false);
+    deps.setHydrated(false);
+    deps.setStorageBlocked({ status: "failed", error });
+  };
+
   const existingDemoRes = deps.readDemoMainState();
   if (!existingDemoRes.ok) {
-    deps.setPersistenceAllowed(false);
-    deps.setStorageBlocked({
-      status: "failed",
-      error: existingDemoRes.error || "demo_read_failed",
-    });
+    failDemoEntry(existingDemoRes.error || "demo_read_failed");
     return;
   }
   const existingDemoRaw = existingDemoRes.value ?? null;
@@ -247,19 +263,18 @@ export function executeEnterDemoMode(deps: WorkspaceTransitionDeps): void {
     };
     const wrRes = deps.writeDemoMainState(JSON.stringify(demoSeed));
     if (!wrRes.ok) {
-      deps.setPersistenceAllowed(false);
-      deps.setStorageBlocked({
-        status: "failed",
-        error: wrRes.error || "demo_write_failed",
-      });
+      failDemoEntry(wrRes.error || "demo_write_failed");
       return;
     }
   }
+  deps.setStorageBlocked(null);
   deps.setIsDemoMode(true);
   deps.setIsLocked(false);
   deps.replaceExpenses(demoSeed.expenses);
   deps.setVendors(demoSeed.vendors);
   deps.setState(demoSeed);
+  deps.setPersistenceAllowed(true);
+  deps.setHydrated(true);
 }
 
 export function executeExitDemoMode(
