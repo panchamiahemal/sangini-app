@@ -551,6 +551,7 @@ export function SanginiProvider({ children }: { children: React.ReactNode }) {
     // bfcache restore MUST re-validate online and never expose stale account UI
     const handlePageShow = (ev: PageTransitionEvent) => {
       if (ev.persisted) {
+        authSnapshotRef.current = { phase: "checking" };
         executeLockAndClearWorkspace(transitionDeps);
         activeAccountContextRef.current = null;
         void bootstrapAuthAndWorkspace({ allowOfflineExisting: false });
@@ -561,6 +562,7 @@ export function SanginiProvider({ children }: { children: React.ReactNode }) {
       handleCrossTabAuthSyncEvent({
         rawMessage: msg,
         lockAndClear: () => {
+          authSnapshotRef.current = { phase: "checking" };
           executeLockAndClearWorkspace(transitionDeps);
           activeAccountContextRef.current = null;
         },
@@ -1836,20 +1838,24 @@ export function SanginiProvider({ children }: { children: React.ReactNode }) {
     const res = await executeAuthenticatedLogout({
       lockWorkspaceImmediately: () => {
         activeAccountContextRef.current = null;
+        authSnapshotRef.current = { phase: "checking" };
         executeLockAndClearWorkspace(transitionDeps);
         setAuthSnapshot({ phase: "checking" });
       },
       onSuccess: () => {
-        setAuthSnapshot({ phase: "unauthenticated" });
+        // Re-validate online so the app cleanly exits the checking screen (or fails closed
+        // if the server unexpectedly still reports a session or is unreachable).
+        void bootstrapAuthAndWorkspace({ allowOfflineExisting: false });
       },
     });
     if (!res.ok) {
       // Stay locked and display honest retry error — do NOT reveal previous household data!
       setLogoutError(res.error);
+      authSnapshotRef.current = { phase: "session_error", error: `logout_${res.error}` };
       setAuthSnapshot({ phase: "session_error", error: `logout_${res.error}` });
     }
     return res;
-  }, [transitionDeps]);
+  }, [bootstrapAuthAndWorkspace, transitionDeps]);
 
   const retryAuthBootstrap = useCallback(async () => {
     await bootstrapAuthAndWorkspace({ allowOfflineExisting: false });
