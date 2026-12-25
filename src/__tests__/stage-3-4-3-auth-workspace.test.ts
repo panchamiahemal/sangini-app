@@ -5,6 +5,8 @@ import {
   classifyAuthMeResponse,
   executeAuthenticatedLogout,
   fetchAuthSessionState,
+  handleCrossTabAuthSyncEvent,
+  resolveOfflineBannerMode,
 } from "@/lib/auth/authBootstrap";
 import {
   HOUSEHOLD_ACCESS_ENABLED_FOR_AUTH,
@@ -287,6 +289,159 @@ describe("Stage 3.4.3 — Auth Bootstrap State Machine", () => {
       existingSession: null,
     });
     expect(freshOffline.phase).toBe("session_error");
+
+    // Round 1: Existing verified session + HTTP 503 or 500 -> MUST return session_error (NOT offline!)
+    const server503 = await fetchAuthSessionState({
+      fetchImpl: vi.fn(
+        async () =>
+          new Response(JSON.stringify({ error: "service_unavailable" }), {
+            status: 503,
+          })
+      ) as unknown as typeof fetch,
+      hasExistingVerifiedSession: true,
+      existingSession: {
+        accountId: "acc_online_a",
+        email: "a@example.com",
+        storageContext: accA,
+      },
+    });
+    expect(server503).toEqual({
+      phase: "session_error",
+      error: "service_unavailable",
+      status: 503,
+    });
+
+    const server500 = await fetchAuthSessionState({
+      fetchImpl: vi.fn(async () => new Response(null, { status: 500 })) as unknown as typeof fetch,
+      hasExistingVerifiedSession: true,
+      existingSession: {
+        accountId: "acc_online_a",
+        email: "a@example.com",
+        storageContext: accA,
+      },
+    });
+    expect(server500.phase).toBe("session_error");
+
+    // Round 1: Existing session accountId / storageContext mismatch -> MUST fail closed!
+    const mismatched = classifyAuthMeResponse({
+      status: 200,
+      body: null,
+      networkError: true,
+      hasExistingVerifiedSession: true,
+      existingSession: {
+        accountId: "acc_online_a",
+        storageContext: { kind: "account", accountId: "acc_other_b" },
+      },
+    });
+    expect(mismatched.phase).toBe("session_error");
+  });
+
+  it("Round 1: cross-tab ACCOUNT_CHANGED locks Account A, ignores forged IDs, and revalidates server session", async () => {
+    const accA = createAccountStorageContext("acc_tab_a");
+    const accB = createAccountStorageContext("acc_tab_b");
+    let activeCtx: StorageOperationContext | null = accA;
+    let inMemoryName = "ACCOUNT_A_DATA";
+    const lockAndClear = vi.fn(() => {
+      activeCtx = null;
+      inMemoryName = "";
+    });
+    let revalidatePromise: Promise<void> | null = null;
+    const revalidateOnline = vi.fn(() => {
+      revalidatePromise = (async () => {
+        const snap = await fetchAuthSessionState({
+          releaseGateEnabled: true,
+          fetchImpl: vi.fn(async () =>
+            new Response(
+              JSON.stringify({
+                authenticated: true,
+                accountId: "acc_tab_b",
+                registrationStatus: "active",
+                workspaceAccessEnabled: true,
+              }),
+              { status: 200 }
+            )
+          ) as unknown as typeof fetch,
+        });
+        if (snap.phase === "authenticated_ready") {
+          activeCtx = snap.storageContext;
+          inMemoryName = "ACCOUNT_B_SERVER";
+        }
+      })();
+    });
+
+    // Forged broadcast containing spoofed accountId & email MUST NOT influence selection
+    const handled = handleCrossTabAuthSyncEvent({
+      rawMessage: {
+        type: "ACCOUNT_CHANGED",
+        ts: Date.now(),
+        accountId: "acc_forged_evil",
+        email: "evil@example.com",
+      },
+      lockAndClear,
+      revalidateOnline,
+    });
+    expect(handled).toBe(true);
+    expect(lockAndClear).toHaveBeenCalledTimes(1);
+    expect(revalidateOnline).toHaveBeenCalledTimes(1);
+    // Immediately wiped before async server revalidation resolves!
+    expect(activeCtx).toBeNull();
+    expect(inMemoryName).toBe("");
+
+    await revalidatePromise;
+    expect(activeCtx).toEqual(accB);
+    expect(inMemoryName).toBe("ACCOUNT_B_SERVER");
+
+    // Invalid broadcast type is rejected cleanly (no loop / no lock)
+    expect(
+      handleCrossTabAuthSyncEvent({
+        rawMessage: { type: "FORGED_EVENT", ts: Date.now() },
+        lockAndClear,
+        revalidateOnline,
+      })
+    ).toBe(false);
+    expect(lockAndClear).toHaveBeenCalledTimes(1);
+  });
+
+  it("Round 1: offline banner appears during offline_existing_session and clears only after online revalidation", () => {
+    // Online authenticated_ready -> hidden
+    expect(
+      resolveOfflineBannerMode({
+        browserOffline: false,
+        authPhase: "authenticated_ready",
+      })
+    ).toBe("none");
+
+    // Already-verified tab loses network -> persistent offline_session banner
+    expect(
+      resolveOfflineBannerMode({
+        browserOffline: true,
+        authPhase: "offline_existing_session",
+      })
+    ).toBe("offline_session");
+
+    // Even if navigator.onLine flips true before /api/auth/me finishes revalidating -> stays visible!
+    expect(
+      resolveOfflineBannerMode({
+        browserOffline: false,
+        authPhase: "offline_existing_session",
+      })
+    ).toBe("offline_session");
+
+    // Online revalidation succeeds -> banner disappears
+    expect(
+      resolveOfflineBannerMode({
+        browserOffline: false,
+        authPhase: "authenticated_ready",
+      })
+    ).toBe("none");
+
+    // Unauthenticated offline mode -> generic offline banner
+    expect(
+      resolveOfflineBannerMode({
+        browserOffline: true,
+        authPhase: "unauthenticated",
+      })
+    ).toBe("offline");
   });
 });
 

@@ -82,6 +82,7 @@ import {
 import {
   executeAuthenticatedLogout,
   fetchAuthSessionState,
+  handleCrossTabAuthSyncEvent,
   subscribeAuthSyncEvents,
   type AuthBootstrapPhase,
   type AuthBootstrapSnapshot,
@@ -556,10 +557,17 @@ export function SanginiProvider({ children }: { children: React.ReactNode }) {
       }
     };
 
-    const unsubscribeSync = subscribeAuthSyncEvents(() => {
-      executeLockAndClearWorkspace(transitionDeps);
-      activeAccountContextRef.current = null;
-      void bootstrapAuthAndWorkspace({ allowOfflineExisting: false });
+    const unsubscribeSync = subscribeAuthSyncEvents((msg) => {
+      handleCrossTabAuthSyncEvent({
+        rawMessage: msg,
+        lockAndClear: () => {
+          executeLockAndClearWorkspace(transitionDeps);
+          activeAccountContextRef.current = null;
+        },
+        revalidateOnline: () => {
+          void bootstrapAuthAndWorkspace({ allowOfflineExisting: false });
+        },
+      });
     });
 
     window.addEventListener("offline", handleOffline);

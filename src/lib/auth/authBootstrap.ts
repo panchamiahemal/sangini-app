@@ -83,11 +83,13 @@ export function classifyAuthMeResponse(
   const gateEnabled =
     params.releaseGateEnabled ?? HOUSEHOLD_ACCESS_ENABLED_FOR_AUTH;
 
-  const maybeKeepOfflineSession = (error: string, status?: number): AuthBootstrapSnapshot => {
+  const maybeKeepOfflineSession = (error: string): AuthBootstrapSnapshot => {
     if (
       params.hasExistingVerifiedSession &&
       params.existingSession &&
-      validatePersonalStorageContext(params.existingSession.storageContext).ok
+      validatePersonalStorageContext(params.existingSession.storageContext).ok &&
+      params.existingSession.accountId.trim() ===
+        params.existingSession.storageContext.accountId.trim()
     ) {
       return {
         phase: "offline_existing_session",
@@ -98,20 +100,21 @@ export function classifyAuthMeResponse(
         error,
       };
     }
-    return { phase: "session_error", error, status };
+    return { phase: "session_error", error };
   };
 
-  // Network error (offline / DNS / timeout)
+  // ONLY a genuine network failure may retain a previously verified in-memory session
   if (params.networkError) {
     return maybeKeepOfflineSession(params.errorMessage || "network_error");
   }
 
-  // Server unavailable / transient failure (never treat as unauthenticated!)
+  // HTTP 500, 502, 503 and all other server errors MUST fail closed to session_error
   if (params.status === 503 || params.status >= 500) {
-    return maybeKeepOfflineSession(
-      params.errorMessage || "service_unavailable",
-      params.status
-    );
+    return {
+      phase: "session_error",
+      error: params.errorMessage || "service_unavailable",
+      status: params.status,
+    };
   }
 
   // Disabled account returned by server
@@ -415,4 +418,54 @@ export function requestServiceWorkerPurgeHtmlCache(): void {
   } catch {
     // ignore
   }
+}
+
+/**
+ * Shared production handler for incoming cross-tab auth sync messages.
+ * - Strictly ignores any extra forged fields (e.g. accountId, email, mobile).
+ * - Immediately locks & clears the local in-memory workspace BEFORE revalidating online.
+ * - Never re-broadcasts on receipt (prevents infinite broadcast/revalidation loops).
+ */
+export function handleCrossTabAuthSyncEvent(params: {
+  rawMessage: unknown;
+  lockAndClear: () => void;
+  revalidateOnline: () => void;
+}): boolean {
+  if (!params.rawMessage || typeof params.rawMessage !== "object") {
+    return false;
+  }
+  const obj = params.rawMessage as Partial<AuthSyncMessage>;
+  if (
+    obj.type !== "AUTH_LOGOUT" &&
+    obj.type !== "ACCOUNT_CHANGED" &&
+    obj.type !== "SESSION_EXPIRED"
+  ) {
+    return false;
+  }
+  if (typeof obj.ts !== "number" || !Number.isFinite(obj.ts)) {
+    return false;
+  }
+  params.lockAndClear();
+  params.revalidateOnline();
+  return true;
+}
+
+export type OfflineBannerMode = "none" | "offline" | "offline_session";
+
+/**
+ * Pure UI state resolver for the persistent offline indicator in `PwaManager`.
+ * - Keeps the indicator visible throughout `offline_existing_session` until online
+ *   revalidation replaces that phase.
+ */
+export function resolveOfflineBannerMode(params: {
+  browserOffline: boolean;
+  authPhase: AuthBootstrapPhase;
+}): OfflineBannerMode {
+  if (params.authPhase === "offline_existing_session") {
+    return "offline_session";
+  }
+  if (params.browserOffline) {
+    return "offline";
+  }
+  return "none";
 }

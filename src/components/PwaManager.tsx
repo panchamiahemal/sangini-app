@@ -2,13 +2,19 @@
 
 import React, { useEffect, useState } from "react";
 import { Wifi, WifiOff } from "lucide-react";
+import { useSangini } from "@/lib/store";
+import { resolveOfflineBannerMode } from "@/lib/auth/authBootstrap";
 
 /**
  * Registers the versioned offline service worker (`/sw.js`) and renders an honest
- * Offline / Reconnected indicator. Does not queue or fake server-side AI writes.
+ * Offline / Reconnected indicator.
+ * - While `authPhase === "offline_existing_session"`, keeps the offline banner visible
+ *   until online session revalidation succeeds (never implies cloud sync or backup).
+ * - Does not queue or fake server-side AI writes.
  */
 export function PwaManager() {
-  const [offline, setOffline] = useState(false);
+  const { authPhase } = useSangini();
+  const [browserOffline, setBrowserOffline] = useState(false);
   const [reconnected, setReconnected] = useState(false);
 
   useEffect(() => {
@@ -24,14 +30,14 @@ export function PwaManager() {
       navigator.serviceWorker.register("/sw.js").catch(() => undefined);
     }
 
-    setOffline(!navigator.onLine);
+    setBrowserOffline(!navigator.onLine);
 
     const handleOffline = () => {
-      setOffline(true);
+      setBrowserOffline(true);
       setReconnected(false);
     };
     const handleOnline = () => {
-      setOffline(false);
+      setBrowserOffline(false);
       setReconnected(true);
       setTimeout(() => setReconnected(false), 3200);
     };
@@ -44,10 +50,31 @@ export function PwaManager() {
     };
   }, []);
 
-  if (offline) {
+  const bannerMode = resolveOfflineBannerMode({
+    browserOffline,
+    authPhase,
+  });
+
+  if (bannerMode === "offline_session") {
     return (
       <div
         role="status"
+        aria-live="polite"
+        className="flex items-center gap-2 bg-[#663500] px-3 py-1.5 text-[11px] font-medium text-white"
+      >
+        <WifiOff className="h-3.5 w-3.5 shrink-0" />
+        <span className="leading-tight">
+          ઑફલાઇન — ફક્ત આ ફોનમાં ખોલેલા ખાતાનો ડેટા ચાલુ છે (ક્લાઉડ બેકઅપ/સિંક નથી). AI અને ઓનલાઇન ફીચર્સ ઇન્ટરનેટ આવ્યા પછી જ ચાલશે.
+        </span>
+      </div>
+    );
+  }
+
+  if (bannerMode === "offline") {
+    return (
+      <div
+        role="status"
+        aria-live="polite"
         className="flex items-center gap-2 bg-[#663500] px-3 py-1.5 text-[11px] font-medium text-white"
       >
         <WifiOff className="h-3.5 w-3.5 shrink-0" />
