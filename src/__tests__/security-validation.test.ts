@@ -97,7 +97,9 @@ describe("Stage 7, 8 & 9 — Security, image validation & atomic Redis (mocked)"
     );
     const reserved = await atomicReserveSlot("dev_key", 2, 93600);
     expect(reserved).toBe(1);
-    expect(fetchSpy.mock.calls[0]?.[0]).toBe("https://mock-redis.example/eval");
+    expect(fetchSpy.mock.calls[0]?.[0]).toBe("https://mock-redis.example");
+    const firstBody = JSON.parse(String(fetchSpy.mock.calls[0]?.[1]?.body));
+    expect(firstBody[0]).toBe("EVAL");
 
     // Simulate limit exceeded (-1 from Lua script)
     fetchSpy.mockResolvedValueOnce(

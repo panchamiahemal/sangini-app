@@ -121,7 +121,7 @@ describe("Phase 2.1.3 — /api/organize route security boundaries", () => {
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
       const url = String(input);
       calledUrls.push(url);
-      if (url.startsWith("https://mock-redis.example/eval")) {
+      if (url === "https://mock-redis.example") {
         return new Response(JSON.stringify({ result: 1 }), { status: 200 });
       }
       // Simulate Pollinations image fallback offline
@@ -132,8 +132,8 @@ describe("Phase 2.1.3 — /api/organize route security boundaries", () => {
       makeOrganizeRequest({ imageBase64: VALID_JPEG_B64, mimeType: "image/jpeg" })
     );
     expect(res.status).toBe(200);
-    const evalCalls = calledUrls.filter((u) =>
-      u.startsWith("https://mock-redis.example/eval")
+    const evalCalls = calledUrls.filter(
+      (u) => u === "https://mock-redis.example"
     );
     // 2 reserve calls (device + global) + 2 decrement rollback calls (device + global)
     expect(evalCalls.length).toBe(4);

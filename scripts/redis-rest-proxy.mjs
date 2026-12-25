@@ -1,6 +1,7 @@
 /**
  * Zero-dependency Upstash-compatible HTTP REST bridge over RESP TCP for CI testing.
- * Supports ONLY /eval (POST), /get/:key (GET), /del/:key (POST), /ttl/:key (GET).
+ * Supports official Upstash POST / command-array syntax (EVAL, SET, GET, DEL, TTL, PING)
+ * plus /get/:key (GET), /del/:key (POST), /ttl/:key (GET).
  * Connects strictly to an isolated disposable local Redis service container (127.0.0.1:6379).
  */
 import http from "http";
@@ -92,11 +93,22 @@ const server = http.createServer(async (req, res) => {
 
   try {
     const url = req.url || "/";
-    if (req.method === "POST" && url === "/eval") {
+    if (req.method === "POST" && url === "/") {
       const chunks = [];
       for await (const c of req) chunks.push(c);
       const args = JSON.parse(Buffer.concat(chunks).toString("utf8"));
-      const result = await sendRedisCommand(["EVAL", ...args.map(String)]);
+      if (!Array.isArray(args) || args.length === 0) {
+        res.statusCode = 400;
+        res.end(JSON.stringify({ error: "invalid_command_array" }));
+        return;
+      }
+      const cmd = String(args[0]).toUpperCase();
+      if (!["EVAL", "SET", "GET", "DEL", "TTL", "PING"].includes(cmd)) {
+        res.statusCode = 400;
+        res.end(JSON.stringify({ error: "unsupported_command" }));
+        return;
+      }
+      const result = await sendRedisCommand([cmd, ...args.slice(1).map(String)]);
       res.end(JSON.stringify({ result }));
       return;
     }

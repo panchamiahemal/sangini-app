@@ -89,7 +89,7 @@ describe("Phase 2.1.3 — VIP route & Lua script contract (unit tests — see re
     expect(verifyVipSessionToken("1")).toBe(false);
   });
 
-  it("sends exact single atomic Lua script to Redis /eval endpoint (contract check)", async () => {
+  it("sends exact single atomic Lua script to Upstash REST root endpoint (contract check)", async () => {
     process.env.UPSTASH_REDIS_REST_URL = "https://mock-redis.example";
     process.env.UPSTASH_REDIS_REST_TOKEN = "mock-token";
 
@@ -102,12 +102,13 @@ describe("Phase 2.1.3 — VIP route & Lua script contract (unit tests — see re
       VIP_WINDOW_SECONDS
     );
     expect(res).toEqual({ allowed: true, count: 1, locked: false });
-    expect(spy.mock.calls[0]?.[0]).toBe("https://mock-redis.example/eval");
+    expect(spy.mock.calls[0]?.[0]).toBe("https://mock-redis.example");
     const body = JSON.parse(String(spy.mock.calls[0]?.[1]?.body));
-    expect(body[0]).toBe(ATOMIC_VIP_ATTEMPT_LUA);
-    expect(body[1]).toBe("1");
-    expect(body[2]).toBe("vip_test_key");
-    expect(body[3]).toBe(String(VIP_MAX_ATTEMPTS));
-    expect(body[4]).toBe(String(VIP_WINDOW_SECONDS));
+    expect(body[0]).toBe("EVAL");
+    expect(body[1]).toBe(ATOMIC_VIP_ATTEMPT_LUA);
+    expect(body[2]).toBe("1");
+    expect(body[3]).toBe("vip_test_key");
+    expect(body[4]).toBe(String(VIP_MAX_ATTEMPTS));
+    expect(body[5]).toBe(String(VIP_WINDOW_SECONDS));
   });
 });

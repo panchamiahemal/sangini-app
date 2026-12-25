@@ -32,7 +32,7 @@ export function buildOAuthStateRedisKey(rawState: string): string {
 }
 
 function getRedisCreds(): { url: string; token: string } | null {
-  const url = process.env.UPSTASH_REDIS_REST_URL?.trim();
+  const url = process.env.UPSTASH_REDIS_REST_URL?.trim().replace(/\/+$/, "");
   const token = process.env.UPSTASH_REDIS_REST_TOKEN?.trim();
   if (!url || !token) return null;
   return { url, token };
@@ -50,38 +50,19 @@ export async function storeOAuthHandshake(
   const payload = JSON.stringify(record);
 
   try {
-    const res = await fetch(`${creds.url}/set/${encodeURIComponent(key)}`, {
+    // Official Upstash REST command-array API: POST / with ["SET", key, value, "EX", ttl]
+    const res = await fetch(creds.url, {
       method: "POST",
       headers: {
         Authorization: `Bearer ${creds.token}`,
         "Content-Type": "application/json",
       },
-      body: JSON.stringify({ ex: boundedTtl, value: payload }),
+      body: JSON.stringify(["SET", key, payload, "EX", String(boundedTtl)]),
       cache: "no-store",
     });
-    if (res.ok) {
-      const json = await res.json().catch(() => null);
-      if (json?.result === "OK") return true;
-    }
-    // Fallback for Upstash REST command array syntax (works with both real Upstash & redis-rest-proxy)
-    const cmdRes = await fetch(`${creds.url}/eval`, {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${creds.token}`,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify([
-        `redis.call("SET", KEYS[1], ARGV[1], "EX", tonumber(ARGV[2])); return 1`,
-        "1",
-        key,
-        payload,
-        String(boundedTtl),
-      ]),
-      cache: "no-store",
-    });
-    if (!cmdRes.ok) return false;
-    const cmdJson = await cmdRes.json().catch(() => null);
-    return Number(cmdJson?.result) === 1;
+    if (!res.ok) return false;
+    const json = await res.json().catch(() => null);
+    return json?.result === "OK";
   } catch {
     return false;
   }
@@ -96,13 +77,14 @@ export async function consumeOAuthHandshake(
   const key = buildOAuthStateRedisKey(rawState);
 
   try {
-    const res = await fetch(`${creds.url}/eval`, {
+    // Official Upstash REST command-array API: POST / with ["EVAL", script, numkeys, key]
+    const res = await fetch(creds.url, {
       method: "POST",
       headers: {
         Authorization: `Bearer ${creds.token}`,
         "Content-Type": "application/json",
       },
-      body: JSON.stringify([ATOMIC_CONSUME_STATE_LUA, "1", key]),
+      body: JSON.stringify(["EVAL", ATOMIC_CONSUME_STATE_LUA, "1", key]),
       cache: "no-store",
     });
     if (!res.ok) return null;

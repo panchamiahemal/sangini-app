@@ -89,18 +89,19 @@ export async function atomicReserveVipAttempt(
   maxAttempts: number,
   windowSeconds: number
 ): Promise<AtomicVipAttemptResult | null> {
-  const url = process.env.UPSTASH_REDIS_REST_URL?.trim();
+  const url = process.env.UPSTASH_REDIS_REST_URL?.trim().replace(/\/+$/, "");
   const token = process.env.UPSTASH_REDIS_REST_TOKEN?.trim();
   if (!url || !token) return null;
 
   try {
-    const res = await fetch(`${url}/eval`, {
+    const res = await fetch(url, {
       method: "POST",
       headers: {
         Authorization: `Bearer ${token}`,
         "Content-Type": "application/json",
       },
       body: JSON.stringify([
+        "EVAL",
         ATOMIC_VIP_ATTEMPT_LUA,
         "1",
         key,
@@ -138,18 +139,19 @@ async function evalRedis(
   keys: string[],
   args: (string | number)[]
 ): Promise<number | null> {
-  const url = process.env.UPSTASH_REDIS_REST_URL?.trim();
+  const url = process.env.UPSTASH_REDIS_REST_URL?.trim().replace(/\/+$/, "");
   const token = process.env.UPSTASH_REDIS_REST_TOKEN?.trim();
   if (!url || !token) return null;
 
   try {
-    const res = await fetch(`${url}/eval`, {
+    const res = await fetch(url, {
       method: "POST",
       headers: {
         Authorization: `Bearer ${token}`,
         "Content-Type": "application/json",
       },
       body: JSON.stringify([
+        "EVAL",
         script,
         String(keys.length),
         ...keys,
