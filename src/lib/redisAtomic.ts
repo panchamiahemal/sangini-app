@@ -4,11 +4,53 @@
  * as a single indivisible Redis operation.
  */
 
+export interface RedisRestConfig {
+  url: string;
+  token: string;
+}
+
+/**
+ * Single shared validator for Upstash Redis REST configuration.
+ * - Requires a syntactically valid HTTPS URL with a valid hostname (no userinfo, query, or hash).
+ * - Rejects missing/empty values, HTTP, malformed URLs, and unsupported protocols.
+ * - Requires a non-empty REST token.
+ * - Strips trailing slashes without modifying the origin or legitimate path prefix.
+ * - Never logs or leaks secret values in error messages.
+ */
+export function getRedisRestConfig(): RedisRestConfig | null {
+  const rawUrl = process.env.UPSTASH_REDIS_REST_URL?.trim();
+  const token = process.env.UPSTASH_REDIS_REST_TOKEN?.trim();
+  if (!rawUrl || !token) return null;
+
+  let parsed: URL;
+  try {
+    parsed = new URL(rawUrl);
+  } catch {
+    return null;
+  }
+
+  if (parsed.protocol !== "https:") return null;
+  if (!parsed.hostname || parsed.hostname.trim().length === 0) return null;
+  if (parsed.username || parsed.password || parsed.search || parsed.hash) {
+    return null;
+  }
+  if (
+    parsed.hostname === "." ||
+    parsed.hostname === ".." ||
+    /^\.|\.$|\.\./.test(parsed.hostname) ||
+    !/^[a-zA-Z0-9.-]+$|^\[[0-9a-fA-F:]+\]$/.test(parsed.hostname)
+  ) {
+    return null;
+  }
+
+  return {
+    url: `${parsed.origin}${parsed.pathname.replace(/\/+$/, "")}`,
+    token,
+  };
+}
+
 export function isRedisConfigured(): boolean {
-  return Boolean(
-    process.env.UPSTASH_REDIS_REST_URL?.trim() &&
-      process.env.UPSTASH_REDIS_REST_TOKEN?.trim()
-  );
+  return getRedisRestConfig() !== null;
 }
 
 /**
@@ -89,15 +131,14 @@ export async function atomicReserveVipAttempt(
   maxAttempts: number,
   windowSeconds: number
 ): Promise<AtomicVipAttemptResult | null> {
-  const url = process.env.UPSTASH_REDIS_REST_URL?.trim().replace(/\/+$/, "");
-  const token = process.env.UPSTASH_REDIS_REST_TOKEN?.trim();
-  if (!url || !token) return null;
+  const config = getRedisRestConfig();
+  if (!config) return null;
 
   try {
-    const res = await fetch(url, {
+    const res = await fetch(config.url, {
       method: "POST",
       headers: {
-        Authorization: `Bearer ${token}`,
+        Authorization: `Bearer ${config.token}`,
         "Content-Type": "application/json",
       },
       body: JSON.stringify([
@@ -139,15 +180,14 @@ async function evalRedis(
   keys: string[],
   args: (string | number)[]
 ): Promise<number | null> {
-  const url = process.env.UPSTASH_REDIS_REST_URL?.trim().replace(/\/+$/, "");
-  const token = process.env.UPSTASH_REDIS_REST_TOKEN?.trim();
-  if (!url || !token) return null;
+  const config = getRedisRestConfig();
+  if (!config) return null;
 
   try {
-    const res = await fetch(url, {
+    const res = await fetch(config.url, {
       method: "POST",
       headers: {
-        Authorization: `Bearer ${token}`,
+        Authorization: `Bearer ${config.token}`,
         "Content-Type": "application/json",
       },
       body: JSON.stringify([
@@ -202,12 +242,11 @@ return 0
 }
 
 export async function redisGetInt(key: string): Promise<number | null> {
-  const url = process.env.UPSTASH_REDIS_REST_URL?.trim();
-  const token = process.env.UPSTASH_REDIS_REST_TOKEN?.trim();
-  if (!url || !token) return null;
+  const config = getRedisRestConfig();
+  if (!config) return null;
   try {
-    const res = await fetch(`${url}/get/${encodeURIComponent(key)}`, {
-      headers: { Authorization: `Bearer ${token}` },
+    const res = await fetch(`${config.url}/get/${encodeURIComponent(key)}`, {
+      headers: { Authorization: `Bearer ${config.token}` },
       cache: "no-store",
     });
     if (!res.ok) return null;
@@ -221,12 +260,11 @@ export async function redisGetInt(key: string): Promise<number | null> {
 }
 
 export async function redisDelete(key: string): Promise<void> {
-  const url = process.env.UPSTASH_REDIS_REST_URL?.trim();
-  const token = process.env.UPSTASH_REDIS_REST_TOKEN?.trim();
-  if (!url || !token) return;
-  await fetch(`${url}/del/${encodeURIComponent(key)}`, {
+  const config = getRedisRestConfig();
+  if (!config) return;
+  await fetch(`${config.url}/del/${encodeURIComponent(key)}`, {
     method: "POST",
-    headers: { Authorization: `Bearer ${token}` },
+    headers: { Authorization: `Bearer ${config.token}` },
     cache: "no-store",
   }).catch(() => undefined);
 }

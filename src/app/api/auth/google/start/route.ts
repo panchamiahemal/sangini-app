@@ -23,14 +23,26 @@ export const dynamic = "force-dynamic";
 const AUTH_START_MAX_PER_WINDOW = 20;
 const AUTH_START_WINDOW_SECONDS = 10 * 60; // 10 minutes
 
+function trustedRedirect(appOrigin: string, pathAndQuery: string): NextResponse {
+  const res = NextResponse.redirect(new URL(pathAndQuery, appOrigin));
+  res.headers.set("Cache-Control", "no-store");
+  return res;
+}
+
 export async function GET(req: NextRequest) {
   const status = getAuthConfigStatus();
   const config = getGoogleOAuthConfig();
 
-  if (!config || !status.databaseConfigured || !status.redisConfigured) {
-    return NextResponse.redirect(
-      new URL("/auth?error=not_configured", req.nextUrl.origin)
+  // Fail closed without ever redirecting to a request-derived origin or Host header
+  if (!config) {
+    return NextResponse.json(
+      { ok: false, error: "service_unavailable" },
+      { status: 503, headers: { "Cache-Control": "no-store" } }
     );
+  }
+
+  if (!status.databaseConfigured || !status.redisConfigured) {
+    return trustedRedirect(config.appOrigin, "/auth?error=not_configured");
   }
 
   // Mitigate automated probing/flooding via existing Upstash Redis atomic limiter
@@ -41,14 +53,10 @@ export async function GET(req: NextRequest) {
     AUTH_START_WINDOW_SECONDS
   );
   if (slot === null) {
-    return NextResponse.redirect(
-      new URL("/auth?error=service_unavailable", config.appOrigin)
-    );
+    return trustedRedirect(config.appOrigin, "/auth?error=service_unavailable");
   }
   if (slot === -1) {
-    return NextResponse.redirect(
-      new URL("/auth?error=rate_limited", config.appOrigin)
-    );
+    return trustedRedirect(config.appOrigin, "/auth?error=rate_limited");
   }
 
   const state = generateOAuthState();
@@ -69,9 +77,7 @@ export async function GET(req: NextRequest) {
   );
 
   if (!stored) {
-    return NextResponse.redirect(
-      new URL("/auth?error=service_unavailable", config.appOrigin)
-    );
+    return trustedRedirect(config.appOrigin, "/auth?error=service_unavailable");
   }
 
   const authUrl = buildGoogleAuthorizationUrl({

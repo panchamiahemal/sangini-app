@@ -1,4 +1,5 @@
 import { sha256Hex } from "@/lib/auth/crypto";
+import { getRedisRestConfig } from "@/lib/redisAtomic";
 
 /**
  * Ephemeral Upstash Redis storage for OAuth 2.0 handshake data.
@@ -31,19 +32,12 @@ export function buildOAuthStateRedisKey(rawState: string): string {
   return `sangini:oauth:state:${sha256Hex(rawState)}`;
 }
 
-function getRedisCreds(): { url: string; token: string } | null {
-  const url = process.env.UPSTASH_REDIS_REST_URL?.trim().replace(/\/+$/, "");
-  const token = process.env.UPSTASH_REDIS_REST_TOKEN?.trim();
-  if (!url || !token) return null;
-  return { url, token };
-}
-
 export async function storeOAuthHandshake(
   rawState: string,
   record: OAuthHandshakeRecord,
   ttlSeconds: number = OAUTH_STATE_TTL_SECONDS
 ): Promise<boolean> {
-  const creds = getRedisCreds();
+  const creds = getRedisRestConfig();
   if (!creds) return false;
   const boundedTtl = Math.min(Math.max(1, Math.floor(ttlSeconds)), OAUTH_STATE_TTL_SECONDS);
   const key = buildOAuthStateRedisKey(rawState);
@@ -72,7 +66,7 @@ export async function consumeOAuthHandshake(
   rawState: string
 ): Promise<OAuthHandshakeRecord | null> {
   if (!rawState || rawState.length < 32) return null;
-  const creds = getRedisCreds();
+  const creds = getRedisRestConfig();
   if (!creds) return null;
   const key = buildOAuthStateRedisKey(rawState);
 

@@ -4,13 +4,17 @@
  * plus /get/:key (GET), /del/:key (POST), /ttl/:key (GET).
  * Connects strictly to an isolated disposable local Redis service container (127.0.0.1:6379).
  */
+import fs from "fs";
 import http from "http";
+import https from "https";
 import net from "net";
 
 const REDIS_HOST = process.env.REDIS_HOST || "127.0.0.1";
 const REDIS_PORT = Number(process.env.REDIS_PORT || "6379");
 const HTTP_PORT = Number(process.env.PROXY_PORT || "8079");
 const AUTH_TOKEN = process.env.PROXY_TOKEN || "ci-local-test-token";
+const TLS_KEY_PATH = process.env.PROXY_TLS_KEY_PATH || "";
+const TLS_CERT_PATH = process.env.PROXY_TLS_CERT_PATH || "";
 
 function encodeResp(args) {
   let out = `*${args.length}\r\n`;
@@ -83,7 +87,7 @@ function sendRedisCommand(args) {
   });
 }
 
-const server = http.createServer(async (req, res) => {
+const requestHandler = async (req, res) => {
   res.setHeader("Content-Type", "application/json");
   if (req.headers.authorization !== `Bearer ${AUTH_TOKEN}`) {
     res.statusCode = 401;
@@ -136,8 +140,20 @@ const server = http.createServer(async (req, res) => {
     res.statusCode = 500;
     res.end(JSON.stringify({ error: String(err?.message || err) }));
   }
-});
+};
+
+const useTls = Boolean(TLS_KEY_PATH && TLS_CERT_PATH);
+const server = useTls
+  ? https.createServer(
+      {
+        key: fs.readFileSync(TLS_KEY_PATH),
+        cert: fs.readFileSync(TLS_CERT_PATH),
+      },
+      requestHandler
+    )
+  : http.createServer(requestHandler);
 
 server.listen(HTTP_PORT, "127.0.0.1", () => {
-  console.log(`Redis REST test proxy listening on http://127.0.0.1:${HTTP_PORT}`);
+  const proto = useTls ? "https" : "http";
+  console.log(`Redis REST test proxy listening on ${proto}://127.0.0.1:${HTTP_PORT}`);
 });

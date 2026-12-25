@@ -34,7 +34,13 @@ function failRedirect(appOrigin: string, code: string): NextResponse {
 export async function GET(req: NextRequest) {
   const config = getGoogleOAuthConfig();
   if (!config) {
-    return failRedirect(req.nextUrl.origin, "not_configured");
+    // Fail closed without ever redirecting to a request-derived origin or Host header
+    const res = NextResponse.json(
+      { ok: false, error: "service_unavailable" },
+      { status: 503, headers: { "Cache-Control": "no-store" } }
+    );
+    clearOAuthBindCookie(res);
+    return res;
   }
 
   const oauthError = req.nextUrl.searchParams.get("error");

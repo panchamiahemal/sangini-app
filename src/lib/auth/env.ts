@@ -1,3 +1,5 @@
+import { isRedisConfigured } from "@/lib/redisAtomic";
+
 /**
  * Server-only environment configuration helpers for Stage 3.2 authentication.
  * NEVER import this module into client components or log returned secret values.
@@ -67,9 +69,6 @@ export function getAuthConfigStatus(): {
   return {
     databaseConfigured: getDatabaseUrl() !== null,
     oauthConfigured: getGoogleOAuthConfig() !== null,
-    redisConfigured: Boolean(
-      process.env.UPSTASH_REDIS_REST_URL?.trim() &&
-        process.env.UPSTASH_REDIS_REST_TOKEN?.trim()
-    ),
+    redisConfigured: isRedisConfigured(),
   };
 }
