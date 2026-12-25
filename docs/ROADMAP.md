@@ -20,7 +20,7 @@
 
 ## Immediate Next Priority (Validation & Pre-Phase-3 Preparation)
 - Configure `FOUNDER_VIP_CODE`, `UPSTASH_REDIS_REST_URL`, and `UPSTASH_REDIS_REST_TOKEN` in Vercel Environment Variables.
-- Obtain Google OAuth 2.0 Web Client ID & Client Secret and decide the identity registry database provider before starting Stage 3.2 implementation.
+- Review and approve **Stage 3.1.1** (`docs/STAGE_3_1_IDENTITY_ARCHITECTURE.md`) TiDB schema, session lifetime, legacy data, and deletion policies before starting Stage 3.2. *(TiDB database `sangini_identity` is already created; Google OAuth 2.0 credentials have been obtained by the owner — not yet configured in source/Vercel.)*
 - Real Android Chrome & installed PWA field testing (soft keyboard, safe-area insets, voice mic permissions, midnight IST date rollover).
 - Execute planned initial pilot validation with homemakers in Jetpur, Gujarat.
 
@@ -30,14 +30,14 @@
 **Status: Approved Product Direction — Not Implemented (Detailed Technical Design & Identity DB Provider Pending)**
 
 #### Stage 3.1 — Identity Registry & Authentication Architecture
-**Status: Architecture Documented — Pending Owner Approval (Not Implemented)**
-- Technical specification authored in [STAGE_3_1_IDENTITY_ARCHITECTURE.md](./STAGE_3_1_IDENTITY_ARCHITECTURE.md).
-- Defines minimal relational identity registry (`accounts` + hashed `auth_sessions`), server-managed revocable session cookies, PKCE/state/nonce OAuth flow, Indian mobile E.164 normalisation, and local `accountId` workspace isolation over existing `src/lib/persistence.ts`.
-- Recommends **Neon Serverless PostgreSQL** (pending explicit owner approval); explicitly rejects using Upstash Redis as the identity database (kept strictly for rate limiting).
-- **Stage 3.2 implementation is blocked** until the owner approves the architecture/provider and Google OAuth credentials are provisioned.
+**Status: Stage 3.1.1 TiDB Architecture Corrected — Pending Final Owner Approval (Not Implemented)**
+- Technical specification finalised for **TiDB Cloud Starter — MySQL Compatible (`v8.5.3`)** in [STAGE_3_1_IDENTITY_ARCHITECTURE.md](./STAGE_3_1_IDENTITY_ARCHITECTURE.md) (instance `sangini-identity`, existing DB `sangini_identity`, Singapore `ap-southeast-1`; Neon/PostgreSQL recommendation superseded).
+- Defines minimal MySQL-compatible schema (`accounts` + `auth_sessions`, zero household data, CSPRNG IDs, `DATETIME(3)` UTC, `ER_DUP_ENTRY` conflict handling, standard composite index, server-enforced `CHECK` invariants since TiDB v8.5 defaults `tidb_enable_check_constraint = OFF`), Upstash Redis server-side PKCE/state/nonce (10-min TTL, atomic single-use consume), restricted `pending_mobile` sessions, state-aware mobile registration (`disabled` never reactivated), and Stage 3.2 → Stage 3.4 release gate covering all 7 personal `STORAGE_KEYS`.
+- **Google OAuth 2.0 credentials:** Obtained by project owner (**not configured** in code/Vercel; values remain outside Git).
+- **Stage 3.2 remains blocked** until Stage 3.1.1 is explicitly reviewed and approved. **Do not expose authenticated household workspace before Stage 3.4 isolation is complete.**
 
 #### Stage 3.2 — Authentication & Registration
-- Intended authentication: **Google OAuth sign-in** (status: provisional / pending Google OAuth 2.0 Web Client ID and Client Secret).
+- Intended authentication: **Google OAuth sign-in** (Google OAuth 2.0 credentials **obtained by owner**, not yet configured in source code or Vercel; actual values remain outside Git).
 - Do **not** implement fake Google login or simulate successful authentication; if credentials are unavailable, retain only a clearly labelled non-production placeholder or disabled authentication entry point without creating insecure substitute accounts.
 - After successful Google authentication, check whether the identity already has a Sangini account.
 - For new or incomplete registrations, require a mobile number immediately (Google supplies the email identity — do not ask for email separately).

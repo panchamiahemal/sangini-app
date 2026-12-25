@@ -4,7 +4,15 @@ All dates and commit references below are verified from `git log` in `G:\Project
 
 ---
 
-## Stage 3.1 — Identity Registry & Authentication Architecture — 2026-12-24 *(documentation only; pending owner approval)*
+## Stage 3.1.1 — TiDB Architecture Correction & Security Finalisation — 2026-12-25 *(documentation only; pending owner review)*
+- **Summary:** Updated Stage 3.1 architecture from Neon/PostgreSQL to the owner-selected **TiDB Cloud Starter — MySQL Compatible (`v8.5.3`)** identity database (`sangini-identity` / `sangini_identity`, Singapore `ap-southeast-1`), finalised Upstash Redis PKCE/state/nonce security, and recorded that Google OAuth 2.0 credentials have been obtained (not configured). Zero application code, tables, dependencies, or credentials changed.
+- **Updated (`docs/` only):**
+  - `docs/STAGE_3_1_IDENTITY_ARCHITECTURE.md` — Rewrote schema in verified TiDB v8.5.3 MySQL syntax (`VARCHAR`/`CHAR`, `DATETIME(3)` UTC, `UNIQUE` allowing multiple `NULL`s, GA foreign keys with `ON DELETE CASCADE`, standard composite index instead of partial index, explicit `tidb_enable_check_constraint = OFF` caveat requiring server-side validation, lookup by `google_sub` + normal `INSERT` + explicit error `1062` handling instead of blanket `INSERT IGNORE`/`ON DUPLICATE KEY UPDATE`, conditional atomic mobile `UPDATE`); kept PKCE `code_verifier`/`state`/`nonce` strictly server-side in Upstash Redis (10-min TTL, atomic single-use consume); restricted `pending_mobile` sessions; enforced state-aware registration (`disabled` never reactivated); enforced Stage 3.2 → Stage 3.4 release gate covering all 7 unscoped personal keys; recorded Google OAuth creds obtained (outside Git).
+  - `docs/ARCHITECTURE.md`, `docs/ROADMAP.md`, `docs/SANGINI_PRODUCT_DESIGN_AND_TECHNICAL_REPORT.md` — Replaced Neon/PostgreSQL with TiDB Cloud Starter `v8.5.3` and aligned OAuth/security status.
+  - `docs/DECISION_LOG.md` — Marked `ADR-025` superseded and appended `ADR-027` (`Selected (Impl Pending)`).
+- **Scope:** Documentation only. Does **not** start Stage 3.2 or modify any code, DB, or Vercel env vars.
+
+## Stage 3.1 — Identity Registry & Authentication Architecture — 2026-12-24 (`a634c98`)
 - **Summary:** Completed Stage 3.1 architecture specification (no code, DB, OAuth, or session implementation). Evaluated managed database providers, defined the minimal identity registry schema, registration/session lifecycle, and local account-isolation architecture.
 - **Added:**
   - `docs/STAGE_3_1_IDENTITY_ARCHITECTURE.md` — Verified current repo findings, minimal `accounts` + `auth_sessions` schema, provider comparison table recommending **Neon Serverless PostgreSQL** (pending owner approval; Upstash Redis retained strictly for rate limiting), 10-step OAuth + mobile registration lifecycle, server-managed session/security design, local `accountId` isolation design over `src/lib/persistence.ts`, and owner approval checklist.
